@@ -1,6 +1,6 @@
 {
   "name": "peer-bridge",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Zero-dependency local message broker, MCP server, multi-AI workflow orchestrator, and zero-token TUI viewer bridging Claude Code, Antigravity, Codex CLI, Gemini CLI, and Paseo sessions",
   "type": "module",
   "license": "MIT",
@@ -35,6 +35,8 @@
     "bin/",
     "src/",
     "adapters/",
+    "skills/",
+    "scripts/",
     "README.md",
     "README.ko.md",
     "LICENSE"
@@ -49,6 +51,8 @@
     ".": "./src/index.mjs"
   },
   "scripts": {
+    "postinstall": "node scripts/postinstall.mjs",
+    "preuninstall": "node scripts/preuninstall.mjs",
     "test": "node --test test/unit/*.test.mjs",
     "test:e2e": "node --test test/e2e/*.test.mjs"
   }

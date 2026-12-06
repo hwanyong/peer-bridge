@@ -271,7 +271,7 @@ export function renderFrame(
     compact = false,
     nowMs = Date.now(),
     homeDir = os.homedir(),
-    version = '0.6.0',
+    version = '0.7.0',
   } = {},
 ) {
   const cols = Math.max(56, Number(width) || 100);

@@ -19,6 +19,11 @@ import { runAntigravityHook } from '../adapters/antigravity/hooks.mjs';
 import { runCodexHook } from '../adapters/codex/hooks.mjs';
 import { runGeminiHook } from '../adapters/gemini/hooks.mjs';
 import { installAdapter } from '../adapters/installer.mjs';
+import {
+  getGlobalSkillsStatus,
+  installGlobalSkills,
+  uninstallGlobalSkills,
+} from '../skills.mjs';
 import { runTuiViewer } from '../tui/viewer.mjs';
 
 function parseArgs(argv) {
@@ -94,6 +99,7 @@ Usage:
   pbridge mcp [--runtime agy|cc|codex|gemini] [--channel] [--name <n>] [--session <id>]
   pbridge hook <cc|agy|codex|gemini> <event>
   pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
+  pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active] [--once] [--json] [--tmux-split | --tmux-popup]
 `;
   process.stdout.write(help);
@@ -120,6 +126,13 @@ export async function runCli(argv = process.argv.slice(2)) {
       const config = getConfig();
 
       if (sub === 'start') {
+        if (!process.env.PBRIDGE_HOME && !process.env.CI && process.env.PBRIDGE_NO_AUTO_SKILL !== '1') {
+          try {
+            installGlobalSkills();
+          } catch {
+            // best-effort fallback for package managers that skip postinstall
+          }
+        }
         if (flags.foreground) {
           const server = new BrokerServer({ config });
           const status = await server.start();
@@ -681,6 +694,49 @@ export async function runCli(argv = process.argv.slice(2)) {
           process.stdout.write(
             `Installed ${item.runtime} adapter (${item.scope}${item.dry_run ? ', dry-run' : ''}): ${item.files.join(', ')}\n`,
           );
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'skills') {
+      const sub = positionals[1] || 'status';
+      if (sub === 'install') {
+        const res = installGlobalSkills({
+          includeAll: Boolean(flags.all),
+          dryRun: Boolean(flags['dry-run']),
+        });
+        if (asJson) {
+          printJson(res);
+        } else {
+          for (const p of res.installed) {
+            process.stdout.write(`Installed skill${res.dry_run ? ' (dry-run)' : ''}: ${p}\n`);
+          }
+          for (const s of res.skipped) {
+            process.stdout.write(`Skipped (${s.reason}): ${s.path}\n`);
+          }
+        }
+        return 0;
+      }
+      if (sub === 'uninstall' || sub === 'remove') {
+        const res = uninstallGlobalSkills({ dryRun: Boolean(flags['dry-run']) });
+        if (asJson) {
+          printJson(res);
+        } else {
+          if (!res.removed.length) process.stdout.write('No managed peer-bridge skills found.\n');
+          for (const p of res.removed) {
+            process.stdout.write(`Removed skill${res.dry_run ? ' (dry-run)' : ''}: ${p}\n`);
+          }
+        }
+        return 0;
+      }
+      const res = getGlobalSkillsStatus();
+      if (asJson) {
+        printJson(res);
+      } else {
+        for (const s of res.skills) {
+          const state = s.installed ? (s.managed ? 'installed (managed)' : 'installed (custom)') : 'not installed';
+          process.stdout.write(`${pad(s.runtime, 8)} ${pad(state, 22)} ${s.path}\n`);
         }
       }
       return 0;

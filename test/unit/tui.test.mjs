@@ -8,6 +8,12 @@ import { callRpc, subscribeMonitor } from '../../src/client/rpc.mjs';
 import { defaultSockPath, getConfig, isNamedPipePath, resolveRuntimeBin } from '../../src/config.mjs';
 import { findProjectRoot, isSameProjectScope } from '../../src/project.mjs';
 import {
+  MANAGED_SKILL_MARKER,
+  getGlobalSkillsStatus,
+  installGlobalSkills,
+  uninstallGlobalSkills,
+} from '../../src/skills.mjs';
+import {
   discoverHostPeers,
   mergeAllPeers,
   scanClaudeHostPeers,
@@ -404,7 +410,7 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     captured = '';
     const codeOnce = await runCli(['tui', '--all', '--once', '--width', '96']);
     assert.equal(codeOnce, 0);
-    assert.match(captured, /peer-bridge v0\.6\.0/);
+    assert.match(captured, /peer-bridge v0\.7\.0/);
     assert.match(captured, /\[codex\+\]/);
     assert.match(captured, /Stop spawned/);
   } finally {
@@ -666,4 +672,44 @@ test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and 
     homeDir: tmpDir,
   });
   assert.equal(fallbackBin, 'nonexistent-tool-xyz');
+});
+
+test('Zero-config global skill auto-installer: install, custom-skill protection, status, and uninstall', (t) => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pbridge-skills-test-'));
+  t.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));
+
+  // Simulate a machine that has ~/.claude and ~/.codex, but no ~/.gemini yet
+  fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
+  fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+
+  // Place a custom user-authored skill in ~/.codex/skills/peer-bridge/SKILL.md (no managed marker)
+  const customCodexSkill = path.join(fakeHome, '.codex', 'skills', 'peer-bridge', 'SKILL.md');
+  fs.mkdirSync(path.dirname(customCodexSkill), { recursive: true });
+  fs.writeFileSync(customCodexSkill, '# Custom User Skill\nDo not overwrite!\n', 'utf8');
+
+  const res = installGlobalSkills({ homeDir: fakeHome });
+  assert.equal(res.installed.length, 2); // .agents and .claude
+  assert.ok(res.installed.some((p) => p.includes(path.join('.agents', 'skills', 'peer-bridge', 'SKILL.md'))));
+  assert.ok(res.installed.some((p) => p.includes(path.join('.claude', 'skills', 'peer-bridge', 'SKILL.md'))));
+  assert.ok(!res.installed.some((p) => p.includes('.gemini')), 'should not create ~/.gemini when absent');
+  assert.equal(res.skipped.length, 1);
+  assert.equal(res.skipped[0].reason, 'custom_user_skill');
+  assert.equal(fs.readFileSync(customCodexSkill, 'utf8'), '# Custom User Skill\nDo not overwrite!\n');
+
+  const agentsSkill = path.join(fakeHome, '.agents', 'skills', 'peer-bridge', 'SKILL.md');
+  assert.ok(fs.readFileSync(agentsSkill, 'utf8').includes(MANAGED_SKILL_MARKER));
+
+  const status = getGlobalSkillsStatus({ homeDir: fakeHome });
+  const agentsEntry = status.skills.find((s) => s.runtime === 'agents');
+  const codexEntry = status.skills.find((s) => s.runtime === 'codex');
+  assert.equal(agentsEntry.installed, true);
+  assert.equal(agentsEntry.managed, true);
+  assert.equal(codexEntry.installed, true);
+  assert.equal(codexEntry.managed, false);
+
+  // Uninstall removes ONLY managed copies and preserves the custom user skill
+  const removed = uninstallGlobalSkills({ homeDir: fakeHome });
+  assert.equal(removed.removed.length, 2);
+  assert.equal(fs.existsSync(agentsSkill), false);
+  assert.equal(fs.existsSync(customCodexSkill), true);
 });

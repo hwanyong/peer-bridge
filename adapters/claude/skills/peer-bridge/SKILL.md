@@ -8,7 +8,8 @@ description: >-
 # Peer-Bridge Collaboration Guide (Claude Code)
 
 ## Sending Messages
-- **Preferred (noise-free)**: Use the `peer-bridge` MCP tools (`list_peers`, `send_peer_message`, `spawn_peer`, `close_peer`, `wait_peer_messages`).
+- **Zero-config CLI (always available)**: Run `pbridge daemon start`, `pbridge peers --json`, `pbridge spawn <runtime> --name <role> --no-mcp --mode headless`, `pbridge send <runtime>:<role> "<msg>" --wait-reply`, or `pbridge workflow cross-review ...`.
+- **MCP tools (when installed)**: Use `list_peers`, `send_peer_message`, `spawn_peer`, `close_peer`, `delegate_task`, `run_workflow`.
 - **Native `SendMessage` compatibility**: Calling `SendMessage(to="agy:<name>", ...)` or an external peer's bare name automatically routes through `pbridged`. When the hook returns `[peer-bridge DELIVERED — NOT AN ERROR]`, treat the delivery as **succeeded** and do NOT retry.
 - **Ambiguous names**: If a name exists in both native Claude teams and `peer-bridge`, specify an explicit prefix (`cc:<name>` or `agy:<name>`).
 

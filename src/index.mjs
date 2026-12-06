@@ -48,6 +48,13 @@ export { runAntigravityHook } from './adapters/antigravity/hooks.mjs';
 export { runCodexHook } from './adapters/codex/hooks.mjs';
 export { runGeminiHook } from './adapters/gemini/hooks.mjs';
 export { installAdapter } from './adapters/installer.mjs';
+export {
+  MANAGED_SKILL_MARKER,
+  getGlobalSkillsStatus,
+  getSkillTargetDirs,
+  installGlobalSkills,
+  uninstallGlobalSkills,
+} from './skills.mjs';
 export { discoverHostPeers, mergeAllPeers } from './runtime/host-discovery.mjs';
 export { renderFrame } from './tui/render.mjs';
 export { runTuiViewer } from './tui/viewer.mjs';
