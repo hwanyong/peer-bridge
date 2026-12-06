@@ -1,0 +1,669 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BrokerServer } from '../../src/daemon/server.mjs';
+import { callRpc, subscribeMonitor } from '../../src/client/rpc.mjs';
+import { defaultSockPath, getConfig, isNamedPipePath, resolveRuntimeBin } from '../../src/config.mjs';
+import { findProjectRoot, isSameProjectScope } from '../../src/project.mjs';
+import {
+  discoverHostPeers,
+  mergeAllPeers,
+  scanClaudeHostPeers,
+  scanCodexHostPeers,
+} from '../../src/runtime/host-discovery.mjs';
+import { renderFrame, stripAnsi, visualWidth } from '../../src/tui/render.mjs';
+import { runCli } from '../../src/cli/main.mjs';
+
+const noopConvApi = () => ({ isConfigured: () => false });
+
+function createIsolatedFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pbridge-tui-test-'));
+  const homeDir = path.join(root, 'home');
+  const claudeDir = path.join(root, 'claude');
+  const codexDir = path.join(root, 'codex');
+  const paseoHome = path.join(root, 'paseo');
+  const projA = path.join(root, 'proj-alpha');
+  const projB = path.join(root, 'proj-beta');
+
+  fs.mkdirSync(path.join(claudeDir, 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'jobs', 'job11111'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'jobs', 'job22222'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'jobs', 'job33333'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'jobs', 'job44444'), { recursive: true });
+  fs.mkdirSync(path.join(codexDir, 'sessions', '2026', '12', '05'), { recursive: true });
+  fs.mkdirSync(paseoHome, { recursive: true });
+  fs.mkdirSync(projA, { recursive: true });
+  fs.mkdirSync(projB, { recursive: true });
+
+  const now = Date.now();
+
+  // Sensitive .key file must never be read or cause errors
+  fs.writeFileSync(path.join(claudeDir, 'sessions', '12345.secret.key'), 'NOT_JSON_KEY_DATA');
+
+  // 1. Live Claude session paired with working job
+  fs.writeFileSync(
+    path.join(claudeDir, 'sessions', '12345.json'),
+    JSON.stringify({
+      pid: 12345,
+      sessionId: 'job11111-0000-4000-8000-000000000001',
+      jobId: 'job11111',
+      name: 'webapp-main',
+      cwd: projA,
+      status: 'shell',
+      startedAt: now - 120_000,
+      updatedAt: now - 15_000,
+    }),
+  );
+  fs.writeFileSync(
+    path.join(claudeDir, 'jobs', 'job11111', 'state.json'),
+    JSON.stringify({
+      state: 'working',
+      detail: 'k632 fix coded; running mobile build',
+      name: 'webapp-main',
+      sessionId: 'job11111-0000-4000-8000-000000000001',
+      cwd: projA,
+      updatedAt: now - 12_000,
+    }),
+  );
+
+  // 2. Blocked (Needs input) Claude job with Korean summary
+  fs.writeFileSync(
+    path.join(claudeDir, 'jobs', 'job22222', 'state.json'),
+    JSON.stringify({
+      state: 'blocked',
+      detail: '보존 모드 재정립에 어긋남 표시 1~4번 범위 결정 대기',
+      name: 'api-server',
+      sessionId: 'job22222-0000-4000-8000-000000000002',
+      cwd: projB,
+      updatedAt: now - 600_000,
+    }),
+  );
+
+  // 3. Done Claude job with output.result
+  fs.writeFileSync(
+    path.join(claudeDir, 'jobs', 'job33333', 'state.json'),
+    JSON.stringify({
+      state: 'done',
+      detail: 'ignored when output.result exists',
+      output: { result: 'Server reports waiting-state config keys verified' },
+      name: 'k1527',
+      sessionId: 'job33333-0000-4000-8000-000000000003',
+      cwd: projB,
+      updatedAt: now - 3_600_000,
+    }),
+  );
+
+  // 4. Stopped Claude job
+  fs.writeFileSync(
+    path.join(claudeDir, 'jobs', 'job44444', 'state.json'),
+    JSON.stringify({
+      state: 'stopped',
+      detail: 'stopped',
+      name: 'k1488',
+      sessionId: 'job44444-0000-4000-8000-000000000004',
+      cwd: projA,
+      updatedAt: now - 18_000_000,
+    }),
+  );
+
+  // 5. Codex rollout JSONL file
+  const codexRollout = path.join(
+    codexDir,
+    'sessions',
+    '2026',
+    '12',
+    '05',
+    'rollout-2026-12-05T10-00-00-cdx99999-1111-2222-3333-444444444444.jsonl',
+  );
+  fs.writeFileSync(
+    codexRollout,
+    [
+      JSON.stringify({
+        timestamp: new Date(now - 300_000).toISOString(),
+        type: 'session_meta',
+        payload: {
+          session_id: 'cdx99999-1111-2222-3333-444444444444',
+          cwd: projA,
+          timestamp: new Date(now - 300_000).toISOString(),
+        },
+      }),
+      JSON.stringify({
+        timestamp: new Date(now - 60_000).toISOString(),
+        type: 'event_msg',
+        payload: {
+          type: 'agent_message',
+          message: '검수 사본 main 빌드 및 3기기 설치 점검 완료',
+        },
+      }),
+      JSON.stringify({
+        timestamp: new Date(now - 55_000).toISOString(),
+        type: 'event_msg',
+        payload: { type: 'turn_complete' },
+      }),
+    ].join('\n') + '\n',
+  );
+
+  const config = getConfig({ homeDir, claudeDir, codexDir, paseoHome });
+  return { root, config, projA, projB, now };
+}
+
+test('Host discovery + Broker merge + Live monitor.subscribe push', async (t) => {
+  const { root, config, projA, projB } = createIsolatedFixture();
+  const server = new BrokerServer({
+    config,
+    skipNativePidCheck: true,
+    convApiFactory: noopConvApi,
+  });
+  await server.start();
+  t.after(async () => {
+    await server.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // Verify passive scanners directly
+  const ccPeers = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: true });
+  assert.equal(ccPeers.length, 4);
+  const blocked = ccPeers.find((p) => p.name === 'api-server');
+  assert.equal(blocked.display_state, 'needs_input');
+  assert.match(blocked.summary, /보존 모드 재정립/);
+  const doneJob = ccPeers.find((p) => p.name === 'k1527');
+  assert.equal(doneJob.display_state, 'done');
+  assert.match(doneJob.summary, /waiting-state config keys/);
+
+  const codexPeers = scanCodexHostPeers(config.codexDir);
+  assert.equal(codexPeers.length, 1);
+  assert.equal(codexPeers[0].runtime, 'codex');
+  assert.match(codexPeers[0].summary, /검수 사본/);
+
+  // Register attached agy peer + duplicate attached cc peer matching k1527 + spawn mock codex worker
+  await callRpc(
+    'peer.register',
+    {
+      runtime: 'agy',
+      name: 'arch-review',
+      session_id: 'agy-conv-1',
+      origin: 'attached',
+      cwd: projA,
+      summary: '설계 검토 대기',
+    },
+    { config },
+  );
+  await callRpc(
+    'peer.register',
+    {
+      runtime: 'cc',
+      name: 'k1527',
+      session_id: 'job33333-0000-4000-8000-000000000003',
+      origin: 'attached',
+      cwd: projB,
+    },
+    { config },
+  );
+  const spawned = await callRpc(
+    'peer.spawn',
+    {
+      runtime: 'codex',
+      name: 'sec-audit',
+      cwd: projA,
+      mock: true,
+      initial_prompt: 'Inspect broker concurrency',
+    },
+    { config },
+  );
+
+  // Subscribe to live monitor push
+  const pushedEvents = [];
+  const sub = subscribeMonitor(
+    { include_offline: true, include_host: true },
+    (ev) => pushedEvents.push(ev),
+    { config },
+  );
+  t.after(() => sub.close());
+  const subRes = await sub.ready;
+  assert.equal(subRes.subscribed, true);
+
+  const snap = subRes.snapshot;
+  // 4 cc host (1 deduped with attached cc:k1527) + 1 codex host + 1 agy attached + 1 codex spawned = 7 peers
+  assert.equal(snap.peers.length, 7);
+  assert.equal(snap.counts.total, 7);
+  assert.equal(snap.counts.needs_input, 1);
+  assert.equal(snap.counts.working, 1);
+  assert.equal(snap.counts.spawned, 1);
+  assert.equal(snap.counts.stopped, 1);
+
+  // Deduplicated k1527 keeps broker attached identity and inherits host output.result summary
+  const mergedK1527 = snap.peers.find((p) => p.name === 'k1527');
+  assert.equal(mergedK1527.origin, 'attached');
+  assert.equal(mergedK1527.can_close, false);
+  assert.match(mergedK1527.summary, /waiting-state config keys/);
+
+  // Only spawned peer has can_close === true
+  const spawnedRow = snap.peers.find((p) => p.peer_id === spawned.peer.peer_id);
+  assert.equal(spawnedRow.origin, 'spawned');
+  assert.equal(spawnedRow.can_close, true);
+  assert.ok(spawnedRow.summary.length > 0);
+  for (const p of snap.peers) {
+    if (p.peer_id !== spawned.peer.peer_id) {
+      assert.equal(p.can_close, false, `non-spawned peer ${p.handle} must not be closable`);
+    }
+  }
+
+  // Trigger a live update and verify push arrives
+  await callRpc(
+    'peer.heartbeat',
+    {
+      peer_id: spawned.peer.peer_id,
+      state: 'idle',
+      summary: '보안 감사 완료 — 이슈 없음',
+    },
+    { config },
+  );
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(
+    pushedEvents.some((ev) => ev.kind === 'monitor' && ev.event === 'peer.updated'),
+    'expected monitor push event on peer.heartbeat',
+  );
+});
+
+test('CJK East Asian Width alignment & renderFrame layout', () => {
+  const now = Date.now();
+  const peers = [
+    {
+      id: 'p1',
+      peer_id: 'p1',
+      handle: 'cc:api-server',
+      runtime: 'cc',
+      name: 'api-server',
+      cwd: '/home/alice/projects/api-server',
+      origin: 'host',
+      display_state: 'needs_input',
+      can_close: false,
+      summary: '「보존 모드 재정립」에 어긋남 표시 1~4번 범위를 모두 검토하고 결정 대기 중입니다',
+      updated_ms: now - 15 * 86_400_000,
+    },
+    {
+      id: 'p2',
+      peer_id: 'p2',
+      handle: 'codex:sec-audit',
+      runtime: 'codex',
+      name: 'sec-audit',
+      cwd: '/home/alice/projects/api-server',
+      origin: 'spawned',
+      display_state: 'working',
+      can_close: true,
+      summary: '검수 사본 main 9e85a068 빌드 및 3기기 설치 상태 확인 중',
+      updated_ms: now - 13_000,
+    },
+    {
+      id: 'p3',
+      peer_id: 'p3',
+      handle: 'agy:k1527',
+      runtime: 'agy',
+      name: 'k1527',
+      cwd: '/home/alice/projects/api-server',
+      origin: 'attached',
+      display_state: 'done',
+      can_close: false,
+      summary: 'Server reports waiting-state config keys; all green',
+      updated_ms: now - 3_600_000,
+    },
+  ];
+
+  const width = 90;
+  const frame = renderFrame(
+    {
+      daemon: { pid: 999 },
+      activeWorkflows: 1,
+      counts: { needs_input: 1, working: 1, done: 1, stopped: 0, spawned: 1, total: 3 },
+      peers,
+      selectedIndex: 1,
+      runtimeFilter: 'all',
+    },
+    { width, height: 24, color: true, nowMs: now, homeDir: '/home/alice' },
+  );
+
+  assert.equal(frame.flatRows.length, 3);
+  const plainLines = frame.lines.map(stripAnsi);
+  assert.ok(plainLines.some((l) => l.includes('~/projects/api-server')));
+  assert.ok(plainLines.some((l) => l.includes('[codex+]')));
+
+  // Every peer row (starting with '> ' or '  ') must align exactly at width 90 with age flush-right
+  const peerLines = plainLines.filter((l) => /^[> ] [*•] \[/.test(l));
+  assert.equal(peerLines.length, 3);
+  for (const line of peerLines) {
+    assert.equal(visualWidth(line), width, `row visual width mismatch: "${line}"`);
+    assert.match(line, /\s+\d+[smhd]$/);
+  }
+});
+
+test('Ownership protection + CLI tui --once / agents --json + spawned close', async (t) => {
+  const { root, config, projA } = createIsolatedFixture();
+  const server = new BrokerServer({
+    config,
+    skipNativePidCheck: true,
+    convApiFactory: noopConvApi,
+  });
+  await server.start();
+  t.after(async () => {
+    await server.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const attached = await callRpc(
+    'peer.register',
+    { runtime: 'agy', name: 'my-live-session', origin: 'attached', cwd: projA },
+    { config },
+  );
+  const spawned = await callRpc(
+    'peer.spawn',
+    { runtime: 'codex', name: 'temp-worker', cwd: projA, mock: true },
+    { config },
+  );
+
+  // Attached peer cannot be closed destructively without force
+  await assert.rejects(
+    callRpc('peer.close', { peer_id: attached.peer.peer_id, policy: 'archive' }, { config }),
+    (err) => err.code === 'OWNERSHIP_PROTECTED',
+  );
+
+  // CLI: pbridge agents --json & pbridge tui --once against isolated env
+  const prevHome = process.env.PBRIDGE_HOME;
+  const prevClaude = process.env.PBRIDGE_CLAUDE_DIR;
+  const prevCodex = process.env.PBRIDGE_CODEX_DIR;
+  const prevPaseo = process.env.PBRIDGE_PASEO_HOME;
+  process.env.PBRIDGE_HOME = config.homeDir;
+  process.env.PBRIDGE_CLAUDE_DIR = config.claudeDir;
+  process.env.PBRIDGE_CODEX_DIR = config.codexDir;
+  process.env.PBRIDGE_PASEO_HOME = config.paseoHome;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.PBRIDGE_HOME;
+    else process.env.PBRIDGE_HOME = prevHome;
+    if (prevClaude === undefined) delete process.env.PBRIDGE_CLAUDE_DIR;
+    else process.env.PBRIDGE_CLAUDE_DIR = prevClaude;
+    if (prevCodex === undefined) delete process.env.PBRIDGE_CODEX_DIR;
+    else process.env.PBRIDGE_CODEX_DIR = prevCodex;
+    if (prevPaseo === undefined) delete process.env.PBRIDGE_PASEO_HOME;
+    else process.env.PBRIDGE_PASEO_HOME = prevPaseo;
+  });
+
+  let captured = '';
+  const origWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk) => {
+    captured += String(chunk);
+    return true;
+  };
+  try {
+    const codeJson = await runCli(['agents', '--all', '--json']);
+    assert.equal(codeJson, 0);
+    const parsed = JSON.parse(captured);
+    assert.ok(parsed.peers.some((p) => p.handle === 'codex:temp-worker' && p.can_close === true));
+    assert.ok(parsed.peers.some((p) => p.handle === 'agy:my-live-session' && p.can_close === false));
+
+    captured = '';
+    const codeOnce = await runCli(['tui', '--all', '--once', '--width', '96']);
+    assert.equal(codeOnce, 0);
+    assert.match(captured, /peer-bridge v0\.6\.0/);
+    assert.match(captured, /\[codex\+\]/);
+    assert.match(captured, /Stop spawned/);
+  } finally {
+    process.stdout.write = origWrite;
+  }
+
+  // Closing the spawned peer succeeds and marks can_close=false in next snapshot
+  const closed = await callRpc(
+    'peer.close',
+    { peer_id: spawned.peer.peer_id, policy: 'archive', reason: 'Closed via pbridge tui' },
+    { config },
+  );
+  assert.equal(closed.action_taken, 'archived');
+
+  const snapAfter = await callRpc('monitor.snapshot', { include_offline: true, include_host: false }, { config });
+  const closedRow = snapAfter.peers.find((p) => p.peer_id === spawned.peer.peer_id);
+  assert.equal(closedRow.display_state, 'stopped');
+  assert.equal(closedRow.can_close, false);
+
+  // Verify standalone discoverHostPeers helper works without Paseo socket
+  const hostOnly = await discoverHostPeers(config, { skipPidCheck: true });
+  assert.equal(hostOnly.length, 5);
+  const { counts } = mergeAllPeers([], hostOnly);
+  assert.equal(counts.total, 5);
+});
+
+test('Error display state, full-row selection highlight, compact mode, and workflow.cancel', async (t) => {
+  const { root, config, projA } = createIsolatedFixture();
+  const server = new BrokerServer({
+    config,
+    skipNativePidCheck: true,
+    convApiFactory: noopConvApi,
+  });
+  await server.start();
+  t.after(async () => {
+    await server.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const errPeer = await callRpc(
+    'peer.register',
+    { runtime: 'codex', name: 'broken', origin: 'spawned', state: 'error', cwd: projA, summary: 'network unreachable' },
+    { config },
+  );
+  const snap = await callRpc('monitor.snapshot', { include_offline: true, include_host: false }, { config });
+  assert.equal(snap.counts.error, 1);
+  assert.equal(snap.counts.spawned, 1);
+  const row = snap.peers.find((p) => p.peer_id === errPeer.peer.peer_id);
+  assert.equal(row.display_state, 'error');
+  assert.equal(row.can_close, true);
+
+  const frame = renderFrame(
+    { daemon: snap.daemon, activeWorkflows: 2, counts: snap.counts, peers: snap.peers, selectedIndex: 0 },
+    { width: 96, height: 24, color: true, compact: true },
+  );
+  assert.ok(frame.lines.length < 12, 'compact mode should avoid excess blank padding');
+  assert.match(stripAnsi(frame.lines[0]), /2 workflows/);
+  assert.match(stripAnsi(frame.lines[1]), /1 error/);
+  const selectedRaw = frame.lines.find((l) => stripAnsi(l).startsWith('> '));
+  assert.ok(selectedRaw.includes('\x1b[0m\x1b[48;5;238m'), 'selection highlight must span inner ANSI resets');
+
+  // Verify async fanout validation failure transitions cleanly to failed (never zombie running)
+  const badWf = await callRpc('workflow.run', { template: 'fanout-join', async: true }, { config });
+  await new Promise((r) => setTimeout(r, 80));
+  const badStatus = await callRpc('workflow.get', { workflow_id: badWf.workflow_id }, { config });
+  assert.equal(badStatus.status, 'failed');
+
+  // Verify workflow.cancel cleanly cancels an active workflow
+  const wf = server.broker.db.insertWorkflow({
+    template: 'fanout-join',
+    name: 'cancel-me',
+    status: 'running',
+    spec: {},
+    state: { phase: 'fanout' },
+  });
+  const cancelled = await callRpc('workflow.cancel', { workflow_id: wf.workflow_id }, { config });
+  assert.equal(cancelled.status, 'cancelled');
+});
+
+test('Single daemon multi-project isolation, scoped routing, cross-project addressing, and per-project TUI', async (t) => {
+  const { root, config, projA, projB } = createIsolatedFixture();
+  // Create .git marker in projA and a nested package dir to test Git-root project scoping
+  fs.mkdirSync(path.join(projA, '.git'), { recursive: true });
+  const projASub = path.join(projA, 'packages', 'sub');
+  fs.mkdirSync(projASub, { recursive: true });
+  fs.mkdirSync(path.join(projB, '.git'), { recursive: true });
+
+  assert.equal(findProjectRoot(projASub), fs.realpathSync.native(projA));
+  assert.equal(isSameProjectScope(projASub, projA), true);
+  assert.equal(isSameProjectScope(projA, projB), false);
+
+  const server = new BrokerServer({
+    config,
+    skipNativePidCheck: true,
+    convApiFactory: noopConvApi,
+  });
+  await server.start();
+
+  const origHome = process.env.PBRIDGE_HOME;
+  const origClaude = process.env.PBRIDGE_CLAUDE_DIR;
+  const origCodex = process.env.PBRIDGE_CODEX_DIR;
+  const origPaseo = process.env.PBRIDGE_PASEO_HOME;
+  process.env.PBRIDGE_HOME = config.homeDir;
+  process.env.PBRIDGE_CLAUDE_DIR = config.claudeDir;
+  process.env.PBRIDGE_CODEX_DIR = config.codexDir;
+  process.env.PBRIDGE_PASEO_HOME = config.paseoHome;
+
+  t.after(async () => {
+    if (origHome === undefined) delete process.env.PBRIDGE_HOME;
+    else process.env.PBRIDGE_HOME = origHome;
+    if (origClaude === undefined) delete process.env.PBRIDGE_CLAUDE_DIR;
+    else process.env.PBRIDGE_CLAUDE_DIR = origClaude;
+    if (origCodex === undefined) delete process.env.PBRIDGE_CODEX_DIR;
+    else process.env.PBRIDGE_CODEX_DIR = origCodex;
+    if (origPaseo === undefined) delete process.env.PBRIDGE_PASEO_HOME;
+    else process.env.PBRIDGE_PASEO_HOME = origPaseo;
+    await server.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // Spawn same runtime+name ("cc:reviewer") in TWO different projects on ONE daemon
+  const revA = await callRpc(
+    'peer.spawn',
+    { runtime: 'cc', name: 'reviewer', cwd: projA, mock: true },
+    { config },
+  );
+  const revB = await callRpc(
+    'peer.spawn',
+    { runtime: 'cc', name: 'reviewer', cwd: projB, mock: true },
+    { config },
+  );
+  assert.notEqual(revA.peer.peer_id, revB.peer.peer_id);
+
+  // Spawning duplicate cc:reviewer within the SAME project (even from subdir) rejects with DUPLICATE_PEER
+  await assert.rejects(
+    () => callRpc('peer.spawn', { runtime: 'cc', name: 'reviewer', cwd: projASub, mock: true }, { config }),
+    (err) => err.code === 'DUPLICATE_PEER',
+  );
+
+  // Also spawn a subdir peer in projA to verify Git-root grouping in peer.list
+  const subWorker = await callRpc(
+    'peer.spawn',
+    { runtime: 'agy', name: 'sub-worker', cwd: projASub, mock: true },
+    { config },
+  );
+
+  // Scoped routing: cc:reviewer from projA hits revA; from projB hits revB
+  const sendA = await callRpc(
+    'message.send',
+    { to: 'cc:reviewer', body: 'PING_A', cwd: projASub, wait_reply: true },
+    { config },
+  );
+  assert.equal(sendA.to_peer_id, revA.peer.peer_id);
+
+  const sendB = await callRpc(
+    'message.send',
+    { to: 'cc:reviewer', body: 'PING_B', cwd: projB, wait_reply: true },
+    { config },
+  );
+  assert.equal(sendB.to_peer_id, revB.peer.peer_id);
+
+  // Cross-project explicit addressing (<runtime>:<project>/<name>) from projA reaches projB
+  const cross = await callRpc(
+    'message.send',
+    { to: 'cc:proj-beta/reviewer', body: 'CROSS_TO_B', cwd: projA, wait_reply: true },
+    { config },
+  );
+  assert.equal(cross.to_peer_id, revB.peer.peer_id);
+
+  // Scoped peer.list returns only projA peers (including subdir peer)
+  const listA = await callRpc('peer.list', { cwd: projA }, { config });
+  assert.ok(listA.peers.some((p) => p.peer_id === revA.peer.peer_id));
+  assert.ok(listA.peers.some((p) => p.peer_id === subWorker.peer.peer_id));
+  assert.ok(!listA.peers.some((p) => p.peer_id === revB.peer.peer_id));
+
+  // Per-project TUI renders only projA peers and project tag; --all pins projA group on top
+  let captured = '';
+  const origWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk) => {
+    captured += String(chunk);
+    return true;
+  };
+  try {
+    const codeProj = await runCli(['tui', '--cwd', projA, '--once', '--width', '104']);
+    assert.equal(codeProj, 0);
+    const plainProj = stripAnsi(captured);
+    assert.match(plainProj, /\[project: proj-alpha/);
+    assert.match(plainProj, /webapp-main/);
+    assert.ok(!plainProj.includes('api-server'), 'projB peer must be excluded in projA viewer');
+    assert.match(plainProj, /\[p\] Project\/All/);
+  } finally {
+    process.stdout.write = origWrite;
+  }
+
+  // Verify priority ordering in all-projects view puts current project group first
+  const allSnap = await callRpc('monitor.snapshot', { include_offline: true, include_host: true }, { config });
+  const allFrame = renderFrame(
+    {
+      daemon: allSnap.daemon,
+      activeWorkflows: allSnap.active_workflows,
+      counts: allSnap.counts,
+      peers: allSnap.peers,
+      scopeMode: 'all',
+      projectCwd: projB,
+      selectedIndex: 0,
+    },
+    { width: 104, height: 30, color: false, compact: true },
+  );
+  assert.match(allFrame.lines[0], /\[all projects/);
+  assert.equal(allFrame.flatRows[0].cwd && isSameProjectScope(allFrame.flatRows[0].cwd, projB), true);
+});
+
+test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and dynamic binary resolution', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pbridge-os-test-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // Windows Named Pipe generation (deterministic per homeDir)
+  const winCfg = getConfig({ homeDir: 'C:\\Users\\dev\\.peer-bridge', platform: 'win32' });
+  assert.match(winCfg.sockPath, /^\\\\\.\\pipe\\peer-bridge-[0-9a-f]{12}$/);
+  assert.equal(isNamedPipePath(winCfg.sockPath), true);
+  assert.equal(
+    defaultSockPath('C:\\Users\\dev\\.peer-bridge', 'win32'),
+    defaultSockPath('c:\\users\\dev\\.peer-bridge', 'win32'),
+  );
+
+  // Linux / POSIX Unix domain socket
+  const linuxCfg = getConfig({ homeDir: '/tmp/pb-linux', platform: 'linux' });
+  assert.equal(linuxCfg.sockPath, '/tmp/pb-linux/broker.sock');
+  assert.equal(isNamedPipePath(linuxCfg.sockPath), false);
+
+  // Dynamic binary resolution on mock Windows & Linux PATH directories (no hardcoded user paths)
+  const winBinDir = path.join(tmpDir, 'win-bin');
+  const linuxBinDir = path.join(tmpDir, 'linux-bin');
+  fs.mkdirSync(winBinDir, { recursive: true });
+  fs.mkdirSync(linuxBinDir, { recursive: true });
+  const fakeClaudeCmd = path.join(winBinDir, 'claude.cmd');
+  const fakePaseoBin = path.join(linuxBinDir, 'paseo');
+  fs.writeFileSync(fakeClaudeCmd, '@echo off\r\n');
+  fs.writeFileSync(fakePaseoBin, '#!/bin/sh\n');
+
+  const resolvedWin = resolveRuntimeBin('claude', {
+    platform: 'win32',
+    envPath: winBinDir,
+    homeDir: tmpDir,
+  });
+  assert.equal(resolvedWin, fakeClaudeCmd);
+
+  const resolvedLinux = resolveRuntimeBin('paseo', {
+    platform: 'linux',
+    envPath: linuxBinDir,
+    homeDir: tmpDir,
+  });
+  assert.equal(resolvedLinux, fakePaseoBin);
+
+  // Missing binary falls back to bare command name (never hardcoded user home paths)
+  const fallbackBin = resolveRuntimeBin('nonexistent-tool-xyz', {
+    platform: 'linux',
+    envPath: '',
+    homeDir: tmpDir,
+  });
+  assert.equal(fallbackBin, 'nonexistent-tool-xyz');
+});

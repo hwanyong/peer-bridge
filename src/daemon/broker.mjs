@@ -1,0 +1,1799 @@
+import { EventEmitter } from 'node:events';
+import { getConfig } from '../config.mjs';
+import { isSameProjectScope } from '../project.mjs';
+import {
+  CLOSE_POLICIES,
+  EXEC_MODES,
+  MESSAGE_KINDS,
+  ORIGINS,
+  RUNTIMES,
+  RpcError,
+  TASK_STATUSES,
+  cleanSummary,
+  formatPeerMessageXml,
+  formatTaskCallbackXml,
+  makeHandle,
+  makeId,
+  nowIso,
+  resolveAgyModels,
+  verifyArtifacts,
+} from '../protocol.mjs';
+import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
+import { ConversationApi } from '../runtime/conv-api.mjs';
+import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
+import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
+import { PaseoAgentWorker, PaseoClient } from '../runtime/paseo.mjs';
+import {
+  AgyStreamWorker,
+  CcStreamWorker,
+  CodexExecWorker,
+  GeminiCliWorker,
+  MockStreamWorker,
+  killTmuxPane,
+  spawnTmuxPane,
+} from '../runtime/workers.mjs';
+import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
+import { resolveTarget } from './resolver.mjs';
+
+function buildEnvelope(row, contract = null) {
+  const env = {
+    msg_id: row.msg_id,
+    thread_id: row.thread_id,
+    from: {
+      id: row.from_peer_id || null,
+      runtime: row.from_runtime || null,
+      name: row.from_name || null,
+    },
+    to: row.to_raw,
+    to_peer_id: row.to_peer_id,
+    kind: row.kind,
+    body: row.body,
+    reply_expected: Boolean(row.reply_expected),
+    hop_count: row.hop_count,
+    max_hops: row.max_hops,
+    delivery_mode: row.delivery_mode,
+    status: row.status,
+    created_at: row.created_at,
+  };
+  if (contract) {
+    env.contract = contract;
+  }
+  return env;
+}
+
+function taskToContract(task) {
+  if (!task) return null;
+  return {
+    request_id: task.request_id,
+    title: task.title || null,
+    expected_artifacts: task.expected_artifacts || [],
+    acceptance_criteria: task.acceptance_criteria || [],
+    require_artifacts: Boolean(task.require_artifacts),
+    notify_on_finish: Boolean(task.notify_on_finish),
+    callback_to: task.callback_to || null,
+  };
+}
+
+function sanitizePaseoName(raw, fallbackId) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/^peer-bridge:/i, '')
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-가-힣]/g, '')
+    .slice(0, 40);
+  return cleaned || String(fallbackId || 'agent').slice(0, 12);
+}
+
+const SPAWNABLE_RUNTIMES = new Set(['agy', 'cc', 'codex', 'gemini', 'paseo']);
+
+export class PeerBroker extends EventEmitter {
+  constructor(options = {}) {
+    super();
+    this.config = getConfig(options.config || {});
+    this.db = options.db || new StateDB(this.config.dbPath);
+    this.skipNativePidCheck = Boolean(options.skipNativePidCheck);
+    this.workerFactory = options.workerFactory || null;
+    this.convApiFactory = options.convApiFactory || ((creds) => new ConversationApi(creds));
+    this.paseoClientFactory =
+      options.paseoClientFactory ||
+      ((opts = {}) =>
+        new PaseoClient({
+          paseoBin: this.config.paseoBin,
+          host: opts.host ?? this.config.paseoHost,
+          home: opts.home ?? this.config.paseoHome,
+        }));
+
+    /** @type {Map<string, any>} */
+    this.workers = new Map();
+    /** @type {Map<string, Promise<any>>} */
+    this.peerQueues = new Map();
+    /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
+    this.waiters = new Map();
+    /** @type {Map<string, Set<(event: any) => void>>} */
+    this.channelSubscribers = new Map();
+    /** @type {Set<(event: any) => void>} */
+    this.monitorSubscribers = new Set();
+    /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
+    this.taskWaiters = new Map();
+    /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
+    this.workflowWaiters = new Map();
+
+    this.orchestrator = new WorkflowOrchestrator(this);
+    this.closed = false;
+    this.startedAt = nowIso();
+  }
+
+  _emitMonitorEvent(event, data = {}) {
+    if (!this.monitorSubscribers || this.monitorSubscribers.size === 0) return;
+    const payload = { kind: 'monitor', event, ts: nowIso(), ...data };
+    for (const pushFn of this.monitorSubscribers) {
+      try {
+        pushFn(payload);
+      } catch {
+        // ignore broken subscriber; cleanup happens on socket close
+      }
+    }
+  }
+
+  getStatus() {
+    const activePeers = this.db.listPeers({ includeOffline: false });
+    return {
+      pid: process.pid,
+      started_at: this.startedAt,
+      home_dir: this.config.homeDir,
+      sock_path: this.config.sockPath,
+      db_path: this.config.dbPath,
+      active_peers: activePeers.length,
+      managed_workers: this.workers.size,
+      active_waiters: [...this.waiters.values()].reduce((acc, s) => acc + s.size, 0),
+      channel_subscribers: [...this.channelSubscribers.values()].reduce((acc, s) => acc + s.size, 0),
+    };
+  }
+
+  registerPeer(params = {}) {
+    const runtime = String(params.runtime || '').toLowerCase();
+    if (!RUNTIMES.has(runtime)) {
+      throw new RpcError('INVALID_PARAMS', `Unsupported runtime "${params.runtime}"`);
+    }
+    const origin = params.origin || 'attached';
+    if (!ORIGINS.has(origin)) {
+      throw new RpcError('INVALID_PARAMS', `Invalid origin "${origin}"`);
+    }
+    const execMode = params.exec_mode || (origin === 'spawned' ? 'headless' : 'interactive');
+    if (!EXEC_MODES.has(execMode)) {
+      throw new RpcError('INVALID_PARAMS', `Invalid exec_mode "${execMode}"`);
+    }
+
+    const name =
+      String(params.name || '').trim() ||
+      (params.session_id ? String(params.session_id).slice(0, 8) : makeId(runtime).slice(0, 12));
+
+    const regMeta = { ...(params.metadata || {}) };
+    if (params.summary !== undefined) {
+      regMeta.summary = cleanSummary(params.summary);
+    } else if (regMeta.summary !== undefined) {
+      regMeta.summary = cleanSummary(regMeta.summary);
+    }
+
+    const peer = this.db.upsertPeer({
+      peer_id: params.peer_id || null,
+      runtime,
+      name,
+      session_id: params.session_id || null,
+      origin,
+      spawned_by: params.spawned_by || null,
+      exec_mode: execMode,
+      state: params.state || 'idle',
+      cwd: params.cwd || null,
+      model: params.model || null,
+      pid: params.pid ?? null,
+      pane_id: params.pane_id || null,
+      ls_address: params.ls_address || null,
+      csrf_token: params.csrf_token || null,
+      project_id: params.project_id || null,
+      metadata: regMeta,
+    });
+
+    if (
+      runtime === 'paseo' &&
+      peer.session_id &&
+      execMode === 'external' &&
+      params.attach_paseo_worker !== false &&
+      !this.workers.has(peer.peer_id)
+    ) {
+      const client = this.paseoClientFactory({
+        host: params.host || params.metadata?.paseo_host || undefined,
+        home: params.home || params.metadata?.paseo_home || undefined,
+      });
+      const worker = new PaseoAgentWorker({
+        peerId: peer.peer_id,
+        name: peer.name,
+        client,
+        sessionId: peer.session_id,
+        cwd: peer.cwd || process.cwd(),
+        behavior: params.behavior || 'steer',
+        wait: params.wait !== undefined ? Boolean(params.wait) : true,
+      });
+      worker.start();
+      this.workers.set(peer.peer_id, worker);
+    }
+
+    this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id });
+    return { peer: sanitizePeerForClient(peer) };
+  }
+
+  heartbeatPeer(params = {}) {
+    const peer = this._lookupPeer(params);
+    if (!peer) {
+      throw new RpcError('NOT_FOUND', 'Peer not found for heartbeat');
+    }
+    const metaPatch = {};
+    if (params.summary !== undefined) {
+      metaPatch.summary = cleanSummary(params.summary, 120, { preferLast: true });
+    }
+    if (params.needs_input !== undefined) {
+      metaPatch.needs_input = Boolean(params.needs_input);
+    } else if (params.state === 'idle' || params.state === 'busy') {
+      metaPatch.needs_input = false;
+    }
+    const updated = this.db.updatePeerState(peer.peer_id, params.state || peer.state, {
+      session_id: params.session_id ?? peer.session_id,
+      ls_address: params.ls_address ?? peer.ls_address,
+      csrf_token: params.csrf_token ?? peer.csrf_token,
+      project_id: params.project_id ?? peer.project_id,
+      pid: params.pid ?? peer.pid,
+      cwd: params.cwd ?? peer.cwd,
+      ...(Object.keys(metaPatch).length ? { metadata: metaPatch } : {}),
+    });
+    this._emitMonitorEvent('peer.updated', { peer_id: updated.peer_id });
+    return { peer: sanitizePeerForClient(updated) };
+  }
+
+  listPeers(params = {}) {
+    const scopeCwd = params.cwd || null;
+    const peers = this.db
+      .listPeers({
+        runtime: params.runtime || null,
+        includeOffline: Boolean(params.include_offline),
+      })
+      .filter((p) => !scopeCwd || (p.cwd && isSameProjectScope(p.cwd, scopeCwd)))
+      .map((p) => ({
+        ...sanitizePeerForClient(p),
+        has_worker: this.workers.has(p.peer_id),
+        waiting: (this.waiters.get(p.peer_id)?.size || 0) > 0,
+        subscribed: (this.channelSubscribers.get(p.peer_id)?.size || 0) > 0,
+      }));
+
+    const result = { peers };
+    if (params.include_native_claude) {
+      result.native_claude_peers = scanNativeClaudePeers(this.config.claudeDir, {
+        skipPidCheck: this.skipNativePidCheck,
+      });
+    }
+    return result;
+  }
+
+  resolvePeer(params = {}) {
+    const res = resolveTarget(this.db, params.target, {
+      includeOffline: Boolean(params.include_offline),
+      checkNativeClaude: params.check_native_claude !== false,
+      claudeDir: this.config.claudeDir,
+      skipNativePidCheck: this.skipNativePidCheck,
+      cwd: params.cwd || null,
+    });
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      match_type: res.match_type,
+      peer: sanitizePeerForClient(res.peer),
+    };
+  }
+
+  _lookupPeer({ peer_id, session_id, target, runtime, cwd } = {}) {
+    if (peer_id) return this.db.getPeer(peer_id);
+    if (session_id) return this.db.getPeerBySession(runtime || null, session_id);
+    if (target) {
+      const res = resolveTarget(this.db, target, {
+        includeOffline: true,
+        checkNativeClaude: false,
+        cwd: cwd || null,
+      });
+      return res.ok ? res.peer : null;
+    }
+    return null;
+  }
+
+  _enqueueForPeer(peerId, fn) {
+    const prev = this.peerQueues.get(peerId) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    const cleanup = next.finally(() => {
+      if (this.peerQueues.get(peerId) === cleanup) {
+        this.peerQueues.delete(peerId);
+      }
+    });
+    this.peerQueues.set(peerId, cleanup);
+    return next;
+  }
+
+  _resolveSender(from, cwd = null) {
+    if (!from) {
+      return { id: null, runtime: 'cli', name: 'user' };
+    }
+    if (typeof from === 'string') {
+      const res = resolveTarget(this.db, from, {
+        includeOffline: true,
+        checkNativeClaude: false,
+        cwd: cwd || null,
+      });
+      if (res.ok) {
+        return { id: res.peer.peer_id, runtime: res.peer.runtime, name: res.peer.name, cwd: res.peer.cwd || null };
+      }
+      const idx = from.indexOf(':');
+      if (idx > 0 && RUNTIMES.has(from.slice(0, idx))) {
+        return { id: null, runtime: from.slice(0, idx), name: from.slice(idx + 1) };
+      }
+      return { id: null, runtime: 'cli', name: from };
+    }
+    return {
+      id: from.id || from.peer_id || null,
+      runtime: from.runtime || 'cli',
+      name: from.name || 'external',
+      cwd: from.cwd || null,
+    };
+  }
+
+  async sendMessage(params = {}) {
+    const toRaw = String(params.to || '').trim();
+    const body = String(params.body ?? params.message ?? '');
+    if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
+    if (!body) throw new RpcError('INVALID_PARAMS', 'Missing "body" / "message"');
+
+    const kind = params.kind || 'prompt';
+    if (!MESSAGE_KINDS.has(kind)) {
+      throw new RpcError('INVALID_PARAMS', `Invalid message kind "${kind}"`);
+    }
+
+    const sender = this._resolveSender(params.from, params.cwd || null);
+    const effectiveCwd =
+      params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
+
+    const resolved = resolveTarget(this.db, toRaw, {
+      includeOffline: false,
+      checkNativeClaude: params.check_native_claude !== false,
+      claudeDir: this.config.claudeDir,
+      skipNativePidCheck: this.skipNativePidCheck,
+      cwd: effectiveCwd,
+    });
+    if (!resolved.ok) {
+      throw new RpcError(resolved.code, resolved.message, {
+        candidates: resolved.candidates,
+        native_matches: resolved.native_matches,
+      });
+    }
+
+    const target = resolved.peer;
+    const threadId = params.thread_id || makeId('thr');
+    const existingThread = this.db.getThreadState(threadId);
+    const maxHops = Number(params.max_hops ?? existingThread?.max_hops ?? this.config.defaultMaxHops);
+    const hopCount = Number(params.hop_count ?? (existingThread ? existingThread.last_hop + 1 : 1));
+    const replyExpected = params.reply_expected !== false;
+    const deliveryMode = params.delivery_mode || 'immediate';
+    const overrideLoopGuard = Boolean(params.override_loop_guard);
+
+    // Loop Guard checks (enforced hard in broker)
+    if (kind !== 'system' && !overrideLoopGuard) {
+      if (existingThread?.no_reply_from_peer) {
+        const senderKey = sender.id || `${sender.runtime}:${sender.name}`;
+        if (senderKey !== existingThread.no_reply_from_peer) {
+          const blockedMsg = this.db.insertMessage({
+            thread_id: threadId,
+            from_peer_id: sender.id,
+            from_runtime: sender.runtime,
+            from_name: sender.name,
+            to_raw: toRaw,
+            to_peer_id: target.peer_id,
+            kind,
+            body,
+            reply_expected: replyExpected,
+            hop_count: hopCount,
+            max_hops: maxHops,
+            delivery_mode: deliveryMode,
+            status: 'blocked',
+            error: 'LOOP_GUARD_NO_REPLY',
+          });
+          this.db.upsertThreadState({
+            thread_id: threadId,
+            last_hop: existingThread.last_hop,
+            max_hops: maxHops,
+            no_reply_from_peer: existingThread.no_reply_from_peer,
+            blocked_reason: 'LOOP_GUARD_NO_REPLY',
+          });
+          return {
+            ok: false,
+            blocked: true,
+            code: 'LOOP_GUARD_NO_REPLY',
+            msg_id: blockedMsg.msg_id,
+            thread_id: threadId,
+            resolved_to: makeHandle(target),
+            hop_count: hopCount,
+            max_hops: maxHops,
+            delivery_status: 'blocked',
+            message: `Thread ${threadId} was closed with reply_expected=false; automatic reply blocked.`,
+          };
+        }
+      }
+
+      if (hopCount > maxHops) {
+        const blockedMsg = this.db.insertMessage({
+          thread_id: threadId,
+          from_peer_id: sender.id,
+          from_runtime: sender.runtime,
+          from_name: sender.name,
+          to_raw: toRaw,
+          to_peer_id: target.peer_id,
+          kind,
+          body,
+          reply_expected: replyExpected,
+          hop_count: hopCount,
+          max_hops: maxHops,
+          delivery_mode: deliveryMode,
+          status: 'blocked',
+          error: 'LOOP_GUARD_MAX_HOPS',
+        });
+        this.db.upsertThreadState({
+          thread_id: threadId,
+          last_hop: existingThread?.last_hop || maxHops,
+          max_hops: maxHops,
+          no_reply_from_peer: existingThread?.no_reply_from_peer || null,
+          blocked_reason: 'LOOP_GUARD_MAX_HOPS',
+        });
+        return {
+          ok: false,
+          blocked: true,
+          code: 'LOOP_GUARD_MAX_HOPS',
+          msg_id: blockedMsg.msg_id,
+          thread_id: threadId,
+          resolved_to: makeHandle(target),
+          hop_count: hopCount,
+          max_hops: maxHops,
+          delivery_status: 'blocked',
+          message: `Thread ${threadId} exceeded max_hops (${hopCount}/${maxHops}); delivery blocked by loop guard.`,
+        };
+      }
+    }
+
+    const senderKey = sender.id || `${sender.runtime}:${sender.name}`;
+    this.db.upsertThreadState({
+      thread_id: threadId,
+      last_hop: hopCount,
+      max_hops: maxHops,
+      no_reply_from_peer: !replyExpected && kind !== 'system' ? senderKey : null,
+      blocked_reason: null,
+    });
+
+    const msgRow = this.db.insertMessage({
+      thread_id: threadId,
+      from_peer_id: sender.id,
+      from_runtime: sender.runtime,
+      from_name: sender.name,
+      to_raw: toRaw,
+      to_peer_id: target.peer_id,
+      kind,
+      body,
+      reply_expected: replyExpected,
+      hop_count: hopCount,
+      max_hops: maxHops,
+      delivery_mode: deliveryMode,
+      status: 'queued',
+    });
+
+    const envelope = buildEnvelope(msgRow, params.contract || null);
+    const formattedXml = formatPeerMessageXml(envelope);
+    const payload = { envelope, formatted_xml: formattedXml };
+
+    const worker = this.workers.get(target.peer_id);
+    if (worker && !worker.closed) {
+      const deliveryPromise = this._enqueueForPeer(target.peer_id, async () => {
+        try {
+          this.db.updatePeerState(target.peer_id, 'busy', {
+            metadata: { summary: cleanSummary(body), needs_input: false },
+          });
+          this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+          const turnRes = await worker.sendTurn(params.raw_body ? body : formattedXml, {
+            timeoutMs: params.timeout_ms || 180_000,
+            behavior: params.behavior || undefined,
+            wait: params.paseo_wait !== undefined ? Boolean(params.paseo_wait) : undefined,
+          });
+          const nextState = turnRes.is_error ? 'error' : 'idle';
+          const resultSummary =
+            cleanSummary(turnRes.error || turnRes.response || turnRes.text, 120, { preferLast: true }) ||
+            cleanSummary(body);
+          this.db.updatePeerState(target.peer_id, nextState, {
+            ...(turnRes.session_id ? { session_id: turnRes.session_id } : {}),
+            metadata: { summary: resultSummary, needs_input: false },
+          });
+          this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+          const status = turnRes.is_error ? 'failed' : 'delivered';
+          this.db.updateMessageStatus(msgRow.msg_id, status, turnRes.error || null);
+          this.db.insertDelivery({
+            msg_id: msgRow.msg_id,
+            peer_id: target.peer_id,
+            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            status,
+            error: turnRes.error || null,
+            response_excerpt: String(turnRes.response || '').slice(0, 500),
+          });
+          if (params.contract?.request_id) {
+            await this._finalizeTaskFromWorker(params.contract.request_id, turnRes, null);
+          }
+          return {
+            delivery_status: status,
+            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            worker_result: turnRes,
+          };
+        } catch (err) {
+          this.db.updatePeerState(target.peer_id, worker.closed ? 'closed' : 'error', {
+            metadata: { summary: cleanSummary(err.message), needs_input: false },
+          });
+          this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+          this.db.updateMessageStatus(msgRow.msg_id, 'failed', err.message);
+          this.db.insertDelivery({
+            msg_id: msgRow.msg_id,
+            peer_id: target.peer_id,
+            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            status: 'failed',
+            error: err.message,
+          });
+          if (params.contract?.request_id) {
+            await this._finalizeTaskFromWorker(params.contract.request_id, null, err);
+          }
+          return {
+            delivery_status: 'failed',
+            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            error: err.message,
+          };
+        }
+      });
+
+      if (params.wait_reply || params.await_delivery) {
+        const out = await deliveryPromise;
+        return {
+          ok: out.delivery_status === 'delivered',
+          msg_id: msgRow.msg_id,
+          thread_id: threadId,
+          resolved_to: makeHandle(target),
+          to_peer_id: target.peer_id,
+          target_state: this.db.getPeer(target.peer_id)?.state || target.state,
+          hop_count: hopCount,
+          max_hops: maxHops,
+          ...out,
+        };
+      }
+
+      deliveryPromise.catch(() => {});
+      return {
+        ok: true,
+        msg_id: msgRow.msg_id,
+        thread_id: threadId,
+        resolved_to: makeHandle(target),
+        to_peer_id: target.peer_id,
+        target_state: 'busy',
+        hop_count: hopCount,
+        max_hops: maxHops,
+        delivery_status: 'dispatched',
+        channel: 'stream-json',
+      };
+    }
+
+    // Try live channel subscribers (MCP claude/channel push)
+    const subs = this.channelSubscribers.get(target.peer_id);
+    if (subs && subs.size > 0) {
+      let pushed = 0;
+      for (const pushFn of subs) {
+        try {
+          pushFn({ event: 'message', ...payload });
+          pushed++;
+        } catch {
+          // ignore broken subscriber; cleanup happens on socket close
+        }
+      }
+      if (pushed > 0) {
+        this.db.updateMessageStatus(msgRow.msg_id, 'delivered');
+        this.db.insertDelivery({
+          msg_id: msgRow.msg_id,
+          peer_id: target.peer_id,
+          channel: 'channel',
+          status: 'delivered',
+        });
+        this.db.updatePeerState(target.peer_id, target.state, {
+          metadata: {
+            summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
+            needs_input: Boolean(replyExpected),
+          },
+        });
+        this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+        return {
+          ok: true,
+          msg_id: msgRow.msg_id,
+          thread_id: threadId,
+          resolved_to: makeHandle(target),
+          to_peer_id: target.peer_id,
+          target_state: target.state,
+          hop_count: hopCount,
+          max_hops: maxHops,
+          delivery_status: 'delivered',
+          channel: 'channel',
+        };
+      }
+    }
+
+    // Try active reactive wakeup waiters (pbridge wait)
+    const waiterSet = this.waiters.get(target.peer_id);
+    if (waiterSet && waiterSet.size > 0) {
+      const [firstWaiter] = waiterSet;
+      waiterSet.delete(firstWaiter);
+      if (waiterSet.size === 0) this.waiters.delete(target.peer_id);
+      clearTimeout(firstWaiter.timer);
+
+      this.db.updateMessageStatus(msgRow.msg_id, 'delivered');
+      this.db.insertDelivery({
+        msg_id: msgRow.msg_id,
+        peer_id: target.peer_id,
+        channel: 'wait',
+        status: 'delivered',
+      });
+      this.db.updatePeerState(target.peer_id, 'idle', {
+        metadata: {
+          summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
+          needs_input: Boolean(replyExpected),
+        },
+      });
+      this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+
+      firstWaiter.resolve({
+        woke: true,
+        reason: 'message',
+        messages: [payload],
+      });
+
+      return {
+        ok: true,
+        msg_id: msgRow.msg_id,
+        thread_id: threadId,
+        resolved_to: makeHandle(target),
+        to_peer_id: target.peer_id,
+        target_state: 'idle',
+        hop_count: hopCount,
+        max_hops: maxHops,
+        delivery_status: 'delivered',
+        channel: 'wait',
+      };
+    }
+
+    // Otherwise leave queued in SQLite WAL for next poll/wait/hook
+    this.db.insertDelivery({
+      msg_id: msgRow.msg_id,
+      peer_id: target.peer_id,
+      channel: 'queue',
+      status: 'queued',
+    });
+    this.db.updatePeerState(target.peer_id, target.state, {
+      metadata: {
+        summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
+        needs_input: Boolean(replyExpected),
+      },
+    });
+    this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+
+    return {
+      ok: true,
+      msg_id: msgRow.msg_id,
+      thread_id: threadId,
+      resolved_to: makeHandle(target),
+      to_peer_id: target.peer_id,
+      target_state: target.state,
+      hop_count: hopCount,
+      max_hops: maxHops,
+      delivery_status: 'queued',
+      channel: 'queue',
+    };
+  }
+
+  pollMessages(params = {}) {
+    const peer = this._lookupPeer(params);
+    if (!peer) {
+      throw new RpcError('NOT_FOUND', 'Peer not found for poll');
+    }
+    const rows = this.db.claimPendingMessages(peer.peer_id, params.limit || 20);
+    const messages = rows.map((row) => {
+      this.db.updateMessageStatus(row.msg_id, 'delivered');
+      this.db.insertDelivery({
+        msg_id: row.msg_id,
+        peer_id: peer.peer_id,
+        channel: params.channel || 'poll',
+        status: 'delivered',
+      });
+      const taskRow = this.db.getTaskByMsgId(row.msg_id);
+      const envelope = buildEnvelope({ ...row, status: 'delivered' }, taskToContract(taskRow));
+      return { envelope, formatted_xml: formatPeerMessageXml(envelope) };
+    });
+    return {
+      peer_id: peer.peer_id,
+      handle: makeHandle(peer),
+      count: messages.length,
+      messages,
+    };
+  }
+
+  waitForMessages(params = {}, signal = null) {
+    let peer = this._lookupPeer(params);
+    if (!peer && params.session_id && params.runtime) {
+      peer = this.db.upsertPeer({
+        runtime: params.runtime,
+        name: params.name || String(params.session_id).slice(0, 8),
+        session_id: params.session_id,
+        origin: 'attached',
+        exec_mode: 'interactive',
+        state: 'waiting',
+        cwd: params.cwd || null,
+        ls_address: params.ls_address || null,
+        csrf_token: params.csrf_token || null,
+        project_id: params.project_id || null,
+      });
+    }
+    if (!peer) {
+      throw new RpcError('NOT_FOUND', 'Peer not found for wait');
+    }
+
+    if (params.ls_address || params.csrf_token) {
+      peer = this.db.updatePeerState(peer.peer_id, peer.state, {
+        ls_address: params.ls_address ?? peer.ls_address,
+        csrf_token: params.csrf_token ?? peer.csrf_token,
+        project_id: params.project_id ?? peer.project_id,
+      });
+    }
+
+    // Immediate drain if messages are already queued
+    const pending = this.db.claimPendingMessages(peer.peer_id, 20);
+    if (pending.length > 0) {
+      const messages = pending.map((row) => {
+        this.db.updateMessageStatus(row.msg_id, 'delivered');
+        this.db.insertDelivery({
+          msg_id: row.msg_id,
+          peer_id: peer.peer_id,
+          channel: 'wait',
+          status: 'delivered',
+        });
+        const envelope = buildEnvelope({ ...row, status: 'delivered' });
+        return { envelope, formatted_xml: formatPeerMessageXml(envelope) };
+      });
+      return Promise.resolve({ woke: true, reason: 'queued', messages });
+    }
+
+    const timeoutMs = Number(params.timeout_ms ?? this.config.defaultWaitTimeoutMs);
+    this.db.updatePeerState(peer.peer_id, 'waiting');
+
+    return new Promise((resolve) => {
+      let waiterSet = this.waiters.get(peer.peer_id);
+      if (!waiterSet) {
+        waiterSet = new Set();
+        this.waiters.set(peer.peer_id, waiterSet);
+      }
+
+      const cleanup = () => {
+        waiterSet.delete(entry);
+        if (signal && onAbort) {
+          signal.removeEventListener('abort', onAbort);
+        }
+        if (waiterSet.size === 0) {
+          this.waiters.delete(peer.peer_id);
+          if (!this.closed) {
+            const cur = this.db.getPeer(peer.peer_id);
+            if (cur && cur.state === 'waiting') {
+              this.db.updatePeerState(peer.peer_id, 'idle');
+            }
+          }
+        }
+      };
+
+      const settle = (value) => {
+        clearTimeout(timer);
+        cleanup();
+        resolve(value);
+      };
+
+      const onAbort = () => {
+        settle({ woke: false, reason: 'aborted', messages: [] });
+      };
+
+      const timer = setTimeout(() => {
+        settle({ woke: false, reason: 'timeout', messages: [] });
+      }, timeoutMs);
+
+      const entry = { resolve: settle, timer };
+      waiterSet.add(entry);
+
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+        } else {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      }
+    });
+  }
+
+  subscribeChannel(params = {}, pushFn) {
+    const peer = this._lookupPeer(params);
+    if (!peer) {
+      throw new RpcError('NOT_FOUND', 'Peer not found for channel subscription');
+    }
+    let set = this.channelSubscribers.get(peer.peer_id);
+    if (!set) {
+      set = new Set();
+      this.channelSubscribers.set(peer.peer_id, set);
+    }
+    set.add(pushFn);
+
+    // Immediately flush any queued messages
+    const pending = this.db.claimPendingMessages(peer.peer_id, 20);
+    for (const row of pending) {
+      this.db.updateMessageStatus(row.msg_id, 'delivered');
+      this.db.insertDelivery({
+        msg_id: row.msg_id,
+        peer_id: peer.peer_id,
+        channel: 'channel',
+        status: 'delivered',
+      });
+      const envelope = buildEnvelope({ ...row, status: 'delivered' });
+      pushFn({ event: 'message', envelope, formatted_xml: formatPeerMessageXml(envelope) });
+    }
+
+    return {
+      peer_id: peer.peer_id,
+      handle: makeHandle(peer),
+      unsubscribe: () => {
+        set.delete(pushFn);
+        if (set.size === 0) this.channelSubscribers.delete(peer.peer_id);
+      },
+    };
+  }
+
+  async spawnPeer(params = {}) {
+    const runtime = String(params.runtime || '').toLowerCase();
+    if (!SPAWNABLE_RUNTIMES.has(runtime)) {
+      throw new RpcError(
+        'INVALID_PARAMS',
+        `spawn supports runtime "agy", "cc", "codex", "gemini", or "paseo", got "${params.runtime}"`,
+      );
+    }
+    const name = String(params.name || '').trim();
+    if (!name) {
+      throw new RpcError('INVALID_PARAMS', 'Missing required "name" for spawn');
+    }
+    const mode = params.mode || (runtime === 'paseo' ? 'external' : 'headless');
+    const validModes = runtime === 'paseo' ? new Set(['headless', 'external']) : new Set(['headless', 'pane']);
+    if (!validModes.has(mode)) {
+      throw new RpcError(
+        'INVALID_PARAMS',
+        `Unsupported spawn mode "${mode}" for runtime "${runtime}"`,
+      );
+    }
+
+    const cwd = params.cwd || process.cwd();
+    const existing = this.db.getActivePeerByName(runtime, name, cwd);
+    if (existing && !params.replace) {
+      throw new RpcError(
+        'DUPLICATE_PEER',
+        `Active peer "${runtime}:${name}" already exists in this project (${existing.peer_id}). Choose another name or close it first.`,
+      );
+    }
+    const model = params.model || (runtime === 'agy' ? 'flash' : null);
+    const lsAddress = params.ls_address || process.env.ANTIGRAVITY_LS_ADDRESS || null;
+    const csrfToken = params.csrf_token || process.env.ANTIGRAVITY_CSRF_TOKEN || null;
+    const projectId = params.project_id || process.env.ANTIGRAVITY_PROJECT_ID || 'default-cli-project';
+
+    let sessionId = params.session_id || null;
+    let convApiUsed = false;
+
+    // For Antigravity, pre-create a named Conversation via ConversationService when LS creds exist
+    if (runtime === 'agy' && !sessionId && !params.mock && params.use_conversation_api !== false) {
+      const api = this.convApiFactory({ lsAddress, csrfToken, projectId });
+      if (api.isConfigured()) {
+        const { apiModel } = resolveAgyModels(model);
+        const created = await api.createConversation({
+          title: `peer-bridge:${name}`,
+          model: apiModel,
+          tags: ['peer-bridge', 'spawned'],
+          projectId,
+        });
+        sessionId =
+          created.conversationId ||
+          created.id ||
+          created.conversation?.conversationId ||
+          created.conversation?.id ||
+          null;
+        convApiUsed = Boolean(sessionId);
+      }
+    }
+
+    let peer = this.db.upsertPeer({
+      runtime,
+      name,
+      session_id: sessionId,
+      origin: 'spawned',
+      spawned_by: params.spawned_by || null,
+      exec_mode: mode,
+      state: 'starting',
+      cwd,
+      model,
+      ls_address: lsAddress,
+      csrf_token: csrfToken,
+      project_id: projectId,
+      metadata: {
+        conv_api_created: convApiUsed,
+        auto_close_on_finish: Boolean(params.auto_close_on_finish),
+        tmux_socket: params.tmux_socket || null,
+        paseo_host: params.host || null,
+        paseo_home: params.home || null,
+        paseo_provider: params.provider || null,
+      },
+    });
+
+    if (mode === 'headless' || mode === 'external') {
+      let worker;
+      if (this.workerFactory) {
+        worker = this.workerFactory({ peer, params, config: this.config });
+      } else if (params.mock) {
+        worker = new MockStreamWorker({ peerId: peer.peer_id, runtime });
+      } else if (runtime === 'agy') {
+        worker = new AgyStreamWorker({
+          peerId: peer.peer_id,
+          agyBin: this.config.agyBin,
+          conversationId: sessionId,
+          model,
+          cwd,
+          env: params.env,
+        });
+      } else if (runtime === 'cc') {
+        worker = new CcStreamWorker({
+          peerId: peer.peer_id,
+          claudeBin: this.config.claudeBin,
+          model,
+          permissionMode: params.permission_mode,
+          noMcp: Boolean(params.no_mcp),
+          cwd,
+          env: params.env,
+        });
+      } else if (runtime === 'codex') {
+        worker = new CodexExecWorker({
+          peerId: peer.peer_id,
+          codexBin: this.config.codexBin,
+          sessionId,
+          model,
+          sandboxMode: params.sandbox_mode || params.sandbox,
+          cwd,
+          env: params.env,
+        });
+      } else if (runtime === 'gemini') {
+        worker = new GeminiCliWorker({
+          peerId: peer.peer_id,
+          geminiBin: this.config.geminiBin,
+          sessionId,
+          model,
+          approvalMode: params.approval_mode,
+          cwd,
+          env: params.env,
+        });
+      } else if (runtime === 'paseo') {
+        const client = this.paseoClientFactory({
+          host: params.host || undefined,
+          home: params.home || undefined,
+        });
+        worker = new PaseoAgentWorker({
+          peerId: peer.peer_id,
+          name,
+          client,
+          sessionId,
+          provider: params.provider || null,
+          model,
+          agentMode: params.agent_mode || params.permission_mode || null,
+          workspaceId: params.workspace_id || null,
+          cwd,
+          behavior: params.behavior || 'steer',
+          wait: params.wait !== undefined ? Boolean(params.wait) : true,
+        });
+      }
+
+      this.workers.set(peer.peer_id, worker);
+      let lastProgressEmitMs = 0;
+      worker.on('progress', (text) => {
+        if (this.closed) return;
+        const nowMs = Date.now();
+        if (nowMs - lastProgressEmitMs < 600) return;
+        const clean = cleanSummary(text, 120);
+        if (!clean) return;
+        lastProgressEmitMs = nowMs;
+        const cur = this.db.getPeer(peer.peer_id);
+        if (cur && cur.state === 'busy') {
+          this.db.updatePeerState(peer.peer_id, 'busy', {
+            metadata: { summary: clean, needs_input: false },
+          });
+          this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id });
+        }
+      });
+      worker.on('session_id', (sid) => {
+        if (this.closed) return;
+        const cur = this.db.getPeer(peer.peer_id);
+        if (cur && cur.session_id !== sid) {
+          this.db.updatePeerState(peer.peer_id, cur.state, { session_id: sid });
+        }
+      });
+      worker.on('exit', () => {
+        this.workers.delete(peer.peer_id);
+        if (this.closed) return;
+        const cur = this.db.getPeer(peer.peer_id);
+        if (cur && !['archived', 'deleted', 'closed', 'detached'].includes(cur.state)) {
+          this.db.updatePeerState(peer.peer_id, 'closed');
+          this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
+        }
+      });
+
+      worker.start();
+      peer = this.db.updatePeerState(peer.peer_id, 'idle', {
+        pid: worker.pid,
+        session_id: peer.session_id || worker.sessionId,
+        metadata: {
+          summary: cleanSummary(params.initial_prompt) || 'Spawned worker ready',
+          needs_input: false,
+        },
+      });
+      this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id });
+
+      let initialResult = null;
+      if (params.initial_prompt) {
+        const sendRes = await this.sendMessage({
+          to: peer.peer_id,
+          from: params.spawned_by || { runtime: 'cli', name: 'spawner' },
+          body: params.initial_prompt,
+          reply_expected: params.reply_expected !== false,
+          raw_body: true,
+          await_delivery: params.await_initial !== false,
+          timeout_ms: params.timeout_ms || 180_000,
+        });
+        initialResult = sendRes.worker_result || sendRes;
+        peer = this.db.getPeer(peer.peer_id);
+      }
+
+      return {
+        peer: sanitizePeerForClient(peer),
+        initial_result: initialResult,
+      };
+    }
+
+    // mode === 'pane' (tmux)
+    let args = [];
+    let bin = this.config.claudeBin;
+    if (runtime === 'agy') {
+      bin = this.config.agyBin;
+      args = sessionId ? ['--conversation', sessionId] : [];
+    } else if (runtime === 'cc') {
+      bin = this.config.claudeBin;
+      args = ['--name', name];
+    } else if (runtime === 'codex') {
+      bin = this.config.codexBin;
+      args = ['-C', cwd, ...(model ? ['-m', model] : [])];
+    } else if (runtime === 'gemini') {
+      bin = this.config.geminiBin;
+      args = model ? ['-m', model] : [];
+    }
+    const pane = await spawnTmuxPane({
+      tmuxBin: this.config.tmuxBin,
+      runtime,
+      bin,
+      args,
+      cwd,
+      name,
+      tmuxSocket: params.tmux_socket || null,
+    });
+    peer = this.db.updatePeerState(peer.peer_id, 'idle', {
+      pane_id: pane.paneId,
+      metadata: { ...peer.metadata, tmux_session: pane.tmuxSession, tmux_socket: pane.tmuxSocket },
+    });
+
+    return { peer: sanitizePeerForClient(peer), pane };
+  }
+
+  async closePeer(params = {}) {
+    const targetRaw = String(params.target || params.peer_id || '').trim();
+    if (!targetRaw) {
+      throw new RpcError('INVALID_PARAMS', 'Missing "target" for close');
+    }
+
+    const res = resolveTarget(this.db, targetRaw, {
+      includeOffline: true,
+      checkNativeClaude: false,
+      cwd: params.cwd || null,
+    });
+    if (!res.ok) {
+      throw new RpcError(res.code, res.message, { candidates: res.candidates });
+    }
+
+    const peer = res.peer;
+    const previousState = peer.state;
+    const policy = params.policy || (peer.origin === 'spawned' ? 'archive' : 'graceful');
+    if (!CLOSE_POLICIES.has(policy)) {
+      throw new RpcError('INVALID_PARAMS', `Invalid close policy "${policy}"`);
+    }
+    const force = Boolean(params.force);
+    const reason = params.reason || 'Closed via peer-bridge';
+
+    // Ownership Safety Rule: never destructively close user-opened attached sessions without force=true
+    if (peer.origin === 'attached' && policy !== 'detach' && !force) {
+      throw new RpcError(
+        'OWNERSHIP_PROTECTED',
+        `Refusing to close attached session "${makeHandle(peer)}" with policy="${policy}". Use policy="detach" to unlink safely or pass force=true to override.`,
+        { peer_id: peer.peer_id, handle: makeHandle(peer), origin: peer.origin },
+      );
+    }
+
+    // Emit shutdown notification to waiters & channel subscribers
+    const shutdownEnvelope = {
+      msg_id: makeId('msg'),
+      kind: 'system',
+      action: 'shutdown',
+      target: makeHandle(peer),
+      policy,
+      reason,
+      created_at: nowIso(),
+    };
+
+    const waiterSet = this.waiters.get(peer.peer_id);
+    if (waiterSet) {
+      for (const entry of waiterSet) {
+        clearTimeout(entry.timer);
+        entry.resolve({ woke: true, reason: 'shutdown', system: shutdownEnvelope, messages: [] });
+      }
+      this.waiters.delete(peer.peer_id);
+    }
+
+    const subs = this.channelSubscribers.get(peer.peer_id);
+    if (subs) {
+      for (const pushFn of subs) {
+        try {
+          pushFn({ event: 'system', system: shutdownEnvelope });
+        } catch {
+          // ignore
+        }
+      }
+      this.channelSubscribers.delete(peer.peer_id);
+    }
+
+    if (policy === 'detach') {
+      const updated = this.db.updatePeerState(peer.peer_id, 'detached');
+      return {
+        closed_peer: sanitizePeerForClient(updated),
+        previous_state: previousState,
+        action_taken: 'detached',
+        conversation_action: 'none',
+      };
+    }
+
+    // Stop managed headless worker if running
+    let workerStopped = false;
+    const worker = this.workers.get(peer.peer_id);
+    if (worker) {
+      await worker.stop();
+      this.workers.delete(peer.peer_id);
+      workerStopped = true;
+    }
+
+    // Close tmux pane if spawned pane
+    let paneClosed = false;
+    if (peer.pane_id && (peer.origin === 'spawned' || force)) {
+      await killTmuxPane({
+        tmuxBin: this.config.tmuxBin,
+        paneId: peer.pane_id,
+        tmuxSocket: peer.metadata?.tmux_socket || null,
+      });
+      paneClosed = true;
+    }
+
+    // Antigravity ConversationService archive / delete
+    let conversationAction = 'none';
+    if (
+      peer.runtime === 'agy' &&
+      peer.session_id &&
+      !String(peer.session_id).startsWith('mock-') &&
+      (policy === 'archive' || policy === 'delete')
+    ) {
+      const lsAddress = params.ls_address || peer.ls_address || process.env.ANTIGRAVITY_LS_ADDRESS;
+      const csrfToken = params.csrf_token || peer.csrf_token || process.env.ANTIGRAVITY_CSRF_TOKEN;
+      const projectId = params.project_id || peer.project_id || process.env.ANTIGRAVITY_PROJECT_ID;
+      const api = this.convApiFactory({ lsAddress, csrfToken, projectId });
+      if (api.isConfigured()) {
+        if (policy === 'archive') {
+          await api.updateConversation(peer.session_id, { archived: true });
+          conversationAction = 'archived';
+        } else if (policy === 'delete') {
+          await api.deleteConversation(peer.session_id, { force });
+          conversationAction = 'deleted';
+        }
+      }
+    }
+
+    // Paseo daemon agent stop / delete
+    let paseoAction = 'none';
+    if (peer.runtime === 'paseo' && peer.session_id && policy !== 'detach') {
+      const client = this.paseoClientFactory({
+        host: params.host || peer.metadata?.paseo_host || undefined,
+        home: params.home || peer.metadata?.paseo_home || undefined,
+      });
+      if (policy === 'delete') {
+        await client.deleteAgent(peer.session_id);
+        paseoAction = 'deleted';
+      } else {
+        await client.stopAgent(peer.session_id);
+        paseoAction = 'stopped';
+      }
+    }
+
+    const finalState = policy === 'delete' ? 'deleted' : policy === 'archive' ? 'archived' : 'closed';
+    const updated = this.db.updatePeerState(peer.peer_id, finalState, {
+      metadata: { summary: cleanSummary(reason), needs_input: false },
+    });
+    this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
+
+    return {
+      closed_peer: sanitizePeerForClient(updated),
+      previous_state: previousState,
+      action_taken: finalState,
+      worker_stopped: workerStopped,
+      pane_closed: paneClosed,
+      conversation_action: conversationAction,
+      paseo_action: paseoAction,
+    };
+  }
+
+  async syncPaseoPeers(params = {}) {
+    const client = this.paseoClientFactory({
+      host: params.host || undefined,
+      home: params.home || undefined,
+    });
+    const agents = await client.listAgents({
+      cwd: params.cwd || null,
+      includeAll: Boolean(params.include_all),
+      global: Boolean(params.global || !params.cwd),
+    });
+
+    const synced = [];
+    for (const agent of agents) {
+      const agentId = agent.agentId || agent.agent_id || agent.id;
+      if (!agentId) continue;
+      const name = sanitizePaseoName(agent.title || agent.name, agentId);
+      const { peer } = this.registerPeer({
+        runtime: 'paseo',
+        name,
+        session_id: agentId,
+        origin: 'attached',
+        exec_mode: 'external',
+        state: agent.status === 'running' || agent.status === 'busy' ? 'busy' : 'idle',
+        cwd: agent.cwd || params.cwd || null,
+        model: agent.provider || agent.model || null,
+        host: params.host || null,
+        home: params.home || null,
+        metadata: {
+          source: 'paseo-sync',
+          paseo_host: params.host || null,
+          paseo_home: params.home || null,
+          paseo_status: agent.status || null,
+          workspace_id: agent.workspaceId || agent.workspace_id || null,
+        },
+      });
+      synced.push(peer);
+    }
+
+    return { synced_count: synced.length, peers: synced };
+  }
+
+  _resolveTaskWaiters(requestId, task) {
+    const set = this.taskWaiters.get(requestId);
+    if (!set) return;
+    for (const entry of set) {
+      clearTimeout(entry.timer);
+      entry.resolve(task);
+    }
+    this.taskWaiters.delete(requestId);
+  }
+
+  _resolveWorkflowWaiters(workflowId, wf) {
+    const set = this.workflowWaiters.get(workflowId);
+    if (!set) return;
+    for (const entry of set) {
+      clearTimeout(entry.timer);
+      entry.resolve(wf);
+    }
+    this.workflowWaiters.delete(workflowId);
+  }
+
+  async _sendTaskCallbackIfNeeded(task) {
+    if (!task || !task.notify_on_finish || task.callback_sent || !task.callback_to) {
+      return task;
+    }
+    const updated = this.db.updateTask(task.request_id, { callback_sent: true });
+    try {
+      await this.sendMessage({
+        to: updated.callback_to,
+        from: updated.to_handle || updated.to_peer_id,
+        thread_id: updated.thread_id,
+        kind: 'reply',
+        reply_expected: false,
+        override_loop_guard: true,
+        body: formatTaskCallbackXml(updated),
+      });
+    } catch {
+      // callback peer may have gone offline; task state remains persisted
+    }
+    return updated;
+  }
+
+  async _finalizeTaskFromWorker(requestId, turnRes, err) {
+    const existing = this.db.getTask(requestId);
+    if (!existing) return null;
+    if (['completed', 'failed', 'cancelled'].includes(existing.status)) {
+      return existing;
+    }
+    const artifactReport = verifyArtifacts(existing.expected_artifacts, existing.cwd || process.cwd());
+    let status = 'completed';
+    let errorMsg = null;
+    let summary = turnRes?.response || '';
+    if (err || turnRes?.is_error) {
+      status = 'failed';
+      errorMsg = err?.message || turnRes?.error || 'Worker task execution failed';
+    } else if (existing.require_artifacts && !artifactReport.verified) {
+      status = 'failed';
+      errorMsg = `Required artifacts missing: ${artifactReport.missing.join(', ')}`;
+    }
+    let updated = this.db.updateTask(requestId, {
+      status,
+      result_summary: summary,
+      artifact_report: artifactReport,
+      error: errorMsg,
+    });
+    updated = await this._sendTaskCallbackIfNeeded(updated);
+    const taskSummary = cleanSummary(
+      updated.result_summary || updated.error || updated.title || updated.status,
+    );
+    if (updated.to_peer_id) {
+      const assignee = this.db.getPeer(updated.to_peer_id);
+      if (assignee) {
+        this.db.updatePeerState(assignee.peer_id, assignee.state, {
+          metadata: { summary: taskSummary, needs_input: false },
+        });
+      }
+    }
+    this._emitMonitorEvent('task.updated', { request_id: requestId, peer_id: updated.to_peer_id });
+    this._resolveTaskWaiters(requestId, updated);
+    return updated;
+  }
+
+  async delegateTask(params = {}) {
+    const toRaw = String(params.to || '').trim();
+    const prompt = String(params.prompt ?? params.body ?? params.message ?? '').trim();
+    if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target for task delegation');
+    if (!prompt) throw new RpcError('INVALID_PARAMS', 'Missing "prompt" / "body" for task delegation');
+
+    const sender = this._resolveSender(params.from, params.cwd || null);
+    const effectiveCwd =
+      params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
+    const resolved = resolveTarget(this.db, toRaw, {
+      includeOffline: false,
+      checkNativeClaude: false,
+      skipNativePidCheck: this.skipNativePidCheck,
+      cwd: effectiveCwd,
+    });
+    if (!resolved.ok) {
+      throw new RpcError(resolved.code, resolved.message, { candidates: resolved.candidates });
+    }
+
+    const target = resolved.peer;
+    const fromHandle =
+      sender.runtime && sender.name ? `${sender.runtime}:${sender.name}` : sender.name || 'cli:external';
+    const requestId = params.request_id || makeId('req');
+    const threadId = params.thread_id || makeId('thr');
+    const callbackTo =
+      params.callback_to !== undefined
+        ? params.callback_to || null
+        : params.notify_on_finish === false
+          ? null
+          : sender.id || (sender.runtime !== 'cli' ? fromHandle : null);
+
+    const expectedArtifacts = Array.isArray(params.expected_artifacts)
+      ? params.expected_artifacts.map((p) => String(p).trim()).filter(Boolean)
+      : [];
+    const acceptanceCriteria = Array.isArray(params.acceptance_criteria)
+      ? params.acceptance_criteria.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+    const notifyOnFinish = params.notify_on_finish !== false;
+    const requireArtifacts = Boolean(params.require_artifacts);
+    const taskCwd = params.cwd || target.cwd || process.cwd();
+    const hasManagedWorker = Boolean(this.workers.get(target.peer_id) && !this.workers.get(target.peer_id).closed);
+
+    const task = this.db.insertTask({
+      request_id: requestId,
+      workflow_id: params.workflow_id || null,
+      step_key: params.step_key || null,
+      thread_id: threadId,
+      from_handle: fromHandle,
+      callback_to: callbackTo,
+      to_peer_id: target.peer_id,
+      to_handle: makeHandle(target),
+      cwd: taskCwd,
+      title: params.title || null,
+      body: prompt,
+      expected_artifacts: expectedArtifacts,
+      acceptance_criteria: acceptanceCriteria,
+      require_artifacts: requireArtifacts,
+      notify_on_finish: notifyOnFinish,
+      status: hasManagedWorker ? 'running' : 'pending',
+    });
+
+    if (params.title) {
+      this.db.updatePeerState(target.peer_id, target.state, {
+        metadata: { summary: cleanSummary(`Task: ${params.title}`) },
+      });
+    }
+    this._emitMonitorEvent('task.updated', { request_id: requestId, peer_id: target.peer_id });
+
+    const contract = taskToContract(task);
+    const sendRes = await this.sendMessage({
+      to: target.peer_id,
+      from: params.from || fromHandle,
+      thread_id: threadId,
+      kind: 'prompt',
+      body: prompt,
+      reply_expected: true,
+      max_hops: params.max_hops,
+      override_loop_guard: true,
+      contract,
+      await_delivery: Boolean(params.wait && hasManagedWorker),
+      timeout_ms: params.timeout_ms || 180_000,
+    });
+
+    this.db.updateTask(requestId, { msg_id: sendRes.msg_id });
+
+    if (params.wait) {
+      return this.waitForTask({
+        request_id: requestId,
+        timeout_ms: params.timeout_ms || 180_000,
+      });
+    }
+
+    return this.db.getTask(requestId);
+  }
+
+  async completeTask(params = {}) {
+    const requestId = String(params.request_id || '').trim();
+    if (!requestId) {
+      throw new RpcError('INVALID_PARAMS', 'Missing "request_id"');
+    }
+    const existing = this.db.getTask(requestId);
+    if (!existing) {
+      throw new RpcError('NOT_FOUND', `Task "${requestId}" not found`);
+    }
+    const requestedStatus = String(params.status || 'completed').toLowerCase();
+    if (!TASK_STATUSES.has(requestedStatus) || requestedStatus === 'pending' || requestedStatus === 'running') {
+      throw new RpcError('INVALID_PARAMS', `Invalid terminal task status "${requestedStatus}"`);
+    }
+
+    const artifactReport = verifyArtifacts(existing.expected_artifacts, existing.cwd || process.cwd());
+    let finalStatus = requestedStatus;
+    let errorMsg = params.error || null;
+    if (finalStatus === 'completed' && existing.require_artifacts && !artifactReport.verified) {
+      finalStatus = 'failed';
+      errorMsg = `Required artifacts missing: ${artifactReport.missing.join(', ')}`;
+    }
+
+    let updated = this.db.updateTask(requestId, {
+      status: finalStatus,
+      result_summary: params.summary ?? params.result_summary ?? existing.result_summary,
+      artifact_report: artifactReport,
+      error: errorMsg,
+    });
+    updated = await this._sendTaskCallbackIfNeeded(updated);
+    const taskSummary = cleanSummary(
+      updated.result_summary || updated.error || updated.title || updated.status,
+    );
+    if (updated.to_peer_id) {
+      const assignee = this.db.getPeer(updated.to_peer_id);
+      if (assignee) {
+        this.db.updatePeerState(assignee.peer_id, assignee.state, {
+          metadata: { summary: taskSummary, needs_input: false },
+        });
+      }
+    }
+    this._emitMonitorEvent('task.updated', { request_id: requestId, peer_id: updated.to_peer_id });
+    this._resolveTaskWaiters(requestId, updated);
+    return updated;
+  }
+
+  getTask(params = {}) {
+    const requestId = String(params.request_id || '').trim();
+    if (!requestId) throw new RpcError('INVALID_PARAMS', 'Missing "request_id"');
+    const task = this.db.getTask(requestId);
+    if (!task) throw new RpcError('NOT_FOUND', `Task "${requestId}" not found`);
+    return task;
+  }
+
+  listTasks(params = {}) {
+    const scopeCwd = params.cwd || null;
+    let toPeerId = params.to_peer_id || null;
+    if (!toPeerId && params.to) {
+      const peer = this._lookupPeer({ target: params.to, cwd: scopeCwd });
+      if (peer) toPeerId = peer.peer_id;
+    }
+    let tasks = this.db.listTasks({
+      workflowId: params.workflow_id || null,
+      status: params.status || null,
+      toPeerId,
+      limit: scopeCwd ? Math.max(Number(params.limit || 50) * 4, 200) : params.limit || 50,
+    });
+    if (scopeCwd) {
+      tasks = tasks
+        .filter((t) => {
+          if (t.cwd && isSameProjectScope(t.cwd, scopeCwd)) return true;
+          const peer = t.to_peer_id ? this.db.getPeer(t.to_peer_id) : null;
+          return Boolean(peer?.cwd && isSameProjectScope(peer.cwd, scopeCwd));
+        })
+        .slice(0, params.limit || 50);
+    }
+    return { count: tasks.length, tasks };
+  }
+
+  waitForTask(params = {}, signal = null) {
+    const requestId = String(params.request_id || '').trim();
+    if (!requestId) {
+      return Promise.reject(new RpcError('INVALID_PARAMS', 'Missing "request_id"'));
+    }
+    const existing = this.db.getTask(requestId);
+    if (!existing) {
+      return Promise.reject(new RpcError('NOT_FOUND', `Task "${requestId}" not found`));
+    }
+    if (['completed', 'failed', 'cancelled'].includes(existing.status)) {
+      return Promise.resolve(existing);
+    }
+
+    const timeoutMs = Math.max(50, Number(params.timeout_ms ?? 180_000));
+    return new Promise((resolve, reject) => {
+      if (!this.taskWaiters.has(requestId)) {
+        this.taskWaiters.set(requestId, new Set());
+      }
+      const set = this.taskWaiters.get(requestId);
+      const cleanup = () => {
+        set.delete(entry);
+        if (set.size === 0) this.taskWaiters.delete(requestId);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new RpcError('TIMEOUT', `Timed out waiting for task "${requestId}" after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      const entry = {
+        timer,
+        resolve: (task) => {
+          cleanup();
+          resolve(task);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+      };
+      set.add(entry);
+
+      if (signal) {
+        const onAbort = () => {
+          clearTimeout(timer);
+          cleanup();
+          reject(new RpcError('ABORTED', 'Task wait aborted'));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+  }
+
+  runWorkflow(params = {}) {
+    return this.orchestrator.runWorkflow(params);
+  }
+
+  getWorkflow(params = {}) {
+    const workflowId = String(params.workflow_id || '').trim();
+    if (!workflowId) throw new RpcError('INVALID_PARAMS', 'Missing "workflow_id"');
+    const wf = this.db.getWorkflow(workflowId);
+    if (!wf) throw new RpcError('NOT_FOUND', `Workflow "${workflowId}" not found`);
+    return wf;
+  }
+
+  listWorkflows(params = {}) {
+    const scopeCwd = params.cwd || null;
+    let workflows = this.db.listWorkflows({
+      status: params.status || null,
+      template: params.template || null,
+      limit: scopeCwd ? Math.max(Number(params.limit || 50) * 4, 200) : params.limit || 50,
+    });
+    if (scopeCwd) {
+      workflows = workflows
+        .filter((wf) => wf.spec?.cwd && isSameProjectScope(wf.spec.cwd, scopeCwd))
+        .slice(0, params.limit || 50);
+    }
+    return { count: workflows.length, workflows };
+  }
+
+  waitForWorkflow(params = {}, signal = null) {
+    const workflowId = String(params.workflow_id || '').trim();
+    if (!workflowId) {
+      return Promise.reject(new RpcError('INVALID_PARAMS', 'Missing "workflow_id"'));
+    }
+    const existing = this.db.getWorkflow(workflowId);
+    if (!existing) {
+      return Promise.reject(new RpcError('NOT_FOUND', `Workflow "${workflowId}" not found`));
+    }
+    if (['completed', 'failed', 'cancelled'].includes(existing.status)) {
+      return Promise.resolve(existing);
+    }
+
+    const timeoutMs = Math.max(50, Number(params.timeout_ms ?? 300_000));
+    return new Promise((resolve, reject) => {
+      if (!this.workflowWaiters.has(workflowId)) {
+        this.workflowWaiters.set(workflowId, new Set());
+      }
+      const set = this.workflowWaiters.get(workflowId);
+      const cleanup = () => {
+        set.delete(entry);
+        if (set.size === 0) this.workflowWaiters.delete(workflowId);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(
+          new RpcError('TIMEOUT', `Timed out waiting for workflow "${workflowId}" after ${timeoutMs}ms`),
+        );
+      }, timeoutMs);
+
+      const entry = {
+        timer,
+        resolve: (wf) => {
+          cleanup();
+          resolve(wf);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+      };
+      set.add(entry);
+
+      if (signal) {
+        const onAbort = () => {
+          clearTimeout(timer);
+          cleanup();
+          reject(new RpcError('ABORTED', 'Workflow wait aborted'));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+  }
+
+  cancelWorkflow(params = {}) {
+    const workflowId = String(params.workflow_id || '').trim();
+    if (!workflowId) throw new RpcError('INVALID_PARAMS', 'Missing "workflow_id"');
+    const existing = this.db.getWorkflow(workflowId);
+    if (!existing) throw new RpcError('NOT_FOUND', `Workflow "${workflowId}" not found`);
+    if (['completed', 'failed', 'cancelled'].includes(existing.status)) {
+      return existing;
+    }
+    const reason = params.reason || 'Cancelled via workflow.cancel';
+    const updated = this.db.updateWorkflow(workflowId, {
+      status: 'cancelled',
+      state: { ...(existing.state || {}), phase: 'cancelled' },
+      error: reason,
+    });
+    this._emitMonitorEvent('workflow.updated', { workflow_id: workflowId, status: 'cancelled' });
+    this._resolveWorkflowWaiters(workflowId, updated);
+    return updated;
+  }
+
+  async getMonitorSnapshot(params = {}) {
+    const includeOffline = params.include_offline !== false;
+    const includeHost = params.include_host !== false;
+    const brokerPeers = this.listPeers({ include_offline: includeOffline }).peers;
+    const hostPeers = includeHost
+      ? await discoverHostPeers(this.config, {
+          includeStopped: includeOffline,
+          skipPidCheck: this.skipNativePidCheck,
+          paseoClientFactory: this.paseoClientFactory,
+        })
+      : [];
+
+    const { peers, counts } = mergeAllPeers(brokerPeers, hostPeers, {
+      runtime: params.runtime || null,
+      cwd: params.cwd || null,
+      includeStopped: includeOffline,
+    });
+    const activeWorkflows = this.listWorkflows({
+      status: 'running',
+      cwd: params.cwd || null,
+      limit: 50,
+    }).workflows.length;
+
+    return {
+      daemon: this.getStatus(),
+      active_workflows: activeWorkflows,
+      counts,
+      peers,
+    };
+  }
+
+  async subscribeMonitor(params = {}, pushFn) {
+    this.monitorSubscribers.add(pushFn);
+    const snapshot = await this.getMonitorSnapshot(params);
+    return {
+      subscribed: true,
+      snapshot,
+      unsubscribe: () => {
+        this.monitorSubscribers.delete(pushFn);
+      },
+    };
+  }
+
+  tailLogs(params = {}) {
+    let peerId = params.peer_id || null;
+    if (!peerId && params.peer) {
+      const peer = this._lookupPeer({ target: params.peer, cwd: params.cwd || null });
+      if (peer) peerId = peer.peer_id;
+    }
+    const entries = this.db.tailLogs({
+      threadId: params.thread_id || null,
+      peerId,
+      limit: params.limit || 20,
+    });
+    return { count: entries.length, entries };
+  }
+
+  async shutdown() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const [, waiterSet] of this.waiters) {
+      for (const entry of waiterSet) {
+        clearTimeout(entry.timer);
+        entry.resolve({ woke: false, reason: 'daemon_shutdown', messages: [] });
+      }
+    }
+    this.waiters.clear();
+    for (const [, waiterSet] of this.taskWaiters) {
+      for (const entry of waiterSet) {
+        clearTimeout(entry.timer);
+        entry.reject(new RpcError('DAEMON_SHUTDOWN', 'Broker shutting down'));
+      }
+    }
+    this.taskWaiters.clear();
+    for (const [, waiterSet] of this.workflowWaiters) {
+      for (const entry of waiterSet) {
+        clearTimeout(entry.timer);
+        entry.reject(new RpcError('DAEMON_SHUTDOWN', 'Broker shutting down'));
+      }
+    }
+    this.workflowWaiters.clear();
+    this.channelSubscribers.clear();
+    this.monitorSubscribers.clear();
+
+    const stops = [];
+    for (const worker of this.workers.values()) {
+      stops.push(worker.stop().catch(() => {}));
+    }
+    await Promise.all(stops);
+    this.workers.clear();
+    this.db.close();
+  }
+}

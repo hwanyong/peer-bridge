@@ -1,0 +1,14 @@
+node_modules/
+.DS_Store
+*.sqlite
+*.sqlite-*
+*.db
+*.sock
+*.pid
+*.log
+.peer-bridge/
+.env
+.env.*
+coverage/
+.ansi-snake*.json
+tmp/

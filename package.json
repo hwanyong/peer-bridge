@@ -1,0 +1,44 @@
+{
+  "name": "peer-bridge",
+  "version": "0.6.0",
+  "description": "Zero-dependency local message broker, multi-AI orchestrator, MCP/Channel server, and standalone TUI viewer bridging Claude Code, Antigravity, Codex CLI, Gemini CLI, and Paseo sessions",
+  "type": "module",
+  "license": "MIT",
+  "author": "Hwanyong Yoo",
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "antigravity",
+    "codex",
+    "gemini-cli",
+    "paseo",
+    "mcp",
+    "multi-agent",
+    "orchestrator",
+    "tui"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "adapters/",
+    "README.md",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "pbridge": "./bin/pbridge.mjs",
+    "pbridged": "./bin/pbridged.mjs",
+    "pbridge-mcp": "./bin/pbridge-mcp.mjs",
+    "pbridge-tui": "./bin/pbridge-tui.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/unit/*.test.mjs",
+    "test:e2e": "node --test test/e2e/*.test.mjs"
+  }
+}

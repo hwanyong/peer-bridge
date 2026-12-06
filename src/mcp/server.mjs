@@ -1,0 +1,668 @@
+import readline from 'node:readline';
+import {
+  callRpc,
+  isDaemonRunning,
+  startDaemonDetached,
+  subscribeChannel,
+} from '../client/rpc.mjs';
+import { getConfig } from '../config.mjs';
+
+const SERVER_VERSION = '0.4.0';
+
+const MCP_TOOLS = [
+  {
+    name: 'list_peers',
+    description:
+      'List active AI peer sessions registered with peer-bridge (Claude Code, Antigravity, Codex, Gemini CLI, Paseo).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        runtime: {
+          type: 'string',
+          enum: ['all', 'cc', 'agy', 'codex', 'gemini', 'paseo'],
+          description: 'Filter by runtime ("all" returns every runtime).',
+        },
+        include_offline: {
+          type: 'boolean',
+          description: 'Include closed/detached/archived peers.',
+        },
+        include_native_claude: {
+          type: 'boolean',
+          description: 'Also scan native ~/.claude sessions and teams.',
+        },
+      },
+    },
+  },
+  {
+    name: 'send_peer_message',
+    description:
+      'Send a prompt or reply to another AI peer session by name, short ID, or <runtime>:<name> handle.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: {
+          type: 'string',
+          description: 'Target peer handle, name, or ID prefix (e.g. "agy:ui-review", "backend").',
+        },
+        message: {
+          type: 'string',
+          description: 'Message content to deliver to the target peer.',
+        },
+        from: {
+          type: 'string',
+          description: 'Optional sender handle override.',
+        },
+        thread_id: {
+          type: 'string',
+          description: 'Existing thread ID to continue a conversation.',
+        },
+        reply_expected: {
+          type: 'boolean',
+          description: 'Set false for final notifications/acks to prevent ping-pong loops.',
+        },
+        max_hops: {
+          type: 'number',
+          description: 'Maximum hops allowed on this thread (default 6).',
+        },
+        wait_reply: {
+          type: 'boolean',
+          description: 'Wait for a synchronous response from managed headless workers.',
+        },
+      },
+      required: ['to', 'message'],
+    },
+  },
+  {
+    name: 'spawn_peer',
+    description:
+      'Dynamically spawn a new Antigravity, Claude Code, Codex, Gemini CLI, or Paseo peer session.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        runtime: {
+          type: 'string',
+          enum: ['agy', 'cc', 'codex', 'gemini', 'paseo'],
+          description: 'Runtime to spawn.',
+        },
+        name: {
+          type: 'string',
+          description: 'Human-readable peer name (e.g. "e2e-verifier").',
+        },
+        cwd: {
+          type: 'string',
+          description: 'Working directory for the spawned session.',
+        },
+        model: {
+          type: 'string',
+          description: 'Model alias or full model ID.',
+        },
+        initial_prompt: {
+          type: 'string',
+          description: 'Optional initial prompt sent immediately after spawn.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['headless', 'pane'],
+          description: 'Execution mode (default "headless").',
+        },
+        auto_close_on_finish: {
+          type: 'boolean',
+          description: 'Automatically close the worker after completing its task.',
+        },
+      },
+      required: ['runtime', 'name'],
+    },
+  },
+  {
+    name: 'close_peer',
+    description:
+      'Close, archive, detach, or delete a peer session (ownership safety protects attached user sessions).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'Target peer handle, name, or ID prefix.',
+        },
+        policy: {
+          type: 'string',
+          enum: ['graceful', 'archive', 'delete', 'detach'],
+          description: 'Close policy (default "archive" for spawned, "detach" for attached).',
+        },
+        force: {
+          type: 'boolean',
+          description: 'Override ownership protection for attached sessions.',
+        },
+        reason: {
+          type: 'string',
+          description: 'Optional closure reason.',
+        },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'wait_peer_messages',
+    description:
+      'Block until an incoming peer message arrives for the specified session or timeout expires.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          description: 'Registered peer handle or name.',
+        },
+        session_id: {
+          type: 'string',
+          description: 'Session or conversation ID to wait on.',
+        },
+        timeout_ms: {
+          type: 'number',
+          description: 'Maximum wait time in milliseconds (default 30000).',
+        },
+      },
+    },
+  },
+  {
+    name: 'delegate_task',
+    description:
+      'Delegate a structured Task Contract (request_id, expected_artifacts, notify_on_finish callback) to a peer session.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'Target peer handle, name, or ID prefix.' },
+        prompt: { type: 'string', description: 'Detailed task instructions.' },
+        title: { type: 'string', description: 'Short task title.' },
+        request_id: { type: 'string', description: 'Optional caller-specified request ID.' },
+        expected_artifacts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Expected output file paths (relative to cwd or absolute).',
+        },
+        acceptance_criteria: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional acceptance criteria checklist.',
+        },
+        require_artifacts: {
+          type: 'boolean',
+          description: 'Fail task automatically if expected_artifacts are missing on completion.',
+        },
+        notify_on_finish: {
+          type: 'boolean',
+          description: 'Send completion callback to callback_to when task finishes (default true).',
+        },
+        callback_to: {
+          type: 'string',
+          description: 'Peer handle to receive the completion callback (defaults to sender).',
+        },
+        cwd: { type: 'string', description: 'Base working directory for artifact verification.' },
+        wait: { type: 'boolean', description: 'Wait synchronously for task completion.' },
+        timeout_ms: { type: 'number', description: 'Timeout in milliseconds (default 180000).' },
+      },
+      required: ['to', 'prompt'],
+    },
+  },
+  {
+    name: 'complete_task',
+    description:
+      'Mark a delegated Task Contract (request_id) completed, failed, or cancelled, verifying expected artifacts and firing notify_on_finish callback.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        request_id: { type: 'string', description: 'Task Contract request_id.' },
+        status: {
+          type: 'string',
+          enum: ['completed', 'failed', 'cancelled'],
+          description: 'Terminal status (default "completed").',
+        },
+        summary: { type: 'string', description: 'Summary of results produced.' },
+        error: { type: 'string', description: 'Error reason when status is "failed".' },
+      },
+      required: ['request_id'],
+    },
+  },
+  {
+    name: 'get_task_status',
+    description:
+      'Retrieve one Task Contract by request_id or list tasks filtered by workflow_id/status.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        request_id: { type: 'string', description: 'Specific task request_id.' },
+        workflow_id: { type: 'string', description: 'Filter tasks belonging to a workflow.' },
+        status: { type: 'string', description: 'Filter by task status.' },
+        limit: { type: 'number', description: 'Maximum rows when listing.' },
+      },
+    },
+  },
+  {
+    name: 'run_workflow',
+    description:
+      'Execute or inspect a multi-AI collaboration workflow template ("cross-review" or "fanout-join").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['run', 'status', 'list', 'wait'],
+          description: 'Workflow operation (default "run").',
+        },
+        workflow_id: { type: 'string', description: 'Workflow ID for status/wait.' },
+        template: {
+          type: 'string',
+          enum: ['cross-review', 'fanout-join'],
+          description: 'Collaboration workflow template.',
+        },
+        name: { type: 'string', description: 'Optional human-readable workflow name.' },
+        author: { description: 'Author peer handle or { spawn: {...} } (cross-review).' },
+        reviewer: { description: 'Reviewer peer handle or { spawn: {...} } (cross-review).' },
+        prompt: { type: 'string', description: 'Primary task prompt (cross-review).' },
+        max_rounds: { type: 'number', description: 'Maximum review rounds (default 2, max 5).' },
+        expected_artifacts: { type: 'array', items: { type: 'string' } },
+        require_artifacts: { type: 'boolean' },
+        tasks: {
+          type: 'array',
+          description: 'Parallel branch specs for fanout-join.',
+        },
+        join_to: { description: 'Optional synthesis peer handle for fanout-join.' },
+        join_spawn: { type: 'object', description: 'Optional spawn spec for join synthesizer.' },
+        join_prompt: { type: 'string', description: 'Custom synthesis prompt.' },
+        coordinator: { type: 'string', description: 'Peer handle to notify on workflow completion.' },
+        notify_on_finish: { type: 'boolean' },
+        auto_close: { type: 'boolean' },
+        async: { type: 'boolean', description: 'Run asynchronously in background.' },
+        cwd: { type: 'string' },
+        timeout_ms: { type: 'number' },
+      },
+    },
+  },
+];
+
+function escapeXmlAttr(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function startMcpServer(options = {}) {
+  const runtime = options.runtime || 'agy';
+  const enableChannel = Boolean(options.enableChannel);
+  const peerName = options.peerName || null;
+  const sessionId = options.sessionId || null;
+  const cwd = options.cwd || process.cwd();
+  const autoStartDaemon =
+    options.autoStartDaemon !== undefined
+      ? Boolean(options.autoStartDaemon)
+      : process.env.PBRIDGE_AUTO_START !== '0';
+  const config = getConfig(options.config || {});
+  const inputStream = options.input || process.stdin;
+  const outputStream = options.output || process.stdout;
+
+  let registeredPeer = null;
+  let channelSub = null;
+  let closed = false;
+
+  const sendJsonRpc = (obj) => {
+    if (closed || outputStream.destroyed) return;
+    outputStream.write(`${JSON.stringify(obj)}\n`);
+  };
+
+  const ensureDaemon = async () => {
+    if (await isDaemonRunning({ config })) return;
+    if (autoStartDaemon) {
+      await startDaemonDetached({ config });
+    }
+  };
+
+  const setupChannelIfEnabled = async () => {
+    if (!enableChannel || channelSub || closed) return;
+    await ensureDaemon();
+    const resolvedSessionId =
+      sessionId || process.env.CLAUDE_SESSION_ID || `cc-mcp-${process.ppid}`;
+    const resolvedName =
+      peerName ||
+      process.env.PBRIDGE_PEER_NAME ||
+      (sessionId ? `cc-${String(sessionId).slice(0, 8)}` : `cc-${process.ppid}`);
+
+    const reg = await callRpc(
+      'peer.register',
+      {
+        runtime: 'cc',
+        name: resolvedName,
+        session_id: resolvedSessionId,
+        origin: 'attached',
+        exec_mode: 'interactive',
+        state: 'idle',
+        cwd,
+        pid: process.ppid,
+      },
+      { config },
+    );
+    registeredPeer = reg.peer;
+
+    const sub = subscribeChannel(
+      { peer_id: registeredPeer.peer_id },
+      (ev) => {
+        if (!ev) return;
+        if (ev.event === 'message') {
+          const from = ev.envelope?.from
+            ? `${ev.envelope.from.runtime}:${ev.envelope.from.name}`
+            : 'peer';
+          sendJsonRpc({
+            jsonrpc: '2.0',
+            method: 'notifications/claude/channel',
+            params: {
+              content: ev.formatted_xml || ev.envelope?.body || '',
+              meta: {
+                source: 'peer-bridge',
+                msg_id: ev.envelope?.msg_id || '',
+                thread_id: ev.envelope?.thread_id || '',
+                from,
+              },
+            },
+          });
+        } else if (ev.event === 'system') {
+          const action = ev.system?.action || 'notice';
+          const reason = ev.system?.reason || '';
+          sendJsonRpc({
+            jsonrpc: '2.0',
+            method: 'notifications/claude/channel',
+            params: {
+              content: `<peer-system action="${escapeXmlAttr(action)}">${reason}</peer-system>`,
+              meta: {
+                source: 'peer-bridge',
+                kind: 'system',
+                action,
+              },
+            },
+          });
+        }
+      },
+      { config },
+    );
+    channelSub = sub;
+    await sub.ready;
+  };
+
+  const handleToolCall = async (name, args = {}) => {
+    await ensureDaemon();
+    const defaultFrom =
+      registeredPeer?.handle ||
+      (sessionId ? `${runtime}:${sessionId}` : null) ||
+      `${runtime}:mcp`;
+
+    switch (name) {
+      case 'list_peers': {
+        const rt = args.runtime && args.runtime !== 'all' ? args.runtime : null;
+        return callRpc(
+          'peer.list',
+          {
+            runtime: rt,
+            include_offline: Boolean(args.include_offline),
+            include_native_claude: Boolean(args.include_native_claude),
+          },
+          { config },
+        );
+      }
+      case 'send_peer_message': {
+        return callRpc(
+          'message.send',
+          {
+            to: args.to,
+            body: args.message,
+            from: args.from || defaultFrom,
+            thread_id: args.thread_id || undefined,
+            reply_expected:
+              args.reply_expected !== undefined ? Boolean(args.reply_expected) : true,
+            max_hops: args.max_hops !== undefined ? Number(args.max_hops) : undefined,
+            wait_reply: Boolean(args.wait_reply),
+          },
+          { config },
+        );
+      }
+      case 'spawn_peer': {
+        return callRpc(
+          'peer.spawn',
+          {
+            runtime: args.runtime,
+            name: args.name,
+            cwd: args.cwd || cwd,
+            model: args.model || undefined,
+            initial_prompt: args.initial_prompt || undefined,
+            mode: args.mode || 'headless',
+            auto_close_on_finish: Boolean(args.auto_close_on_finish),
+            spawned_by: registeredPeer?.handle || defaultFrom,
+          },
+          { config },
+        );
+      }
+      case 'close_peer': {
+        return callRpc(
+          'peer.close',
+          {
+            target: args.target,
+            policy: args.policy || undefined,
+            force: Boolean(args.force),
+            reason: args.reason || undefined,
+          },
+          { config },
+        );
+      }
+      case 'wait_peer_messages': {
+        const timeoutMs = Number(args.timeout_ms ?? 30_000);
+        return callRpc(
+          'message.wait',
+          {
+            target: args.target || (!args.session_id ? registeredPeer?.handle : undefined),
+            session_id: args.session_id || undefined,
+            runtime,
+            timeout_ms: timeoutMs,
+          },
+          { config, timeoutMs: timeoutMs + 5_000 },
+        );
+      }
+      case 'delegate_task': {
+        const timeoutMs = Number(args.timeout_ms ?? 180_000);
+        return callRpc(
+          'task.create',
+          {
+            to: args.to,
+            from: args.from || defaultFrom,
+            prompt: args.prompt,
+            title: args.title || undefined,
+            request_id: args.request_id || undefined,
+            expected_artifacts: args.expected_artifacts || [],
+            acceptance_criteria: args.acceptance_criteria || [],
+            require_artifacts: Boolean(args.require_artifacts),
+            notify_on_finish: args.notify_on_finish !== false,
+            callback_to: args.callback_to || registeredPeer?.handle || defaultFrom,
+            cwd: args.cwd || cwd,
+            wait: Boolean(args.wait),
+            timeout_ms: timeoutMs,
+          },
+          { config, timeoutMs: args.wait ? timeoutMs + 5_000 : 30_000 },
+        );
+      }
+      case 'complete_task': {
+        return callRpc(
+          'task.complete',
+          {
+            request_id: args.request_id,
+            status: args.status || 'completed',
+            summary: args.summary || undefined,
+            error: args.error || undefined,
+          },
+          { config },
+        );
+      }
+      case 'get_task_status': {
+        if (args.request_id) {
+          return callRpc('task.get', { request_id: args.request_id }, { config });
+        }
+        return callRpc(
+          'task.list',
+          {
+            workflow_id: args.workflow_id || undefined,
+            status: args.status || undefined,
+            limit: args.limit || 50,
+          },
+          { config },
+        );
+      }
+      case 'run_workflow': {
+        const action = args.action || 'run';
+        if (action === 'status') {
+          return callRpc('workflow.get', { workflow_id: args.workflow_id }, { config });
+        }
+        if (action === 'list') {
+          return callRpc('workflow.list', { template: args.template || undefined }, { config });
+        }
+        if (action === 'wait') {
+          const timeoutMs = Number(args.timeout_ms ?? 300_000);
+          return callRpc(
+            'workflow.wait',
+            { workflow_id: args.workflow_id, timeout_ms: timeoutMs },
+            { config, timeoutMs: timeoutMs + 5_000 },
+          );
+        }
+        const timeoutMs = Number(args.timeout_ms ?? 300_000);
+        return callRpc(
+          'workflow.run',
+          {
+            ...args,
+            cwd: args.cwd || cwd,
+            coordinator: args.coordinator || registeredPeer?.handle || undefined,
+          },
+          { config, timeoutMs: args.async ? 30_000 : timeoutMs + 10_000 },
+        );
+      }
+      default:
+        throw new Error(`Unknown MCP tool: ${name}`);
+    }
+  };
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      channelSub?.close();
+    } catch {
+      // ignore
+    }
+    channelSub = null;
+    try {
+      rl.close();
+    } catch {
+      // ignore
+    }
+  };
+
+  const rl = readline.createInterface({ input: inputStream, crlfDelay: Infinity });
+
+  rl.on('line', async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+
+    if (msg.method === 'initialize') {
+      const capabilities = { tools: {} };
+      if (enableChannel) {
+        capabilities.experimental = { 'claude/channel': {} };
+      }
+      sendJsonRpc({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          protocolVersion: msg.params?.protocolVersion || '2024-11-05',
+          capabilities,
+          serverInfo: { name: 'peer-bridge', version: SERVER_VERSION },
+          instructions:
+            'Use peer-bridge tools (list_peers, send_peer_message, spawn_peer, close_peer) to collaborate with external AI peer sessions. When receiving <peer-message reply-expected="false">, do not send a follow-up reply.',
+        },
+      });
+      return;
+    }
+
+    if (msg.method === 'notifications/initialized') {
+      try {
+        await setupChannelIfEnabled();
+      } catch (err) {
+        process.stderr.write(`peer-bridge MCP channel init warning: ${err.message}\n`);
+      }
+      return;
+    }
+
+    if (msg.method === 'ping') {
+      sendJsonRpc({ jsonrpc: '2.0', id: msg.id, result: {} });
+      return;
+    }
+
+    if (msg.method === 'tools/list') {
+      sendJsonRpc({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: { tools: MCP_TOOLS },
+      });
+      return;
+    }
+
+    if (msg.method === 'tools/call') {
+      const toolName = msg.params?.name;
+      const toolArgs = msg.params?.arguments || {};
+      try {
+        const result = await handleToolCall(toolName, toolArgs);
+        sendJsonRpc({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          },
+        });
+      } catch (err) {
+        sendJsonRpc({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `[${err.code || 'ERROR'}] ${err.message}` }],
+          },
+        });
+      }
+      return;
+    }
+
+    if (msg.id !== undefined) {
+      sendJsonRpc({
+        jsonrpc: '2.0',
+        id: msg.id,
+        error: { code: -32601, message: `Method not found: ${msg.method}` },
+      });
+    }
+  });
+
+  rl.on('close', cleanup);
+
+  if (options.attachSignals !== false) {
+    process.on('SIGINT', () => {
+      cleanup();
+      process.exit(0);
+    });
+    process.on('SIGTERM', () => {
+      cleanup();
+      process.exit(0);
+    });
+  }
+
+  return {
+    close: cleanup,
+    getRegisteredPeer: () => registeredPeer,
+  };
+}

@@ -1,0 +1,186 @@
+# 03. 인터페이스 및 주소 해석 명세 초안
+
+이 문서는 사용자가 **세션 ID 또는 이름만으로** 이종 AI 세션과 메시지를 주고받으면서도, 기존 Claude Code의 네이티브 `SendMessage` 동작을 전혀 깨뜨리지 않기 위한 인터페이스 계약을 정의합니다.
+
+---
+
+## 1. 통합 주소 체계 (Unified Addressing Grammar)
+
+수신자 문자열(`to`)은 다음 우선순위로 해석합니다.
+
+| 우선순위 | 형식 | 예시 | 해석 규칙 |
+| :---: | :--- | :--- | :--- |
+| 1 | `<runtime>:<name\|id>` | `agy:ui-review`, `cc:29c30b6f` | 지정된 런타임 범위 내에서 정확 이름 → ID prefix(6자 이상) 순으로 조회 |
+| 2 | `<name>` | `backend`, `ui-review` | 활성(`idle`/`busy`) 전체 피어 중 정확 이름 일치 조회 |
+| 3 | `<id-prefix>` / `<uuid>` | `a1b2c3d4`, `29c30b6f-...` | 6자 이상 고유 prefix 일치 조회 |
+
+### 충돌 및 오류 처리 정책
+- **동명이인 충돌**: 예) `cc:backend`와 `agy:backend`가 동시에 활성화된 상태에서 `to="backend"`가 들어오면 임의 선택하지 않고 후보 목록(`cc:backend (29c30b6f)`, `agy:backend (a1b2c3d4)`)을 오류 메시지로 반환해 명시적 선택을 유도합니다.
+- **오프라인 세션**: 활성 연결은 없으나 최근 레지스트리에 기록된 세션 ID인 경우, `delivery_mode`에 따라 `queue_until_idle` 대기 또는 헤드리스 재개(`--resume` / `--conversation -p`) 여부를 결정합니다.
+
+---
+
+## 2. Claude Code `PreToolUse(SendMessage)` 호환 분기 흐름
+
+Claude Code의 네이티브 `SendMessage`를 유지하기 위한 훅 판별 규칙입니다.
+
+```text
+SendMessage(to, message) 호출 수신
+ │
+ ├─ 1. to 에 외부 런타임 prefix ("agy:", "codex:", ...) 가 명시되었는가?
+ │     └─ YES → peer-bridge 브로커로 라우팅
+ │
+ ├─ 2. 네이티브 Claude 팀원(~/.claude/teams) 또는 활성 Claude 피어(~/.claude/sessions)에 일치하는가?
+ │     ├─ YES (단독 일치) → 훅 즉시 allow 반환 (네이티브 Claude SendMessage 100% 그대로 실행)
+ │     └─ YES (외부 AI와 이름 충돌) → 충돌 후보 안내 후 명시적 prefix 요청
+ │
+ ├─ 3. peer-bridge 활성 외부 AI 세션(Antigravity 등)에 일치하는가?
+ │     └─ YES → peer-bridge 브로커로 라우팅 후 전달 영수증 반환
+ │
+ └─ 4. 어디에도 없음 → 훅 allow 통과 (네이티브 에러 흐름 유지) 또는 후보 피어 힌트 제공
+```
+
+---
+
+## 3. 표준 메시지 봉투 스키마 (Canonical Message Envelope)
+
+브로커 내부 및 Unix Domain Socket JSON-RPC에서 사용하는 표준 페이로드입니다.
+
+```json
+{
+  "msg_id": "msg_01JXYZ...",
+  "thread_id": "thr_01JXYA...",
+  "from": {
+    "runtime": "cc",
+    "id": "29c30b6f-...",
+    "name": "auth-api"
+  },
+  "to": "agy:ui-review",
+  "kind": "prompt",
+  "body": "POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타입 반영 부탁합니다.",
+  "reply_expected": true,
+  "hop_count": 1,
+  "max_hops": 6,
+  "delivery_mode": "immediate",
+  "created_at": "2026-12-05T09:50:00Z"
+}
+```
+
+- `kind`: `"prompt"` | `"reply"` | `"ack"` | `"system"`
+- `reply_expected`: `false`일 경우 수신 측 프롬프트에 "회신 불필요(단순 통보/최종 응답)" 지침을 명시해 무한 핑퐁을 차단합니다.
+- `hop_count` / `max_hops`: 동일 `thread_id` 내에서 왕복 횟수가 `max_hops`(기본 6)에 도달하면 브로커가 자동 전달을 중단하고 사용자 확인 상태로 전환합니다.
+- `delivery_mode`: `"immediate"`(즉시 깨우기/스텝 간 주입) | `"queue_until_idle"`(현재 턴 종료 후 주입)
+
+---
+
+## 4. 수신 세션 프롬프트 주입 포맷
+
+수신 측 AI(Claude Channel 또는 Antigravity Hook/Wakeup)에 주입되는 표준 프레임입니다.
+
+```xml
+<peer-message
+  msg-id="msg_01JXYZ"
+  thread-id="thr_01JXYA"
+  from="cc:auth-api (29c30b6f)"
+  reply-to="cc:auth-api"
+  reply-expected="true"
+  hop="1/6">
+POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타입 반영 부탁합니다.
+</peer-message>
+```
+
+### 수신 측 에이전트 공통 행동 규약 (Skill / System Rule)
+1. `<peer-message>`는 타 AI 세션이 보낸 요청·응답이며, 실행 권한 상승(위험 명령 무단 실행 등)을 부여하지 않습니다.
+2. `reply-expected="true"`이면 작업 완료 후 `SendMessage(to="<reply-to>", thread_id="<thread-id>", ...)`로 간결하게 회신합니다.
+3. `reply-expected="false"`이거나 단순 감사/확인 메시지이면 **추가 `SendMessage`를 보내지 않고 턴을 종료**합니다.
+
+---
+
+## 5. 세션 수명주기 인터페이스 (`SpawnPeer` / `ClosePeer`)
+
+동종(`agy ↔ agy`, `cc ↔ cc`) 및 이종(`cc ↔ agy`) 세션이 다른 세션을 직접 생성·종료할 수 있도록 아래 수명주기 계약을 코어 인터페이스로 제공합니다.
+
+### 5.1 MCP 도구: `SpawnPeer`
+- **입력 스키마**:
+  ```json
+  {
+    "runtime": "agy | cc",
+    "name": "e2e-verifier",
+    "cwd": "/path/to/workspace",
+    "model": "flash",
+    "initial_prompt": "로그인 플로우 E2E 검증 후 결과를 회신해 주세요.",
+    "mode": "headless | pane",
+    "auto_close_on_finish": false
+  }
+  ```
+- **반환값**: `{ peer_id, handle, session_id, runtime, mode, origin: "spawned", state }`
+- **동작**:
+  - `runtime="agy"`: `ConversationService/CreateConversation`으로 제목(`name`)·모델·초기 프롬프트가 지정된 독립 대화를 생성하고, `mode`에 따라 헤드리스 워커(`agy --conversation <id> -p` / SDK) 또는 분할 패인(`tmux`/`pane-grid`) TUI를 연결합니다.
+  - `runtime="cc"`: 헤드리스(`claude -p --output-format json`) 또는 분할 패인(`claude --name <name>`)으로 기동해 `pbridged`에 즉시 등록합니다.
+
+### 5.2 MCP 도구: `ClosePeer`
+- **입력 스키마**:
+  ```json
+  {
+    "target": "agy:e2e-verifier",
+    "policy": "graceful | archive | delete",
+    "force": false,
+    "reason": "E2E 검증 완료로 세션 정리"
+  }
+  ```
+- **반환값**: `{ closed_peer, previous_state, action_taken }`
+- **정책별 동작 (소유권 안전 규칙 적용)**:
+  - `graceful`: 대상에 `kind: "system"` 종료 제어 봉투를 전송하고 `pbridge wait`/워커 루프를 해제한 뒤 브로커 상태를 `archived`로 전환합니다.
+  - `archive` *(spawned 기본값)*: `graceful` 수행 후 Antigravity 대화의 경우 `UpdateConversation(archived: true)`로 히스토리를 보존한 채 활성 목록에서 닫습니다.
+  - `delete`: `origin="spawned"`이거나 `force=true`일 때만 실행하며, 워커 프로세스 정리 및 Antigravity `DeleteConversation`을 호출합니다. 사용자가 직접 열어둔 `origin="attached"` 메인 터미널은 `force=true` 없이는 강제 종료하지 않습니다.
+
+### 5.3 시스템 제어 봉투 (`kind: "system"`)
+실행 중인 세션에 정상 종료를 알릴 때 브로커가 내부적으로 사용하는 제어 페이로드입니다.
+
+```json
+{
+  "msg_id": "msg_01JXZ0...",
+  "kind": "system",
+  "action": "shutdown",
+  "target": "agy:e2e-verifier",
+  "reason": "E2E 검증 완료로 세션 정리",
+  "created_at": "2026-12-05T09:58:00Z"
+}
+```
+
+---
+
+## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
+
+### MCP 도구 (9종 — Claude Code / Antigravity / Codex / Gemini CLI 공용)
+- **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "gemini" | "paseo", include_offline?: boolean }` → 활성 피어 목록 반환
+- **`send_peer_message`**: `{ to: string, message: string, thread_id?: string, reply_expected?: boolean, wait_reply?: boolean }` → `{ msg_id, resolved_to, target_state, delivery_status }` 반환
+- **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`, `gemini`, `paseo`), 소유권 보호 종료, 이벤트 기반 대기
+- **`delegate_task` / `complete_task` / `get_task_status`**: Phase 4 작업 위임 계약(`request_id`, `expected_artifacts`, `require_artifacts`, `notify_on_finish`, `callback_to`) 발신·완료 보고·상태 조회
+- **`run_workflow`**: Phase 4 멀티 AI 협업 템플릿(`cross-review`, `fanout-join`) 실행·상태 조회·대기
+
+### 통합 CLI (`pbridge`)
+- `pbridge daemon start|status|stop` — 로컬 브로커 데몬(`pbridged`) 수명 주기 관리
+- `pbridge peers [--runtime cc|agy|codex|gemini|paseo] [--json]` — 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
+- `pbridge spawn <agy|cc|codex|gemini|paseo> --name <name> [--cwd <path>] [--model <model>] [--provider <p>] [--sandbox <m>] [--mode headless|pane|external] [-p "<prompt>"]` — 동종·이종 AI 세션 동적 생성
+- `pbridge close <target> [--archive | --delete | --detach | --force]` — 대상 세션 정상 종료 및 대화/Paseo 에이전트 정리
+- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply]` — 터미널·스크립트·훅에서 직접 발신
+- `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
+- `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
+- `pbridge paseo sync [--cwd <dir>] [--host <host>]` — Paseo 데몬 활성 에이전트 동기화(`paseo:<name>`)
+- `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
+- `pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global]` — 비파괴 어댑터/플러그인/MCP 설치기
+- `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
+
+---
+
+## 7. Phase 4 작업 위임 계약(Task Contract) 및 협업 워크플로우
+
+### 7.1 Task Contract (`tasks` 테이블 + `<task-contract>` / `<task-result>` XML)
+- 발신 시 `request_id`, `expected_artifacts[]`, `acceptance_criteria[]`, `require_artifacts`, `notify_on_finish`, `callback_to`를 SQLite `tasks` 테이블에 기록하고 `<task-contract>` 블록을 `<peer-message>`에 포함해 전달합니다.
+- 헤드리스 워커는 턴 종료 시 브로커가 자동으로 디스크 산출물을 검증(`verifyArtifacts`)하고, 대화형 피어는 `complete_task` MCP 또는 `pbridge task complete <request_id>`로 완료 보고합니다.
+- `notify_on_finish=true`인 경우 완료 즉시 `callback_to` 피어로 `<task-result request-id="..." status="..." artifacts-verified="...">`를 `kind="reply", reply_expected=false`로 발송해 핑퐁 루프 없이 결과를 회신합니다.
+
+### 7.2 협업 워크플로우 템플릿 (`workflows` 테이블)
+- **`cross-review`**: `author` 초안 → `reviewer` 검증(`VERDICT: APPROVED` / `VERDICT: CHANGES_REQUESTED`) → 최대 `max_rounds`회 수정 루프 수행. 임시 스폰 피어는 `auto_close`로 자동 아카이브합니다.
+- **`fanout-join`**: 복수의 이종/동종 워커에 병렬 Task Contract를 Fan-out(`Promise.allSettled`)하고, 선택적 `join_to`/`join_spawn` 피어에서 종합 보고서를 생성한 뒤 `coordinator`로 최종 콜백합니다.

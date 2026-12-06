@@ -1,0 +1,51 @@
+{
+  "mcpServers": {
+    "peer-bridge": {
+      "command": "node",
+      "args": ["./bin/pbridge-mcp.mjs", "--runtime", "gemini"],
+      "trust": true
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./adapters/gemini/bin/gemini-hook.mjs SessionStart"
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./adapters/gemini/bin/gemini-hook.mjs BeforeAgent"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./adapters/gemini/bin/gemini-hook.mjs AfterTool"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./adapters/gemini/bin/gemini-hook.mjs AfterAgent"
+          }
+        ]
+      }
+    ]
+  }
+}

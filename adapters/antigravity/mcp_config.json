@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "peer-bridge": {
+      "command": "node",
+      "args": ["../../bin/pbridge-mcp.mjs", "--runtime", "agy"]
+    }
+  }
+}

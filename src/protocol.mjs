@@ -1,0 +1,203 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'gemini', 'paseo', 'cli', 'custom']);
+export const ORIGINS = new Set(['spawned', 'attached']);
+export const EXEC_MODES = new Set(['headless', 'pane', 'interactive', 'external']);
+export const CLOSE_POLICIES = new Set(['graceful', 'archive', 'delete', 'detach']);
+export const MESSAGE_KINDS = new Set(['prompt', 'reply', 'ack', 'system']);
+export const TASK_STATUSES = new Set(['pending', 'running', 'completed', 'failed', 'cancelled']);
+export const WORKFLOW_TEMPLATES = new Set(['cross-review', 'fanout-join']);
+
+export function makeId(prefix) {
+  const ts = Date.now().toString(36).padStart(9, '0');
+  const rand = crypto.randomBytes(5).toString('hex');
+  return `${prefix}_${ts}${rand}`;
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}
+
+export function makeHandle(peer) {
+  return `${peer.runtime}:${peer.name}`;
+}
+
+export function parseAddress(raw) {
+  const input = String(raw || '').trim();
+  if (!input) return { raw: '', runtime: null, query: '' };
+  const idx = input.indexOf(':');
+  if (idx > 0) {
+    const prefix = input.slice(0, idx).toLowerCase();
+    const rest = input.slice(idx + 1).trim();
+    if (RUNTIMES.has(prefix) && rest) {
+      return { raw: input, runtime: prefix, query: rest };
+    }
+  }
+  return { raw: input, runtime: null, query: input };
+}
+
+function escapeXmlAttr(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function formatPeerMessageXml(envelope) {
+  const fromHandle =
+    envelope.from?.runtime && envelope.from?.name
+      ? `${envelope.from.runtime}:${envelope.from.name}`
+      : envelope.from?.name || envelope.from?.id || 'external';
+  const shortId = envelope.from?.id ? ` (${String(envelope.from.id).slice(0, 8)})` : '';
+  const attrs = [
+    `msg-id="${escapeXmlAttr(envelope.msg_id)}"`,
+    `thread-id="${escapeXmlAttr(envelope.thread_id)}"`,
+    `from="${escapeXmlAttr(fromHandle + shortId)}"`,
+    `reply-to="${escapeXmlAttr(fromHandle)}"`,
+    `kind="${escapeXmlAttr(envelope.kind || 'prompt')}"`,
+    `reply-expected="${envelope.reply_expected ? 'true' : 'false'}"`,
+    `hop="${escapeXmlAttr(`${envelope.hop_count}/${envelope.max_hops}`)}"`,
+  ];
+  const contract = envelope.contract;
+  if (contract?.request_id) {
+    attrs.push(`request-id="${escapeXmlAttr(contract.request_id)}"`);
+    attrs.push(`notify-on-finish="${contract.notify_on_finish !== false ? 'true' : 'false'}"`);
+  }
+  let bodyContent = String(envelope.body ?? '');
+  if (contract?.request_id) {
+    const cAttrs = [
+      `request-id="${escapeXmlAttr(contract.request_id)}"`,
+      `require-artifacts="${contract.require_artifacts ? 'true' : 'false'}"`,
+    ];
+    if (contract.callback_to) {
+      cAttrs.push(`callback-to="${escapeXmlAttr(contract.callback_to)}"`);
+    }
+    const lines = [];
+    if (contract.title) lines.push(`Title: ${contract.title}`);
+    if (Array.isArray(contract.expected_artifacts) && contract.expected_artifacts.length > 0) {
+      lines.push(`Expected Artifacts:\n${contract.expected_artifacts.map((p) => `- ${p}`).join('\n')}`);
+    }
+    if (Array.isArray(contract.acceptance_criteria) && contract.acceptance_criteria.length > 0) {
+      lines.push(`Acceptance Criteria:\n${contract.acceptance_criteria.map((c) => `- ${c}`).join('\n')}`);
+    }
+    lines.push(
+      `Completion: When finished, interactive peers should call complete_task(request_id="${contract.request_id}", summary="...") or run \`pbridge task complete ${contract.request_id} "<summary>"\`.`,
+    );
+    bodyContent = `<task-contract ${cAttrs.join(' ')}>\n${lines.join('\n')}\n</task-contract>\n\n${bodyContent}`;
+  }
+  return `<peer-message ${attrs.join(' ')}>\n${bodyContent}\n</peer-message>`;
+}
+
+export function verifyArtifacts(expectedArtifacts = [], baseCwd = process.cwd()) {
+  const list = Array.isArray(expectedArtifacts)
+    ? expectedArtifacts.map((p) => String(p || '').trim()).filter(Boolean)
+    : [];
+  const present = [];
+  const missing = [];
+  for (const rel of list) {
+    const absPath = path.isAbsolute(rel) ? rel : path.resolve(baseCwd || process.cwd(), rel);
+    try {
+      const st = fs.statSync(absPath);
+      if (st.isFile() || st.isDirectory()) {
+        present.push({ path: rel, abs_path: absPath, size: st.size });
+      } else {
+        missing.push(rel);
+      }
+    } catch {
+      missing.push(rel);
+    }
+  }
+  return {
+    verified: missing.length === 0,
+    expected: list,
+    present,
+    missing,
+  };
+}
+
+export function formatTaskCallbackXml(task) {
+  const verified = task.artifact_report ? Boolean(task.artifact_report.verified) : true;
+  const attrs = [
+    `request-id="${escapeXmlAttr(task.request_id)}"`,
+    `status="${escapeXmlAttr(task.status)}"`,
+    `from="${escapeXmlAttr(task.to_handle || task.to_peer_id)}"`,
+    `artifacts-verified="${verified ? 'true' : 'false'}"`,
+  ];
+  if (task.workflow_id) {
+    attrs.push(`workflow-id="${escapeXmlAttr(task.workflow_id)}"`);
+  }
+  const parts = [];
+  if (task.title) parts.push(`Title: ${task.title}`);
+  if (task.result_summary) parts.push(`Summary: ${task.result_summary}`);
+  if (task.error) parts.push(`Error: ${task.error}`);
+  if (task.artifact_report?.present?.length) {
+    parts.push(
+      `Present Artifacts:\n${task.artifact_report.present.map((a) => `- ${a.path} (${a.size}B)`).join('\n')}`,
+    );
+  }
+  if (task.artifact_report?.missing?.length) {
+    parts.push(`Missing Artifacts:\n${task.artifact_report.missing.map((m) => `- ${m}`).join('\n')}`);
+  }
+  return `<task-result ${attrs.join(' ')}>\n${parts.join('\n') || 'Completed.'}\n</task-result>`;
+}
+
+const AGY_MODEL_MAP = {
+  flash: 'gemini-4-hydrogen-low',
+  fast: 'gemini-4-hydrogen-low',
+  pro: 'gemini-4-hydrogen-medium',
+};
+
+export function resolveAgyModels(requested) {
+  const val = String(requested || 'flash').trim();
+  if (AGY_MODEL_MAP[val]) {
+    return { apiModel: val, cliModel: AGY_MODEL_MAP[val] };
+  }
+  return { apiModel: 'flash', cliModel: val };
+}
+
+export function encodeFrame(obj) {
+  return `${JSON.stringify(obj)}\n`;
+}
+
+export function createLineSplitter(onLine) {
+  let buf = '';
+  return (chunk) => {
+    buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    let nl;
+    while ((nl = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) onLine(line);
+    }
+  };
+}
+
+export class RpcError extends Error {
+  constructor(code, message, data = undefined) {
+    super(message);
+    this.name = 'RpcError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
+export function cleanSummary(text, maxLen = 120, { preferLast = false } = {}) {
+  if (!text) return '';
+  let s = String(text);
+  // Strip peer-bridge XML wrapper tags while preserving inner text
+  s = s.replace(/<\/?(?:peer-message|task-contract|task-result|workflow-result|expected-artifacts|acceptance-criteria)(?:\s[^>]*)?>/gi, ' ');
+  const lines = s
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line.length > 0 && !/^[-=`*#]{3,}$/.test(line));
+  if (!lines.length) return '';
+  let chosen = preferLast ? lines[lines.length - 1] : lines[0];
+  chosen = chosen.replace(/\s+/g, ' ').trim();
+  if (chosen.length > maxLen) {
+    return `${chosen.slice(0, Math.max(1, maxLen - 3)).trimEnd()}...`;
+  }
+  return chosen;
+}

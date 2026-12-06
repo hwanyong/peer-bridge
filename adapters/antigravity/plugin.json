@@ -1,0 +1,4 @@
+{
+  "name": "peer-bridge",
+  "description": "Bidirectional peer messaging and lifecycle control across Antigravity and Claude Code sessions"
+}

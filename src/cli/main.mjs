@@ -1,0 +1,729 @@
+import fs from 'node:fs';
+import {
+  callRpc,
+  isDaemonRunning,
+  startDaemonDetached,
+  stopDaemon,
+} from '../client/rpc.mjs';
+import { getConfig } from '../config.mjs';
+import {
+  detectDefaultProjectCwd,
+  getProjectLabel,
+  normalizeProjectPath,
+} from '../project.mjs';
+import { BrokerServer } from '../daemon/server.mjs';
+import { RpcError } from '../protocol.mjs';
+import { startMcpServer } from '../mcp/server.mjs';
+import { runClaudeHook } from '../adapters/claude/hooks.mjs';
+import { runAntigravityHook } from '../adapters/antigravity/hooks.mjs';
+import { runCodexHook } from '../adapters/codex/hooks.mjs';
+import { runGeminiHook } from '../adapters/gemini/hooks.mjs';
+import { installAdapter } from '../adapters/installer.mjs';
+import { runTuiViewer } from '../tui/viewer.mjs';
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      if (eq !== -1) {
+        flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+      } else {
+        const key = arg.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith('-')) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (arg.startsWith('-') && arg.length === 2) {
+      const key = arg.slice(1);
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('-')) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positionals.push(arg);
+    }
+  }
+  return { positionals, flags };
+}
+
+function resolveCliScopeCwd(flags) {
+  if (flags.all || flags.A) return null;
+  if (typeof flags.cwd === 'string') return normalizeProjectPath(flags.cwd);
+  if (typeof flags.project === 'string') return normalizeProjectPath(flags.project);
+  return detectDefaultProjectCwd(process.cwd());
+}
+
+function printJson(obj) {
+  process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
+}
+
+function printHelp() {
+  const help = `pbridge — Local peer-bridge broker CLI
+
+Usage:
+  pbridge daemon start [--foreground] | status | stop
+  pbridge peers [--runtime cc|agy|codex|gemini|paseo] [--cwd <dir>] [--all] [--offline] [--native] [--json]
+  pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
+  pbridge spawn <agy|cc|codex|gemini|paseo> --name <name> [--cwd <path>] [--model <model>] [--provider <p>] [--sandbox <m>] [--no-mcp] [--mode headless|pane|external] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
+  pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply] [--json]
+  pbridge poll (--session <id> | --target <handle>) [--json]
+  pbridge wait (--session <id> | --target <handle>) [--runtime <r>] [--name <n>] [--timeout <sec>] [--json]
+  pbridge task delegate <to> "<prompt>" [--title <t>] [--artifact <p1,p2>] [--require-artifacts] [--callback <peer>] [--no-notify] [--wait] [--json]
+  pbridge task complete <request_id> ["<summary>"] [--failed] [--error "<msg>"] [--json]
+  pbridge task status <request_id> [--json] | list [--status <s>] [--workflow <wf>] [--cwd <dir>] [--all] [--json] | wait <request_id> [--timeout <ms>] [--json]
+  pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>] [--coordinator <peer>] [--async] [--json]
+  pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
+  pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
+  pbridge paseo sync [--cwd <dir>] [--host <host>] [--all] [--json]
+  pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
+  pbridge mcp [--runtime agy|cc|codex|gemini] [--channel] [--name <n>] [--session <id>]
+  pbridge hook <cc|agy|codex|gemini> <event>
+  pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
+  pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active] [--once] [--json] [--tmux-split | --tmux-popup]
+`;
+  process.stdout.write(help);
+}
+
+function pad(str, len) {
+  const s = String(str ?? '');
+  return s.length >= len ? s.slice(0, len) : s + ' '.repeat(len - s.length);
+}
+
+export async function runCli(argv = process.argv.slice(2)) {
+  const { positionals, flags } = parseArgs(argv);
+  const cmd = positionals[0];
+  const asJson = Boolean(flags.json);
+
+  if (!cmd || cmd === 'help' || flags.help || flags.h) {
+    printHelp();
+    return 0;
+  }
+
+  try {
+    if (cmd === 'daemon') {
+      const sub = positionals[1] || 'status';
+      const config = getConfig();
+
+      if (sub === 'start') {
+        if (flags.foreground) {
+          const server = new BrokerServer({ config });
+          const status = await server.start();
+          if (asJson) printJson(status);
+          else process.stdout.write(`pbridged running in foreground (pid=${status.pid}, sock=${status.sock_path})\n`);
+          const stopNow = async () => {
+            await server.stop();
+            process.exit(0);
+          };
+          process.once('SIGINT', stopNow);
+          process.once('SIGTERM', stopNow);
+          await new Promise(() => {});
+        }
+        const status = await startDaemonDetached({ config });
+        if (asJson) printJson(status);
+        else process.stdout.write(`pbridged started (pid=${status.pid}, sock=${status.sock_path})\n`);
+        return 0;
+      }
+
+      if (sub === 'status') {
+        const running = await isDaemonRunning({ config });
+        if (!running) {
+          if (asJson) printJson({ running: false, sock_path: config.sockPath });
+          else process.stdout.write(`pbridged is stopped (${config.sockPath})\n`);
+          return 1;
+        }
+        const status = await callRpc('daemon.status', {}, { config, timeoutMs: 3000 });
+        if (asJson) printJson({ running: true, ...status });
+        else {
+          process.stdout.write(
+            `pbridged running (pid=${status.pid}, peers=${status.active_peers}, workers=${status.managed_workers}, waiters=${status.active_waiters})\n`,
+          );
+        }
+        return 0;
+      }
+
+      if (sub === 'stop') {
+        const res = await stopDaemon({ config });
+        if (asJson) printJson(res);
+        else process.stdout.write('pbridged stopped\n');
+        return 0;
+      }
+
+      throw new Error(`Unknown daemon subcommand "${sub}". Use start | status | stop.`);
+    }
+
+    if (cmd === 'peers') {
+      const scopeCwd = resolveCliScopeCwd(flags);
+      const res = await callRpc('peer.list', {
+        runtime: flags.runtime || null,
+        cwd: scopeCwd,
+        include_offline: Boolean(flags.offline || flags.all),
+        include_native_claude: Boolean(flags.native),
+      });
+      if (asJson) {
+        printJson(res);
+      } else {
+        if (!res.peers.length) {
+          if (scopeCwd) {
+            process.stdout.write(
+              `No active peers in project ${getProjectLabel(scopeCwd)} (pass --all for all projects).\n`,
+            );
+          } else {
+            process.stdout.write('No peers registered.\n');
+          }
+        } else {
+          process.stdout.write(
+            `${pad('HANDLE', 20)} ${pad('STATE', 10)} ${pad('ORIGIN', 9)} ${pad('MODE', 12)} ${pad('SESSION/ID', 14)} CWD\n`,
+          );
+          for (const p of res.peers) {
+            const sid = (p.session_id || p.peer_id || '').slice(0, 12);
+            process.stdout.write(
+              `${pad(p.handle, 20)} ${pad(p.state, 10)} ${pad(p.origin, 9)} ${pad(p.exec_mode, 12)} ${pad(sid, 14)} ${p.cwd || '-'}\n`,
+            );
+          }
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'register') {
+      const runtime = positionals[1] || flags.runtime;
+      const res = await callRpc('peer.register', {
+        runtime,
+        name: flags.name,
+        session_id: flags.session || process.env.ANTIGRAVITY_CONVERSATION_ID || null,
+        origin: flags.origin || 'attached',
+        exec_mode: flags.mode || 'interactive',
+        state: flags.state || 'idle',
+        cwd: flags.cwd || process.cwd(),
+        pid: flags.pid ? Number(flags.pid) : null,
+        ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || null,
+        csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || null,
+        project_id: flags.project || process.env.ANTIGRAVITY_PROJECT_ID || null,
+      });
+      if (asJson) printJson(res);
+      else process.stdout.write(`Registered ${res.peer.handle} (${res.peer.peer_id})\n`);
+      return 0;
+    }
+
+    if (cmd === 'spawn') {
+      const runtime = positionals[1] || flags.runtime;
+      const res = await callRpc(
+        'peer.spawn',
+        {
+          runtime,
+          name: flags.name,
+          cwd: flags.cwd || process.cwd(),
+          model: flags.model || undefined,
+          provider: flags.provider || undefined,
+          sandbox_mode: flags.sandbox || undefined,
+          approval_mode: flags['approval-mode'] || undefined,
+          no_mcp: Boolean(flags['no-mcp']),
+          host: flags.host || undefined,
+          mode: flags.mode || (runtime === 'paseo' ? 'external' : 'headless'),
+          initial_prompt: flags.p || flags.prompt || undefined,
+          await_initial: !flags['no-wait'],
+          spawned_by: flags.from || undefined,
+          mock: Boolean(flags.mock),
+          tmux_socket: flags['tmux-socket'] || undefined,
+          ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || undefined,
+          csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || undefined,
+          project_id: flags.project || process.env.ANTIGRAVITY_PROJECT_ID || undefined,
+        },
+        { timeoutMs: 240_000 },
+      );
+      if (asJson) {
+        printJson(res);
+      } else {
+        process.stdout.write(
+          `Spawned ${res.peer.handle} (peer_id=${res.peer.peer_id}, session=${res.peer.session_id || '-'}, mode=${res.peer.exec_mode}, state=${res.peer.state})\n`,
+        );
+        if (res.initial_result?.response) {
+          process.stdout.write(`Response: ${res.initial_result.response}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'close') {
+      const target = positionals[1] || flags.target;
+      let policy = flags.policy;
+      if (!policy) {
+        if (flags.delete) policy = 'delete';
+        else if (flags.archive) policy = 'archive';
+        else if (flags.detach) policy = 'detach';
+        else if (flags.graceful) policy = 'graceful';
+      }
+      const res = await callRpc('peer.close', {
+        target,
+        policy,
+        force: Boolean(flags.force),
+        reason: flags.reason || undefined,
+        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+        ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || undefined,
+        csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || undefined,
+        project_id: flags.project || process.env.ANTIGRAVITY_PROJECT_ID || undefined,
+      });
+      if (asJson) printJson(res);
+      else {
+        process.stdout.write(
+          `Closed ${res.closed_peer.handle} (${res.previous_state} -> ${res.action_taken}, conv=${res.conversation_action})\n`,
+        );
+      }
+      return 0;
+    }
+
+    if (cmd === 'send') {
+      const to = positionals[1];
+      const message = positionals.slice(2).join(' ') || flags.message;
+      const waitReply = Boolean(flags['wait-reply'] || flags.await);
+      const res = await callRpc(
+        'message.send',
+        {
+          to,
+          body: message,
+          from: flags.from || undefined,
+          cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+          thread_id: flags.thread || undefined,
+          reply_expected: !flags['no-reply'],
+          max_hops: flags['max-hops'] ? Number(flags['max-hops']) : undefined,
+          delivery_mode: flags.mode || 'immediate',
+          wait_reply: waitReply,
+        },
+        { timeoutMs: waitReply ? 240_000 : 30_000 },
+      );
+      if (asJson) {
+        printJson(res);
+      } else if (res.blocked) {
+        process.stderr.write(`BLOCKED [${res.code}]: ${res.message}\n`);
+        return 2;
+      } else {
+        process.stdout.write(
+          `Sent ${res.msg_id} -> ${res.resolved_to} (thread=${res.thread_id}, hop=${res.hop_count}/${res.max_hops}, status=${res.delivery_status})\n`,
+        );
+        if (res.worker_result?.response) {
+          process.stdout.write(`Reply: ${res.worker_result.response}\n`);
+        }
+      }
+      return res.blocked ? 2 : 0;
+    }
+
+    if (cmd === 'poll') {
+      const res = await callRpc('message.poll', {
+        session_id: flags.session || undefined,
+        target: flags.target || positionals[1] || undefined,
+        peer_id: flags.peer || undefined,
+      });
+      if (asJson) printJson(res);
+      else if (res.count === 0) process.stdout.write('No pending messages.\n');
+      else {
+        for (const m of res.messages) {
+          process.stdout.write(`${m.formatted_xml}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'wait') {
+      const timeoutSec = flags.timeout ? Number(flags.timeout) : 600;
+      const timeoutMs = Math.max(100, timeoutSec * 1000);
+      const res = await callRpc(
+        'message.wait',
+        {
+          session_id: flags.session || undefined,
+          target: flags.target || positionals[1] || undefined,
+          peer_id: flags.peer || undefined,
+          runtime: flags.runtime || undefined,
+          name: flags.name || undefined,
+          cwd: flags.cwd || process.cwd(),
+          timeout_ms: timeoutMs,
+          ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || undefined,
+          csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || undefined,
+          project_id: flags.project || process.env.ANTIGRAVITY_PROJECT_ID || undefined,
+        },
+        { timeoutMs: timeoutMs + 5000 },
+      );
+      if (asJson) {
+        printJson(res);
+      } else if (res.reason === 'shutdown') {
+        process.stdout.write(`[peer-bridge] Shutdown received: ${res.system?.reason || ''}\n`);
+      } else if (!res.woke) {
+        process.stdout.write(`[peer-bridge] Wait ended (${res.reason})\n`);
+      } else {
+        for (const m of res.messages) {
+          process.stdout.write(`${m.formatted_xml}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'logs') {
+      const res = await callRpc('logs.tail', {
+        thread_id: flags.thread || undefined,
+        peer: flags.peer || undefined,
+        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+        limit: flags.tail ? Number(flags.tail) : 20,
+      });
+      if (asJson) {
+        printJson(res);
+      } else if (!res.entries.length) {
+        process.stdout.write('No messages logged.\n');
+      } else {
+        for (const e of res.entries) {
+          const from = e.from_runtime ? `${e.from_runtime}:${e.from_name}` : e.from_name || '-';
+          process.stdout.write(
+            `${e.created_at} [${e.status}/${e.last_channel || '-'}] thr=${e.thread_id} hop=${e.hop_count}/${e.max_hops} ${from} -> ${e.to_raw} :: ${e.body.slice(0, 80)}\n`,
+          );
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'mcp') {
+      const runtime = typeof flags.runtime === 'string' ? flags.runtime : 'agy';
+      const enableChannel = Boolean(flags.channel) || runtime === 'cc';
+      startMcpServer({
+        runtime,
+        enableChannel,
+        peerName: typeof flags.name === 'string' ? flags.name : null,
+        sessionId: typeof flags.session === 'string' ? flags.session : null,
+        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+      });
+      await new Promise(() => {});
+      return 0;
+    }
+
+    if (cmd === 'hook') {
+      const runtime = positionals[1];
+      const eventName = positionals[2] || '';
+      let raw = '';
+      try {
+        raw = fs.readFileSync(0, 'utf8');
+      } catch {
+        raw = '';
+      }
+      let out;
+      if (runtime === 'cc') {
+        out = await runClaudeHook(eventName, raw);
+      } else if (runtime === 'agy') {
+        out = await runAntigravityHook(eventName, raw);
+      } else if (runtime === 'codex') {
+        out = await runCodexHook(eventName, raw);
+      } else if (runtime === 'gemini') {
+        out = await runGeminiHook(eventName, raw);
+      } else {
+        throw new Error('Usage: pbridge hook <cc|agy|codex|gemini> <event>');
+      }
+      process.stdout.write(`${JSON.stringify(out || {})}\n`);
+      return 0;
+    }
+
+    if (cmd === 'paseo') {
+      const sub = positionals[1] || 'sync';
+      if (sub !== 'sync') {
+        throw new Error('Usage: pbridge paseo sync [--cwd <dir>] [--host <host>] [--all] [--json]');
+      }
+      const res = await callRpc('paseo.sync', {
+        cwd: typeof flags.cwd === 'string' ? flags.cwd : undefined,
+        host: typeof flags.host === 'string' ? flags.host : undefined,
+        include_all: Boolean(flags.all),
+        global: !flags.cwd,
+      });
+      if (asJson) printJson(res);
+      else process.stdout.write(`Synced ${res.synced_count} Paseo agent(s).\n`);
+      return 0;
+    }
+
+    if (cmd === 'task') {
+      const sub = positionals[1] || 'list';
+      if (sub === 'delegate') {
+        const to = positionals[2] || flags.to;
+        const prompt = positionals.slice(3).join(' ') || flags.prompt || flags.p;
+        const artifacts =
+          typeof flags.artifact === 'string'
+            ? flags.artifact.split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+        const timeoutMs = flags.timeout ? Number(flags.timeout) : 180_000;
+        const res = await callRpc(
+          'task.create',
+          {
+            to,
+            prompt,
+            title: typeof flags.title === 'string' ? flags.title : undefined,
+            request_id: typeof flags.id === 'string' ? flags.id : undefined,
+            from: typeof flags.from === 'string' ? flags.from : undefined,
+            expected_artifacts: artifacts,
+            require_artifacts: Boolean(flags['require-artifacts']),
+            notify_on_finish: !flags['no-notify'],
+            callback_to: typeof flags.callback === 'string' ? flags.callback : undefined,
+            cwd: typeof flags.cwd === 'string' ? flags.cwd : undefined,
+            wait: Boolean(flags.wait),
+            timeout_ms: timeoutMs,
+          },
+          { timeoutMs: flags.wait ? timeoutMs + 5_000 : 30_000 },
+        );
+        if (asJson) printJson(res);
+        else {
+          process.stdout.write(
+            `Task ${res.request_id} -> ${res.to_handle} (status=${res.status})\n`,
+          );
+          if (res.result_summary) process.stdout.write(`Summary: ${res.result_summary}\n`);
+        }
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      if (sub === 'complete') {
+        const requestId = positionals[2] || flags.id;
+        const summary = positionals.slice(3).join(' ') || flags.summary || undefined;
+        const status = flags.failed ? 'failed' : flags.cancelled ? 'cancelled' : 'completed';
+        const res = await callRpc('task.complete', {
+          request_id: requestId,
+          status,
+          summary,
+          error: typeof flags.error === 'string' ? flags.error : undefined,
+        });
+        if (asJson) printJson(res);
+        else process.stdout.write(`Task ${res.request_id} marked ${res.status}\n`);
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      if (sub === 'status') {
+        const res = await callRpc('task.get', { request_id: positionals[2] || flags.id });
+        if (asJson) printJson(res);
+        else {
+          process.stdout.write(
+            `Task ${res.request_id} (${res.to_handle}): status=${res.status}${res.error ? ` error=${res.error}` : ''}\n`,
+          );
+        }
+        return 0;
+      }
+
+      if (sub === 'wait') {
+        const timeoutMs = flags.timeout ? Number(flags.timeout) : 180_000;
+        const res = await callRpc(
+          'task.wait',
+          { request_id: positionals[2] || flags.id, timeout_ms: timeoutMs },
+          { timeoutMs: timeoutMs + 5_000 },
+        );
+        if (asJson) printJson(res);
+        else process.stdout.write(`Task ${res.request_id} finished: ${res.status}\n`);
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      const res = await callRpc('task.list', {
+        status: typeof flags.status === 'string' ? flags.status : undefined,
+        workflow_id: typeof flags.workflow === 'string' ? flags.workflow : undefined,
+        cwd: resolveCliScopeCwd(flags),
+        limit: flags.limit ? Number(flags.limit) : 50,
+      });
+      if (asJson) printJson(res);
+      else if (res.count === 0) process.stdout.write('No tasks found.\n');
+      else {
+        for (const t of res.tasks) {
+          process.stdout.write(`${t.request_id}  ${pad(t.status, 10)}  ${pad(t.to_handle, 18)}  ${t.title || '-'}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'workflow') {
+      const sub = positionals[1] || 'list';
+      if (sub === 'cross-review') {
+        const artifacts =
+          typeof flags.artifact === 'string'
+            ? flags.artifact.split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+        const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
+        const res = await callRpc(
+          'workflow.run',
+          {
+            template: 'cross-review',
+            name: typeof flags.name === 'string' ? flags.name : undefined,
+            author: flags.author,
+            reviewer: flags.reviewer,
+            prompt: flags.prompt || flags.p || positionals.slice(2).join(' '),
+            max_rounds: flags.rounds ? Number(flags.rounds) : 2,
+            expected_artifacts: artifacts,
+            require_artifacts: Boolean(flags['require-artifacts']),
+            coordinator: typeof flags.coordinator === 'string' ? flags.coordinator : undefined,
+            notify_on_finish: !flags['no-notify'],
+            async: Boolean(flags.async),
+            cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+            timeout_ms: timeoutMs,
+          },
+          { timeoutMs: flags.async ? 30_000 : timeoutMs + 10_000 },
+        );
+        if (asJson) printJson(res);
+        else {
+          process.stdout.write(
+            `Workflow ${res.workflow_id} (cross-review): status=${res.status}, approved=${res.result?.approved ?? '-'}\n`,
+          );
+        }
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      if (sub === 'fanout' || sub === 'fanout-join') {
+        let specObj = {};
+        if (typeof flags.spec === 'string') {
+          const rawSpec = fs.existsSync(flags.spec) ? fs.readFileSync(flags.spec, 'utf8') : flags.spec;
+          specObj = JSON.parse(rawSpec);
+        } else if (typeof flags.workers === 'string') {
+          const prompt = flags.prompt || flags.p || '';
+          specObj.tasks = flags.workers
+            .split(',')
+            .map((w) => w.trim())
+            .filter(Boolean)
+            .map((to, idx) => ({ label: `worker-${idx + 1}`, to, prompt }));
+        }
+        const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
+        const res = await callRpc(
+          'workflow.run',
+          {
+            ...specObj,
+            template: 'fanout-join',
+            name: typeof flags.name === 'string' ? flags.name : specObj.name,
+            join_to: typeof flags.join === 'string' ? flags.join : specObj.join_to,
+            coordinator: typeof flags.coordinator === 'string' ? flags.coordinator : specObj.coordinator,
+            notify_on_finish: flags['no-notify'] ? false : specObj.notify_on_finish !== false,
+            async: Boolean(flags.async),
+            cwd: typeof flags.cwd === 'string' ? flags.cwd : specObj.cwd || process.cwd(),
+            timeout_ms: timeoutMs,
+          },
+          { timeoutMs: flags.async ? 30_000 : timeoutMs + 10_000 },
+        );
+        if (asJson) printJson(res);
+        else {
+          process.stdout.write(
+            `Workflow ${res.workflow_id} (fanout-join): status=${res.status}, succeeded=${res.result?.succeeded ?? '-'}/${res.result?.total ?? '-'}\n`,
+          );
+        }
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      if (sub === 'status') {
+        const res = await callRpc('workflow.get', { workflow_id: positionals[2] || flags.id });
+        if (asJson) printJson(res);
+        else process.stdout.write(`Workflow ${res.workflow_id} (${res.template}): ${res.status}\n`);
+        return 0;
+      }
+
+      if (sub === 'wait') {
+        const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
+        const res = await callRpc(
+          'workflow.wait',
+          { workflow_id: positionals[2] || flags.id, timeout_ms: timeoutMs },
+          { timeoutMs: timeoutMs + 5_000 },
+        );
+        if (asJson) printJson(res);
+        else process.stdout.write(`Workflow ${res.workflow_id} finished: ${res.status}\n`);
+        return res.status === 'failed' ? 1 : 0;
+      }
+
+      if (sub === 'cancel') {
+        const res = await callRpc('workflow.cancel', {
+          workflow_id: positionals[2] || flags.id,
+          reason: typeof flags.reason === 'string' ? flags.reason : undefined,
+        });
+        if (asJson) printJson(res);
+        else process.stdout.write(`Workflow ${res.workflow_id} cancelled.\n`);
+        return 0;
+      }
+
+      const res = await callRpc('workflow.list', {
+        status: typeof flags.status === 'string' ? flags.status : undefined,
+        template: typeof flags.template === 'string' ? flags.template : undefined,
+        cwd: resolveCliScopeCwd(flags),
+      });
+      if (asJson) printJson(res);
+      else if (res.count === 0) process.stdout.write('No workflows found.\n');
+      else {
+        for (const w of res.workflows) {
+          process.stdout.write(`${w.workflow_id}  ${pad(w.template, 14)}  ${pad(w.status, 10)}  ${w.name || '-'}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'install') {
+      const runtime = positionals[1];
+      if (!runtime) {
+        throw new Error(
+          'Usage: pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]',
+        );
+      }
+      const scope = flags.global ? 'global' : 'project';
+      const targetDir = typeof flags.project === 'string' ? flags.project : process.cwd();
+      const res = installAdapter({
+        runtime,
+        targetDir,
+        scope,
+        dryRun: Boolean(flags['dry-run']),
+      });
+      if (asJson) {
+        printJson(res);
+      } else {
+        const items = runtime === 'all' ? [res.agy, res.cc, res.codex, res.gemini] : [res];
+        for (const item of items) {
+          process.stdout.write(
+            `Installed ${item.runtime} adapter (${item.scope}${item.dry_run ? ', dry-run' : ''}): ${item.files.join(', ')}\n`,
+          );
+        }
+      }
+      return 0;
+    }
+
+    if (cmd === 'tui' || cmd === 'agents') {
+      const res = await runTuiViewer({
+        config: getConfig(),
+        runtime: typeof flags.runtime === 'string' ? flags.runtime : 'all',
+        cwd:
+          typeof flags.cwd === 'string'
+            ? flags.cwd
+            : typeof flags.project === 'string'
+              ? flags.project
+              : null,
+        allProjects: Boolean(flags.all || flags.A),
+        brokerOnly: Boolean(flags['broker-only']),
+        hideStopped: Boolean(flags.active),
+        once: Boolean(flags.once),
+        json: asJson,
+        noDaemon: Boolean(flags['no-daemon']),
+        tmuxSplit: Boolean(flags['tmux-split']),
+        tmuxPopup: Boolean(flags['tmux-popup']),
+        width: flags.width ? Number(flags.width) : undefined,
+      });
+      return res?.ok === false ? 1 : 0;
+    }
+
+    throw new Error(`Unknown command "${cmd}". Run "pbridge --help".`);
+  } catch (err) {
+    if (asJson) {
+      printJson({
+        ok: false,
+        error: {
+          code: err instanceof RpcError ? err.code : 'CLI_ERROR',
+          message: err.message,
+          ...(err instanceof RpcError && err.data ? { data: err.data } : {}),
+        },
+      });
+    } else {
+      const code = err instanceof RpcError ? `[${err.code}] ` : '';
+      process.stderr.write(`Error: ${code}${err.message}\n`);
+    }
+    return 1;
+  }
+}

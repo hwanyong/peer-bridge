@@ -1,0 +1,5 @@
+{
+  "name": "peer-bridge",
+  "version": "0.3.0",
+  "description": "Bidirectional peer messaging and lifecycle control bridging Claude Code and Antigravity sessions"
+}

@@ -1,0 +1,5 @@
+# Add to .codex/config.toml (or run `pbridge install codex --project .`)
+[mcp_servers.peer-bridge]
+command = "node"
+args = ["./bin/pbridge-mcp.mjs", "--runtime", "codex"]
+enabled = true
