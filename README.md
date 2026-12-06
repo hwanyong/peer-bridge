@@ -8,9 +8,11 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
 
-**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **local message broker, multi-agent workflow orchestrator, MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** that connects **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, and **Paseo** coding agents on **macOS, Linux, and Windows**.
+> **No MCP Bloat. No Heavy Desktop GUI. Zero-Config UNIX Message Bus Across AI Coding CLIs.**
 
-**Zero per-project configuration.** Install once with `npm install -g peer-bridge` — the universal `peer-bridge` AI skill is automatically installed for your coding CLIs without touching `settings.json`, hooks, or `.mcp.json`. From then on, simply mention **`peer-bridge`** in your normal AI prompt and let the agent handle daemon startup, peer spawning, cross-reviews, and cleanup automatically.
+**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, and **Paseo** on **macOS, Linux, and Windows**.
+
+**Install once (`npm install -g peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json` — burning **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
 ---
 
@@ -131,17 +133,28 @@ flowchart LR
 
 ---
 
-## Why `peer-bridge`? (Feature Comparison)
+## Why `peer-bridge`? (Ecosystem Positioning & Comparison)
 
-| Capability | `peer-bridge` (`pbridge`) | Single-CLI Subagents | Ad-hoc File / Shell Scripts | Cloud Agent Frameworks |
-| :--- | :--- | :--- | :--- | :--- |
-| **Setup & Configuration** | **1 command (`npm i -g`), auto-skill** | Built into CLI | Manual glue per CLI | API keys + config files |
-| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **Yes (5 runtimes)** | Single vendor only | Manual wrappers | API-only (no local CLI sessions) |
-| **Monitoring LLM Token Cost** | **0 tokens** (local IPC + FS) | Uses host model context | Poll-based / manual | Extra telemetry / orchestration |
-| **Runtime Dependencies** | **0 npm packages** (`node:sqlite`) | Built into CLI | Fragile shell tooling | Heavy Python/JS dependency trees |
-| **Multi-Project Isolation on 1 Daemon** | **Automatic Git-root scoping** | Per-window only | Manual path flags | Separate deployments |
-| **Artifact Verification & Cross-Review** | **Built-in (`verifyArtifacts`, `cross-review`, `fanout-join`)** | Manual prompting | None | Custom code required |
-| **Native Session Safety Guards** | **Zero hook conflict, blocks closing user sessions** | Native only | Easy to kill wrong PID | N/A |
+Multi-agent coding tools generally fall into four buckets — each with a trade-off. **Native single-CLI teams** suffer from *model monoculture* (one vendor reviewing its own blind spots). **MCP-only CLI bridges** require editing `.mcp.json` per host and inject tool schemas into every turn's context window. **`tmux` session switchers** keep humans manually juggling panes and rarely run natively on Windows. **Full-stack desktop/web ADEs** are powerful platforms, but heavy when you just want a fast terminal workflow.
+
+`peer-bridge` fills the lightweight gap: **a zero-dependency, zero-config UNIX message bus across AI CLIs.**
+
+| Capability | **`peer-bridge` (`pbridge`)** | Native Single-CLI Teams *(Claude Agent Teams, Antigravity `/swarm`)* | MCP-Based CLI Bridges *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` Session Switchers *(`Claude Squad`, `Agent Deck`)* | Full-Stack Desktop / Web ADEs *(`Paseo`, `Superset`, `Overstory`)* |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
+| **Setup Friction** | **`npm i -g` (1 command, auto-skill, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
+| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **Yes — breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
+| **Idle Context / Schema Token Overhead** | **0 tokens** (CLI skill loaded on-demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
+| **Verified Engineering Workflows** | **Built-in SHA-256 `verifyArtifacts` + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
+| **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.codex`, `~/.paseo` sessions** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
+| **Dependencies & Native OS Support** | **0 npm deps (`node:sqlite`); native macOS, Linux & Windows Named Pipes** | Host CLI | Python / Node dependency trees | Requires `tmux` (no native Win32) | Electron / Swift / Rust + Web stack |
+| **Host Config & Session Safety** | **Never edits `settings.json`/hooks; `[x]` only closes `spawned` peers** | Native | Modifies host MCP configs | Controls `tmux` panes | Isolated app state |
+
+### When to Choose `peer-bridge` (and When to Combine It)
+
+- **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex + Gemini) to implement and cross-review real code with SHA-256 verified disk artifacts, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
+- **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
+- **Combine with a full-stack ADE (like Paseo) when** you want mobile remote control, cloud relays, or visual Git worktree GUIs — `peer-bridge` includes a built-in `paseo` runtime adapter so both work together cleanly.
 
 ---
 

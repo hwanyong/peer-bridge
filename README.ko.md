@@ -8,9 +8,11 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
 
-**`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, **Paseo** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **로컬 메시지 브로커 · 멀티 AI 워크플로우 오케스트레이터 · MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
+> **MCP 설정 지옥 없음 · 무거운 데스크톱 GUI 없음 · AI 코딩 CLI 간 Zero-Config UNIX 메시지 버스**
 
-**프로젝트별 설정 파일 수정이 필요 없습니다.** `npm install -g peer-bridge` 한 번만 실행하면 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록됩니다. 이후에는 평소처럼 AI 채팅창에서 **`peer-bridge`** 만 언급하면 AI가 데몬 실행, 피어 스폰, 교차 리뷰, 종료 정리까지 알아서 수행합니다.
+**`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, **Paseo** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **이기종 CLI UNIX 메시지 버스 · 멀티 AI 워크플로우 오케스트레이터 · 선택형 MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
+
+**한 번 설치(`npm install -g peer-bridge`), 설정은 0개.** 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록되므로, 매 턴 MCP 도구 스키마로 낭비되는 **유휴 컨텍스트 토큰이 `0`** 입니다. 평소처럼 프롬프트에 **`peer-bridge`** 만 언급하면 단일 모델의 맹점(*모델 단일문화*)을 깨는 다중 라운드 교차 리뷰, 디스크 산출물 검증, 병렬 감사까지 자동으로 처리합니다.
 
 ---
 
@@ -97,17 +99,28 @@ npm --prefix examples/ansi-snake test
 
 ---
 
-## 비교: 왜 `peer-bridge`인가?
+## 왜 `peer-bridge`인가? (생태계 포지셔닝 및 장점 비교)
 
-| 비교 항목 | `peer-bridge` (`pbridge`) | 단일 CLI 내장 서브에이전트 | 파일 드롭 / 셸 스크립트 | 클라우드 에이전트 프레임워크 |
-| :--- | :--- | :--- | :--- | :--- |
-| **초기 설정 난이도** | **`npm i -g` 1줄 (스킬 자동 설치)** | CLI 내장 | CLI별 수동 연동 | API 키 + 설정 파일 다수 |
-| **이종 AI 협업** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **완전 지원 (5종 런타임)** | 단일 벤더 전용 | 수동 래퍼 | API 전용 (로컬 CLI 불가) |
-| **모니터링 LLM 토큰 비용** | **0 토큰** (로컬 IPC + FS) | 호스트 컨텍스트 소모 | 수동 폴링 | 추가 오케스트레이션 비용 |
-| **외부 패키지 의존성** | **0개** (Node 내장 `node:sqlite`) | CLI 내장 | 불안정한 셸 의존 | 무거운 외부 패키지 트리 |
-| **단일 데몬 다중 프로젝트 격리** | **Git 루트 자동 스코핑** | 창 단위 분리 | 수동 경로 지정 | 별도 배포 필요 |
-| **산출물 검증 & 자동 교차 리뷰** | **내장 (`verifyArtifacts`, `cross-review`, `fanout-join`)** | 수동 프롬프팅 | 미지원 | 직접 구현 필요 |
-| **기존 환경·세션 보호** | **기존 훅 무변경, 사용자 세션 종료 차단** | 네이티브 전용 | PID 오종료 위험 | 해당 없음 |
+멀티 에이전트 코딩 도구들은 크게 네 진영으로 나뉘며 각자 뚜렷한 트레이드오프가 있습니다. **단일 CLI 내장 팀 기능**은 같은 모델끼리 같은 맹점을 공유하는 *모델 단일문화* 한계가 있고, **MCP 기반 CLI 브릿지**는 호스트마다 `.mcp.json`을 설정해야 하며 매 턴 스키마 토큰을 소모합니다. **`tmux` 세션 매니저**는 사람이 직접 탭을 오가며 조종해야 하고 Windows 네이티브 지원이 어렵습니다. **풀스택 데스크톱/웹 ADE**는 강력하지만 가벼운 터미널 워크플로우에는 체급이 무겁습니다.
+
+`peer-bridge`는 그 빈틈을 정확히 채웁니다 — **외부 의존성 0개, 설정 0개의 이기종 AI CLI 전용 초경량 UNIX 메시지 버스.**
+
+| 비교 항목 | **`peer-bridge` (`pbridge`)** | 단일 CLI 내장 팀 *(Claude Agent Teams, Antigravity `/swarm`)* | MCP 기반 CLI 브릿지 *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` 세션 매니저 *(`Claude Squad`, `Agent Deck`)* | 풀스택 데스크톱 / 웹 ADE *(`Paseo`, `Superset`, `Overstory`)* |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
+| **초기 설정 난이도** | **`npm i -g` 1줄 (스킬 자동 설치, 설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
+| **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **완전 지원 — 단일 모델 맹점 돌파** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
+| **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **0 토큰** (필요 시 CLI 스킬만 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
+| **검증된 엔지니어링 워크플로우** | **SHA-256 `verifyArtifacts` + 다중 라운드 `cross-review` · `fanout-join` 내장** | 프롬프트 기반 조율 | 주로 동기식 / 읽기 전용 자문 | 없음 (인간 수동 조종) | 주로 읽기 전용 자문 / 칸반 보드 라우팅 |
+| **실시간 관제 (`0` LLM 토큰)** | **`pbridge tui`가 스폰 워커 + 패시브 `~/.claude`·`~/.codex`·`~/.paseo` 통합 표시** | 단일 CLI 범위 한정 | 로그 / 호스트 채팅 의존 | `tmux` 패널 (직접 띄운 세션만) | 풀 GUI 대시보드 |
+| **의존성 및 데스크탑 OS 호환성** | **외부 npm 패키지 0개 (`node:sqlite`); macOS·Linux·Windows Named Pipe 네이티브** | 호스트 CLI 종속 | Python / Node 의존성 트리 | `tmux` 필수 (네이티브 Win32 불가) | Electron / Swift / Rust + 웹 스택 |
+| **호스트 설정·세션 안전성** | **`settings.json`·훅 무수정; `[x]`는 `spawned` 피어만 종료** | 네이티브 | 호스트 MCP 설정 파일 변경 | `tmux` 패널 제어 | 별도 앱 상태 관리 |
+
+### 언제 `peer-bridge`를 선택하면 좋은가요?
+
+- **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex · Gemini가 실제 코드를 구현·교차 리뷰하고 디스크 산출물을 SHA-256으로 검증하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
+- **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
+- **풀스택 ADE(예: Paseo)와 병행할 때**: 모바일 원격 제어, 클라우드 릴레이, 시각적 Git 워크트리 GUI가 필요할 때 — `peer-bridge`는 내장 `paseo` 런타임 어댑터를 제공하므로 두 도구가 충돌 없이 함께 동작합니다.
 
 ---
 

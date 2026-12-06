@@ -410,7 +410,7 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     captured = '';
     const codeOnce = await runCli(['tui', '--all', '--once', '--width', '96']);
     assert.equal(codeOnce, 0);
-    assert.match(captured, /peer-bridge v0\.7\.0/);
+    assert.match(captured, /peer-bridge v0\.7\.1/);
     assert.match(captured, /\[codex\+\]/);
     assert.match(captured, /Stop spawned/);
   } finally {
