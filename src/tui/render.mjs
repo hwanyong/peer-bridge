@@ -109,13 +109,16 @@ export function padStartVisual(str, targetWidth) {
 }
 
 export function formatRelativeAge(updatedMs, nowMs = Date.now()) {
-  const diffSec = Math.max(0, Math.floor((nowMs - (Number(updatedMs) || nowMs)) / 1000));
+  const ts = Number(updatedMs);
+  if (!Number.isFinite(ts) || ts <= 978393600000) return '-';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m`;
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h`;
   const diffDay = Math.floor(diffHr / 24);
+  if (diffDay >= 365) return `${Math.floor(diffDay / 365)}y`;
   return `${diffDay}d`;
 }
 
@@ -271,7 +274,7 @@ export function renderFrame(
     compact = false,
     nowMs = Date.now(),
     homeDir = os.homedir(),
-    version = '0.7.1',
+    version = '0.8.0',
   } = {},
 ) {
   const cols = Math.max(56, Number(width) || 100);
@@ -358,13 +361,14 @@ export function renderFrame(
       const nameStr = padEndVisual(truncateVisual(peer.name || 'peer', nameColWidth), nameColWidth);
       const styledName =
         peer.display_state === 'stopped' ? S.gray(nameStr) : isSelected ? S.bold(S.white(nameStr)) : nameStr;
-      const ageStr = padStartVisual(formatRelativeAge(peer.updated_ms, nowMs), 4);
+      const ageRaw = formatRelativeAge(peer.updated_ms, nowMs);
+      const ageColWidth = Math.max(4, visualWidth(ageRaw));
+      const ageStr = padStartVisual(ageRaw, ageColWidth);
       const styledAge = S.dim(ageStr);
 
-      // Layout: "<c> <g> <badge(9)> <name(nameColWidth)> <state(11)> · <summary> <age(4)>"
-      // Fixed visual width: 1+1+1+1+9+1+nameColWidth+1+11+3 + 1+4 = 34 + nameColWidth
+      // Layout: "<c> <g> <badge(9)> <name(nameColWidth)> <state(11)> · <summary> <age(ageColWidth)>"
       const prefixPlainWidth = 1 + 1 + 1 + 1 + 9 + 1 + nameColWidth + 1 + 11 + 3;
-      const suffixPlainWidth = 1 + 4;
+      const suffixPlainWidth = 1 + ageColWidth;
       const availSummary = Math.max(4, cols - prefixPlainWidth - suffixPlainWidth);
       const rawSummary = peer.summary || (peer.display_state === 'stopped' ? 'stopped' : '');
       const sepChar = rawSummary ? S.dim('·') : ' ';
@@ -391,8 +395,19 @@ export function renderFrame(
   const footerLines = [];
   if (state.confirmClosePeer) {
     const p = state.confirmClosePeer;
-    const msg = `Stop spawned peer ${p.handle}? [y/Enter] Confirm  [n/Esc] Cancel`;
-    footerLines.push(S.bold(S.yellow(truncateVisual(msg, cols))));
+    if (p.origin === 'spawned') {
+      const msg =
+        p.display_state === 'stopped'
+          ? `Delete stopped worker ${p.handle}? [y/Enter] Delete  [n/Esc] Cancel`
+          : `Stop & delete spawned worker ${p.handle}? [y/Enter] Confirm  [n/Esc] Cancel`;
+      footerLines.push(S.bold(S.yellow(truncateVisual(msg, cols))));
+    } else if (p.display_state !== 'stopped') {
+      const msg = `⚠ External session (not spawned by peer-bridge): Force stop & delete ${p.handle}? [y/Enter] Force Delete  [n/Esc] Cancel`;
+      footerLines.push(S.bold(S.red(truncateVisual(msg, cols))));
+    } else {
+      const msg = `External session (stopped): Delete ${p.handle}? [y/Enter] Delete  [n/Esc] Cancel`;
+      footerLines.push(S.bold(S.yellow(truncateVisual(msg, cols))));
+    }
   } else if (state.statusMessage?.text) {
     const lvl = state.statusMessage.level || 'info';
     const txt = truncateVisual(state.statusMessage.text, cols);
@@ -402,8 +417,11 @@ export function renderFrame(
   } else {
     footerLines.push('');
   }
+  const ageToggleLabel = hideStopped ? '[a] +History' : '[a] Active only';
   const keyHints =
-    '[↑/↓,j/k] Navigate  [x] Stop spawned  [p] Project/All  [f] Runtime  [a] Active  [r] Refresh  [q] Quit';
+    cols >= 122
+      ? `[↑/↓,j/k] Navigate  [c/Enter] Copy cmd  [x] Delete  [p] Project/All  [f] Runtime  ${ageToggleLabel}  [r] Refresh  [q] Quit`
+      : '[j/k] Move [c] Copy [x] Delete [p] Project/All [f] Runtime [a] History [r] Refresh [q] Quit';
   footerLines.push(S.dim(truncateVisual(keyHints, cols)));
 
   // Viewport slicing

@@ -55,6 +55,15 @@ export {
   installGlobalSkills,
   uninstallGlobalSkills,
 } from './skills.mjs';
-export { discoverHostPeers, mergeAllPeers } from './runtime/host-discovery.mjs';
+export {
+  discoverHostPeers,
+  mergeAllPeers,
+  scanAntigravityHostPeers,
+} from './runtime/host-discovery.mjs';
 export { renderFrame } from './tui/render.mjs';
-export { runTuiViewer } from './tui/viewer.mjs';
+export {
+  buildOpenSessionCommand,
+  copyTextToClipboard,
+  deletePeerFromTui,
+  runTuiViewer,
+} from './tui/viewer.mjs';

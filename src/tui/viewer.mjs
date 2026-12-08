@@ -1,18 +1,166 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { getConfig } from '../config.mjs';
+import { getConfig, isProcessAlive } from '../config.mjs';
 import { detectDefaultProjectCwd, getProjectLabel, normalizeProjectPath } from '../project.mjs';
 import { callRpc, isDaemonRunning, subscribeMonitor } from '../client/rpc.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
+import { PaseoClient } from '../runtime/paseo.mjs';
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { renderFrame } from './render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PBRIDGE_BIN = path.resolve(__dirname, '../../bin/pbridge.mjs');
 const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'gemini', 'paseo'];
+
+function quoteShellArg(val, platform = process.platform) {
+  const s = String(val);
+  if (platform === 'win32') {
+    return /^[A-Za-z0-9_./:\\@=-]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`;
+  }
+  return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+function withCwdPrefix(cwd, cmd, platform = process.platform) {
+  if (!cwd) return cmd;
+  const quoted = quoteShellArg(cwd, platform);
+  return platform === 'win32' ? `cd /d ${quoted} && ${cmd}` : `cd ${quoted} && ${cmd}`;
+}
+
+export function buildOpenSessionCommand(peer, { platform = process.platform } = {}) {
+  if (!peer) return null;
+
+  if (peer.exec_mode === 'pane' && peer.display_state !== 'stopped' && (peer.tmux_session || peer.pane_id)) {
+    const target = peer.tmux_session
+      ? `${peer.tmux_session}:${peer.runtime}-${peer.name}`
+      : peer.pane_id;
+    const sock = peer.tmux_socket ? `-L ${quoteShellArg(peer.tmux_socket, platform)} ` : '';
+    return `tmux ${sock}attach -t ${quoteShellArg(target, platform)}`;
+  }
+
+  if (peer.runtime === 'cc') {
+    if ((peer.source === 'claude-job' || peer.exec_mode === 'background') && peer.job_id) {
+      return withCwdPrefix(peer.cwd, `claude attach ${quoteShellArg(peer.job_id, platform)}`, platform);
+    }
+    const rawSid = peer.resume_session_id || peer.session_id || '';
+    const sid = rawSid && !rawSid.includes('@') && !rawSid.includes('/') ? rawSid : '';
+    const cmd = sid ? `claude --resume ${quoteShellArg(sid, platform)}` : 'claude --continue';
+    return withCwdPrefix(peer.cwd, cmd, platform);
+  }
+
+  if (peer.runtime === 'agy') {
+    if (peer.source === 'agy-ide') {
+      if (platform === 'darwin') {
+        return peer.cwd ? `open -a Antigravity ${quoteShellArg(peer.cwd, platform)}` : 'open -a Antigravity';
+      }
+      return peer.cwd ? `antigravity ${quoteShellArg(peer.cwd, platform)}` : 'antigravity';
+    }
+    const cmd = peer.session_id
+      ? `agy --resume ${quoteShellArg(peer.session_id, platform)}`
+      : 'agy --continue';
+    return withCwdPrefix(peer.cwd, cmd, platform);
+  }
+
+  if (peer.runtime === 'codex') {
+    const cmd = peer.session_id
+      ? `codex resume ${quoteShellArg(peer.session_id, platform)}`
+      : 'codex resume --last';
+    return withCwdPrefix(peer.cwd, cmd, platform);
+  }
+
+  if (peer.runtime === 'gemini') {
+    const cmd = peer.session_id
+      ? `gemini --resume ${quoteShellArg(peer.session_id, platform)}`
+      : 'gemini --resume latest';
+    return withCwdPrefix(peer.cwd, cmd, platform);
+  }
+
+  if (peer.runtime === 'paseo') {
+    if (peer.session_id) {
+      return `paseo agent open ${quoteShellArg(peer.session_id, platform)}`;
+    }
+    return withCwdPrefix(peer.cwd, 'paseo ls', platform);
+  }
+
+  if (peer.cwd) {
+    const quoted = quoteShellArg(peer.cwd, platform);
+    return platform === 'win32' ? `cd /d ${quoted}` : `cd ${quoted}`;
+  }
+  return null;
+}
+
+export function copyTextToClipboard(
+  text,
+  {
+    platform = process.platform,
+    env = process.env,
+    stdout = process.stdout,
+    clipboardWriter = null,
+  } = {},
+) {
+  const payload = String(text ?? '');
+  if (typeof clipboardWriter === 'function') {
+    clipboardWriter(payload);
+    return { ok: true, method: 'custom' };
+  }
+
+  let candidates = [];
+  let childEnv = env;
+  if (platform === 'darwin') {
+    candidates = [['pbcopy', []]];
+    childEnv = { ...env, LANG: env.LANG || 'en_US.UTF-8' };
+  } else if (platform === 'win32') {
+    candidates = [['clip', []]];
+  } else {
+    candidates = [
+      ...(env.WAYLAND_DISPLAY ? [['wl-copy', []]] : []),
+      ['xclip', ['-selection', 'clipboard']],
+      ['xsel', ['--clipboard', '--input']],
+    ];
+  }
+
+  for (const [bin, args] of candidates) {
+    try {
+      const res = spawnSync(bin, args, {
+        input: payload,
+        encoding: 'utf8',
+        env: childEnv,
+        timeout: 2000,
+      });
+      if (!res.error && res.status === 0) {
+        return { ok: true, method: bin };
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  if (stdout?.isTTY) {
+    try {
+      const b64 = Buffer.from(payload, 'utf8').toString('base64');
+      const osc = env.TMUX
+        ? `\x1bPtmux;\x1b\x1b]52;c;${b64}\x07\x1b\\`
+        : `\x1b]52;c;${b64}\x07`;
+      stdout.write(osc);
+      return { ok: true, method: 'osc52' };
+    } catch {
+      // ignore
+    }
+  }
+
+  return { ok: false, method: null };
+}
+
+function attachOpenCommands(peers = []) {
+  return peers.map((p) => ({
+    ...p,
+    open_command: p.open_command || buildOpenSessionCommand(p),
+  }));
+}
 
 export async function collectMonitorSnapshot(config, opts = {}) {
   const includeHost = !opts.brokerOnly;
@@ -31,6 +179,9 @@ export async function collectMonitorSnapshot(config, opts = {}) {
       },
       { config, timeoutMs: 3000 },
     );
+    if (Array.isArray(snap?.peers)) {
+      snap.peers = attachOpenCommands(snap.peers);
+    }
     return snap;
   }
 
@@ -70,7 +221,7 @@ export async function collectMonitorSnapshot(config, opts = {}) {
     daemon: null,
     active_workflows: 0,
     counts,
-    peers,
+    peers: attachOpenCommands(peers),
   };
 }
 
@@ -86,7 +237,10 @@ function launchInTmux(config, opts) {
   if (opts.allProjects) forwardArgs.push('--all');
   if (opts.cwd) forwardArgs.push('--cwd', String(opts.cwd));
   if (opts.brokerOnly) forwardArgs.push('--broker-only');
-  if (opts.hideStopped) forwardArgs.push('--active');
+  const initialHideStopped =
+    opts.hideStopped !== undefined ? Boolean(opts.hideStopped) : !opts.showHistory;
+  if (!initialHideStopped) forwardArgs.push('--history');
+  else forwardArgs.push('--active');
 
   const tmuxArgs = opts.tmuxPopup
     ? ['display-popup', '-E', '-d', process.cwd(), '-w', '88%', '-h', '82%', ...forwardArgs]
@@ -94,6 +248,309 @@ function launchInTmux(config, opts) {
 
   const res = spawnSync(config.tmuxBin || 'tmux', tmuxArgs, { stdio: 'inherit' });
   return { ok: res.status === 0, status: res.status };
+}
+
+function collectCodexFilesForDelete(dir, depth, maxDepth, out) {
+  if (depth > maxDepth || !dir || !fs.existsSync(dir)) return;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of entries) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      collectCodexFilesForDelete(full, depth + 1, maxDepth, out);
+    } else if (ent.isFile() && ent.name.endsWith('.jsonl')) {
+      out.push(full);
+    }
+  }
+}
+
+export async function deletePeerFromTui(
+  peer,
+  { config = getConfig(), paseoClientFactory = null } = {},
+) {
+  if (!peer) throw new Error('No peer selected');
+
+  // 1. Broker record cleanup (if registered/spawned in peer-bridge)
+  if (peer.peer_id) {
+    if (await isDaemonRunning({ config })) {
+      await callRpc(
+        'peer.close',
+        {
+          peer_id: peer.peer_id,
+          policy: 'delete',
+          force: true,
+          reason: 'Deleted via pbridge tui',
+        },
+        { config, timeoutMs: 15_000 },
+      );
+    } else if (fs.existsSync(config.dbPath)) {
+      if (Number.isInteger(peer.pid) && peer.pid > 0 && isProcessAlive(peer.pid)) {
+        try {
+          process.kill(peer.pid, 'SIGTERM');
+        } catch {
+          // ignore
+        }
+      }
+      let db = null;
+      try {
+        db = new StateDB(config.dbPath);
+        db.updatePeerState(peer.peer_id, 'deleted', {
+          metadata: { summary: 'Deleted via pbridge tui', needs_input: false },
+        });
+      } finally {
+        try {
+          db?.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (peer.origin === 'spawned') {
+      return { ok: true, deleted: peer.handle, origin: 'spawned' };
+    }
+  }
+
+  // 2. Host / external runtime artifact cleanup
+  if (peer.runtime === 'cc') {
+    if (peer.job_id && peer.display_state !== 'stopped') {
+      try {
+        spawnSync(config.claudeBin || 'claude', ['stop', peer.job_id], {
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+      } catch {
+        // ignore
+      }
+    }
+    if (Number.isInteger(peer.pid) && peer.pid > 0 && isProcessAlive(peer.pid)) {
+      try {
+        process.kill(peer.pid, 'SIGTERM');
+      } catch {
+        // ignore
+      }
+    }
+    if (peer.job_id) {
+      const jobDir = path.join(config.claudeDir, 'jobs', peer.job_id);
+      if (fs.existsSync(jobDir)) {
+        let jobData = null;
+        try {
+          jobData = JSON.parse(fs.readFileSync(path.join(jobDir, 'state.json'), 'utf8'));
+        } catch {
+          jobData = null;
+        }
+        if (jobData?.worktreePath && fs.existsSync(jobData.worktreePath)) {
+          const rmRes = spawnSync(config.claudeBin || 'claude', ['rm', peer.job_id], {
+            encoding: 'utf8',
+            timeout: 8000,
+          });
+          if (rmRes.error) {
+            fs.rmSync(jobDir, { recursive: true, force: true });
+          } else if (rmRes.status !== 0 && fs.existsSync(jobDir)) {
+            throw new Error(
+              (rmRes.stderr || rmRes.stdout || 'claude rm refused due to unpushed worktree changes').trim(),
+            );
+          }
+        } else {
+          fs.rmSync(jobDir, { recursive: true, force: true });
+        }
+      }
+    }
+    const sessionsDir = path.join(config.claudeDir, 'sessions');
+    if (fs.existsSync(sessionsDir)) {
+      let files = [];
+      try {
+        files = fs.readdirSync(sessionsDir);
+      } catch {
+        files = [];
+      }
+      const matchIds = new Set(
+        [peer.session_id, peer.resume_session_id, peer.job_id].filter(Boolean).map(String),
+      );
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const full = path.join(sessionsDir, file);
+        const base = file.slice(0, -5);
+        let matched = matchIds.has(base) || (peer.pid && base === String(peer.pid));
+        if (!matched) {
+          try {
+            const data = JSON.parse(fs.readFileSync(full, 'utf8'));
+            const sid = String(data?.sessionId || data?.session_id || '');
+            const jid = String(data?.jobId || '');
+            if ((sid && matchIds.has(sid)) || (jid && matchIds.has(jid))) {
+              matched = true;
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (matched) {
+          fs.rmSync(full, { force: true });
+        }
+      }
+    }
+    const teamsDir = path.join(config.claudeDir, 'teams');
+    if (fs.existsSync(teamsDir)) {
+      const shortKey = String(peer.job_id || peer.resume_session_id || peer.session_id || '').slice(0, 8);
+      if (shortKey) {
+        const stubDir = path.join(teamsDir, `session-${shortKey}`);
+        if (fs.existsSync(stubDir)) {
+          fs.rmSync(stubDir, { recursive: true, force: true });
+        }
+      }
+      if (peer.source === 'claude-team') {
+        let teamDirs = [];
+        try {
+          teamDirs = fs.readdirSync(teamsDir);
+        } catch {
+          teamDirs = [];
+        }
+        for (const team of teamDirs) {
+          const tDir = path.join(teamsDir, team);
+          const cfgPath = path.join(tDir, 'config.json');
+          if (!fs.existsSync(cfgPath)) continue;
+          try {
+            const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+            if (!Array.isArray(cfg?.members)) continue;
+            const idx = cfg.members.findIndex(
+              (m) => String(m?.agentId || `${team}/${m?.name}`) === peer.session_id,
+            );
+            if (idx === -1) continue;
+            if (cfg.members.length <= 1) {
+              fs.rmSync(tDir, { recursive: true, force: true });
+            } else {
+              cfg.members.splice(idx, 1);
+              fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  } else if (peer.runtime === 'agy') {
+    const convId = peer.session_id;
+    if (convId) {
+      const appDirs = [
+        path.join(config.geminiDir, 'antigravity-cli'),
+        path.join(config.geminiDir, 'antigravity'),
+      ];
+      for (const appDir of appDirs) {
+        const lockPath = path.join(appDir, 'presence', `${convId}.lock`);
+        if (peer.display_state !== 'stopped' && fs.existsSync(lockPath) && process.platform !== 'win32') {
+          try {
+            const res = spawnSync('lsof', ['-t', lockPath], { encoding: 'utf8', timeout: 1000 });
+            if (!res.error && res.stdout) {
+              for (const line of res.stdout.split(/\r?\n/)) {
+                const holderPid = Number(line.trim());
+                if (Number.isInteger(holderPid) && holderPid > 0 && holderPid !== process.pid) {
+                  try {
+                    process.kill(holderPid, 'SIGTERM');
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (Number.isInteger(peer.pid) && peer.pid > 0 && isProcessAlive(peer.pid)) {
+        try {
+          process.kill(peer.pid, 'SIGTERM');
+        } catch {
+          // ignore
+        }
+      }
+      if (config.geminiDir === path.join(os.homedir(), '.gemini')) {
+        try {
+          spawnSync(config.agyBin || 'agy', ['conversations', 'clean', '--yes', convId], {
+            encoding: 'utf8',
+            timeout: 8000,
+          });
+        } catch {
+          // ignore
+        }
+      }
+      for (const appDir of appDirs) {
+        if (!fs.existsSync(appDir)) continue;
+        fs.rmSync(path.join(appDir, 'conversations', `${convId}.pb`), { force: true });
+        fs.rmSync(path.join(appDir, 'annotations', `${convId}.pbtxt`), { force: true });
+        fs.rmSync(path.join(appDir, 'presence', `${convId}.lock`), { force: true });
+        fs.rmSync(path.join(appDir, 'brain', convId), { recursive: true, force: true });
+        const dbPath = path.join(appDir, 'conversation_summaries.db');
+        if (fs.existsSync(dbPath)) {
+          let db = null;
+          try {
+            db = new DatabaseSync(dbPath);
+            db.prepare('DELETE FROM conversation_summaries WHERE conversation_id = ?').run(convId);
+          } catch {
+            // ignore locked or read-only DB
+          } finally {
+            try {
+              db?.close();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    }
+  } else if (peer.runtime === 'codex') {
+    if (Number.isInteger(peer.pid) && peer.pid > 0 && isProcessAlive(peer.pid)) {
+      try {
+        process.kill(peer.pid, 'SIGTERM');
+      } catch {
+        // ignore
+      }
+    }
+    if (peer.session_id) {
+      if (config.codexDir === path.join(os.homedir(), '.codex')) {
+        try {
+          spawnSync(config.codexBin || 'codex', ['delete', peer.session_id], {
+            encoding: 'utf8',
+            timeout: 5000,
+          });
+        } catch {
+          // ignore
+        }
+      }
+      const files = [];
+      collectCodexFilesForDelete(path.join(config.codexDir, 'sessions'), 0, 4, files);
+      for (const file of files) {
+        let matched = path.basename(file).includes(peer.session_id);
+        if (!matched) {
+          try {
+            const firstLine = fs.readFileSync(file, 'utf8').split(/\r?\n/, 1)[0];
+            const parsed = JSON.parse(firstLine);
+            const sid = parsed?.payload?.session_id || parsed?.payload?.id || parsed?.session_id;
+            if (sid === peer.session_id) matched = true;
+          } catch {
+            // ignore
+          }
+        }
+        if (matched) {
+          fs.rmSync(file, { force: true });
+        }
+      }
+    }
+  } else if (peer.runtime === 'paseo' && peer.session_id) {
+    const client = paseoClientFactory
+      ? paseoClientFactory({ host: config.paseoHost, home: config.paseoHome })
+      : new PaseoClient({
+          paseoBin: config.paseoBin,
+          host: config.paseoHost,
+          home: config.paseoHome,
+        });
+    await client.deleteAgent(peer.session_id);
+  }
+
+  return { ok: true, deleted: peer.handle, origin: peer.origin || 'host' };
 }
 
 export async function runTuiViewer(opts = {}) {
@@ -107,6 +564,8 @@ export async function runTuiViewer(opts = {}) {
     opts.runtime && RUNTIME_CYCLE.includes(String(opts.runtime).toLowerCase())
       ? String(opts.runtime).toLowerCase()
       : 'all';
+  const initialHideStopped =
+    opts.hideStopped !== undefined ? Boolean(opts.hideStopped) : !opts.showHistory;
 
   const detectedProjectCwd = opts.cwd
     ? normalizeProjectPath(opts.cwd)
@@ -118,7 +577,7 @@ export async function runTuiViewer(opts = {}) {
     runtime: initialRuntime,
     cwd: getEffectiveCwd(initialScopeMode),
     brokerOnly: Boolean(opts.brokerOnly),
-    hideStopped: Boolean(opts.hideStopped),
+    hideStopped: initialHideStopped,
     noDaemon: Boolean(opts.noDaemon),
     skipPidCheck: Boolean(opts.skipPidCheck),
     paseoClientFactory: opts.paseoClientFactory || null,
@@ -139,7 +598,7 @@ export async function runTuiViewer(opts = {}) {
         counts: snapshot.counts,
         peers: snapshot.peers,
         runtimeFilter: initialRuntime,
-        hideStopped: Boolean(opts.hideStopped),
+        hideStopped: initialHideStopped,
         scopeMode: initialScopeMode,
         projectCwd: detectedProjectCwd,
         selectedIndex: 0,
@@ -162,7 +621,7 @@ export async function runTuiViewer(opts = {}) {
     counts: snapshot.counts,
     peers: snapshot.peers,
     runtimeFilter: initialRuntime,
-    hideStopped: Boolean(opts.hideStopped),
+    hideStopped: initialHideStopped,
     scopeMode: initialScopeMode,
     projectCwd: detectedProjectCwd,
     selectedIndex: 0,
@@ -183,7 +642,8 @@ export async function runTuiViewer(opts = {}) {
   };
 
   const draw = () => {
-    const width = process.stdout.columns || 100;
+    const rawCols = process.stdout.columns || 100;
+    const width = Math.max(40, rawCols - 1);
     const height = process.stdout.rows || 30;
     const frame = renderFrame(state, {
       width,
@@ -192,7 +652,7 @@ export async function runTuiViewer(opts = {}) {
     });
     state.flatRows = frame.flatRows;
     state.selectedIndex = frame.selectedIndex;
-    process.stdout.write(`\x1b[H\x1b[2J${frame.lines.join('\n')}`);
+    process.stdout.write(`\x1b[H${frame.lines.map((l) => `${l}\x1b[K`).join('\n')}\x1b[J`);
   };
 
   let refreshing = false;
@@ -312,23 +772,19 @@ export async function runTuiViewer(opts = {}) {
           state.confirmClosePeer = null;
           draw();
           try {
-            await callRpc(
-              'peer.close',
-              {
-                peer_id: target.peer_id,
-                policy: 'archive',
-                reason: 'Closed via pbridge tui',
-              },
-              { config, timeoutMs: 15_000 },
-            );
-            setStatus('info', `Stopped spawned peer: ${target.handle}`);
+            await deletePeerFromTui(target, {
+              config,
+              paseoClientFactory: opts.paseoClientFactory || null,
+            });
+            const label = target.origin === 'spawned' ? 'spawned worker' : 'external session';
+            setStatus('info', `Deleted ${label}: ${target.handle}`);
           } catch (err) {
-            setStatus('error', `Failed to stop ${target.handle}: ${err.message}`);
+            setStatus('error', `Failed to delete ${target.handle}: ${err.message}`, 6000);
           }
           await refresh();
         } else {
           state.confirmClosePeer = null;
-          setStatus('info', 'Stop cancelled.', 2000);
+          setStatus('info', 'Delete cancelled.', 2000);
           draw();
         }
         return;
@@ -395,6 +851,14 @@ export async function runTuiViewer(opts = {}) {
         state.hideStopped = !state.hideStopped;
         state.selectedIndex = 0;
         await refresh();
+        setStatus(
+          'info',
+          state.hideStopped
+            ? 'Showing active sessions only ([a] to show stopped history).'
+            : 'Showing active + stopped history ([a] for active only).',
+          2000,
+        );
+        draw();
         return;
       }
       if (str === 'r') {
@@ -403,19 +867,27 @@ export async function runTuiViewer(opts = {}) {
         draw();
         return;
       }
-      if (str === 'x' || key.name === 'delete' || key.name === 'backspace') {
+      if (str === 'c' || str === 'y' || key.name === 'return') {
         const peer = state.flatRows[state.selectedIndex];
         if (!peer) return;
-        if (!peer.can_close) {
-          const kindLabel = peer.origin === 'host' ? 'host session' : 'attached external session';
-          const reason =
-            peer.origin === 'spawned'
-              ? `${peer.handle} is already stopped.`
-              : `Protected: ${peer.handle} (${kindLabel}) cannot be stopped. Only peer-bridge spawned peers can be stopped.`;
-          setStatus('warn', reason, 4500);
+        const cmd = peer.open_command || buildOpenSessionCommand(peer);
+        if (!cmd) {
+          setStatus('warn', `No open command available for ${peer.handle}.`, 3000);
           draw();
           return;
         }
+        const copied = copyTextToClipboard(cmd, { clipboardWriter: opts.clipboardWriter });
+        if (copied.ok) {
+          setStatus('info', `Copied: ${cmd}`, 4500);
+        } else {
+          setStatus('warn', `Open cmd (clipboard unavailable): ${cmd}`, 6000);
+        }
+        draw();
+        return;
+      }
+      if (str === 'x' || key.name === 'delete' || key.name === 'backspace') {
+        const peer = state.flatRows[state.selectedIndex];
+        if (!peer) return;
         state.confirmClosePeer = peer;
         draw();
       }

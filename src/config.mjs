@@ -90,6 +90,18 @@ export function getConfig(overrides = {}) {
       process.env.PBRIDGE_CODEX_DIR ||
       path.join(os.homedir(), '.codex'),
   );
+  const defaultUserHome =
+    overrides.homeDir && (overrides.claudeDir || overrides.codexDir)
+      ? path.dirname(path.resolve(String(overrides.claudeDir || overrides.codexDir)))
+      : os.homedir();
+  const geminiDir =
+    platform === 'win32' && overrides.geminiDir
+      ? String(overrides.geminiDir)
+      : path.resolve(
+          overrides.geminiDir ||
+            process.env.PBRIDGE_GEMINI_DIR ||
+            path.join(defaultUserHome, '.gemini'),
+        );
 
   const binOpts = { platform, envPath };
 
@@ -101,6 +113,7 @@ export function getConfig(overrides = {}) {
     logPath: path.join(homeDir, 'pbridged.log'),
     claudeDir,
     codexDir,
+    geminiDir,
     nodeBin: overrides.nodeBin || process.env.PBRIDGE_NODE_BIN || process.execPath,
     claudeBin: resolveRuntimeBin('claude', {
       ...binOpts,

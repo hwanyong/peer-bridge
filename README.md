@@ -76,9 +76,19 @@ sequenceDiagram
 
 ### 2. Monitor Every AI Agent Across All Projects (`pbridge tui --all`)
 
-`pbridge tui` merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **attached interactive sessions**, and **passively discovered host sessions** (`~/.claude`, `~/.codex`, `~/.paseo`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only), and `[x]` only terminates `peer-bridge`-spawned workers while protecting your live interactive sessions.
+`pbridge tui` (alias `pbridge-tui`) merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **attached interactive sessions**, and **passively discovered host sessions** across Claude Code (`~/.claude`), Google Antigravity CLI (`~/.gemini/antigravity-cli`), Codex CLI (`~/.codex`), and Paseo (`~/.paseo`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only) and displays **only genuinely active sessions by default** — automatically pruning deleted transcripts, exited stale jobs, orphan Claude `team-lead` stubs, and removed workspaces.
 
 ![pbridge tui --all multi-runtime terminal monitor](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/01-tui-all-peers.png)
+
+**TUI Interactive Shortcuts & Controls:**
+
+| Key / Flag | Action |
+| :--- | :--- |
+| `[p]` / `--all` | Toggle **Current Project** ↔ **All Projects** (current project pinned on top) |
+| `[a]` / `--history` | Toggle **Active-only** default view ↔ **Stopped session history** |
+| `[c]` / `[y]` / `[Enter]` | **Copy direct open/resume command** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane`, `paseo logs`) to clipboard (`pbcopy` / `wl-copy` / `xclip` / `xsel` / `clip` / OSC 52 fallback); also included as `open_command` in `pbridge tui --json` |
+| `[x]` / `Del` / `Backspace` | **Stop & clean up session**: cleanly terminates `peer-bridge`-spawned workers (`[cc+]`, `[agy+]`, etc.), and allows explicit cleanup/deletion of external or stopped host sessions (`cc`, `agy`, `codex`, `paseo`) with color-coded confirmation warnings before force-stopping an active external session |
+| `[d]` / `[r]` / `[q]` | Toggle compact view / refresh immediately / quit viewer |
 
 ### 3. Single Central Daemon, Per-Project Isolation (`[p]` Toggle)
 
@@ -146,9 +156,9 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 | **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **Yes — breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
 | **Idle Context / Schema Token Overhead** | **0 tokens** (CLI skill loaded on-demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
 | **Verified Engineering Workflows** | **Built-in SHA-256 `verifyArtifacts` + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
-| **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.codex`, `~/.paseo` sessions** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
+| **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.gemini/antigravity-cli`, `~/.codex`, `~/.paseo` sessions (active-only default + `[c]` resume copy)** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
 | **Dependencies & Native OS Support** | **0 npm deps (`node:sqlite`); native macOS, Linux & Windows Named Pipes** | Host CLI | Python / Node dependency trees | Requires `tmux` (no native Win32) | Electron / Swift / Rust + Web stack |
-| **Host Config & Session Safety** | **Never edits `settings.json`/hooks; `[x]` only closes `spawned` peers** | Native | Modifies host MCP configs | Controls `tmux` panes | Isolated app state |
+| **Host Config & Session Safety** | **Never edits `settings.json`/hooks; CLI protects user sessions by default & TUI `[x]` warns before deleting external sessions** | Native | Modifies host MCP configs | Controls `tmux` panes | Isolated app state |
 
 ### When to Choose `peer-bridge` (and When to Combine It)
 
@@ -174,7 +184,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 No. `npm install -g peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` and `~/.gemini/skills` if present). Just mention `peer-bridge` in your AI prompt — zero config files, hooks, or MCP setup required.
 
 ### Does the `pbridge tui` terminal viewer consume extra LLM API tokens?
-No. `pbridge tui` consumes **zero LLM tokens**. It subscribes to lightweight local IPC state events from `pbridged` and reads passive host session metadata files (`~/.claude/jobs/*/state.json`, `~/.claude/sessions/*.json`, `~/.codex/sessions/**/*.jsonl`) directly via `node:fs`.
+No. `pbridge tui` consumes **zero LLM tokens**. It subscribes to lightweight local IPC state events from `pbridged` and reads passive host session metadata files (`~/.claude/jobs/*/state.json`, `~/.claude/sessions/*.json`, `~/.gemini/antigravity-cli/conversation_summaries.db` + `presence/*.lock`, `~/.codex/sessions/**/*.jsonl`) directly via `node:fs` and `node:sqlite`.
 
 ### Will `peer-bridge` interfere with my existing Claude Code hooks, `/agents`, or `SendMessage`?
 No. The default zero-config installation **never touches `~/.claude/settings.json` or any hooks**. Even if you later opt into the optional project-scoped push-hook adapter (`pbridge install cc --project .`), it passes through all native Claude Code sessions/teams untouched.
@@ -197,10 +207,11 @@ Yes. The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
 
-# Standalone TUI monitor
-pbridge tui                  # Current project only ([p] toggles Project / All)
+# Standalone TUI monitor (alias: pbridge-tui)
+pbridge tui                  # Active peers in current project ([p] Project/All, [a] Active/History)
 pbridge tui --all            # All projects (current project pinned on top)
-pbridge tui --once | --json  # Non-interactive snapshot / JSON
+pbridge tui --history        # Include stopped session history ([a] toggles live)
+pbridge tui --once | --json  # Non-interactive snapshot / JSON (includes open_command)
 
 # Spawn, message, delegate, and orchestrate manually
 pbridge spawn agy --name ui-author --model flash --mode headless
@@ -239,7 +250,7 @@ Exposed MCP tools (`pbridge-mcp`, 9 tools): `list_peers`, `send_peer_message`, `
 ```bash
 git clone https://github.com/hwanyong/peer-bridge.git
 cd peer-bridge
-npm test                                # Core unit & integration test suite (20 tests)
+npm test                                # Core unit & integration test suite (21 tests)
 npm --prefix examples/ansi-snake test   # Showcase game test suite (9 tests)
 ```
 

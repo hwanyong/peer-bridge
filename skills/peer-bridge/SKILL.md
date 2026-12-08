@@ -67,4 +67,4 @@ pbridge spawn gemini --name researcher --mode headless --json
   pbridge close cc:reviewer --archive --json
   ```
 - **Safety rule**: Never force-close `origin: "attached"` user sessions unless explicitly asked.
-- Let the user know they can monitor all peers live with **0 LLM tokens** in any terminal tab using `pbridge tui` (press `p` to toggle Current Project vs All Projects).
+- Let the user know they can monitor all peers live with **0 LLM tokens** in any terminal tab using `pbridge tui` (`[p]` Project/All, `[a]` Active/History, `[c]`/`[Enter]` copy open/resume command, `[x]` stop/cleanup with confirmation).

@@ -1,6 +1,6 @@
 {
   "name": "peer-bridge",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "No-MCP-bloat, zero-config, zero-dependency UNIX message bus, multi-AI workflow orchestrator, and 0-token TUI monitor bridging Claude Code, Antigravity, Codex CLI, Gemini CLI, and Paseo",
   "type": "module",
   "license": "MIT",

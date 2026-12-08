@@ -100,7 +100,7 @@ Usage:
   pbridge hook <cc|agy|codex|gemini> <event>
   pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
-  pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active] [--once] [--json] [--tmux-split | --tmux-popup]
+  pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
 `;
   process.stdout.write(help);
 }
@@ -754,7 +754,8 @@ export async function runCli(argv = process.argv.slice(2)) {
               : null,
         allProjects: Boolean(flags.all || flags.A),
         brokerOnly: Boolean(flags['broker-only']),
-        hideStopped: Boolean(flags.active),
+        hideStopped:
+          flags.history || flags['include-stopped'] || flags.stopped ? false : true,
         once: Boolean(flags.once),
         json: asJson,
         noDaemon: Boolean(flags['no-daemon']),

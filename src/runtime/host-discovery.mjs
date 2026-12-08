@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { cleanSummary, makeHandle } from '../protocol.mjs';
@@ -14,15 +17,25 @@ function safeReadJson(filePath) {
   }
 }
 
+const MIN_VALID_EPOCH_MS = 978393600000; // 2001-01-02T00:00:00Z (rejects epoch 0 & V8 "0001-01-01" -> 2001-01-01)
+
 function toEpochMs(value, fallback = 0) {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value > 1e12 ? value : value * 1000;
+    const ms = value > 1e12 ? value : value * 1000;
+    return ms >= MIN_VALID_EPOCH_MS ? ms : fallback;
   }
-  if (typeof value === 'string' && value.trim()) {
-    const num = Number(value);
-    if (Number.isFinite(num) && num > 0) return num > 1e12 ? num : num * 1000;
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('0001-') || trimmed.startsWith('1970-01-01')) {
+      return fallback;
+    }
+    const num = Number(trimmed);
+    if (Number.isFinite(num) && num > 0) {
+      const ms = num > 1e12 ? num : num * 1000;
+      return ms >= MIN_VALID_EPOCH_MS ? ms : fallback;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed) && parsed >= MIN_VALID_EPOCH_MS) return parsed;
   }
   return fallback;
 }
@@ -60,8 +73,14 @@ function readHeadAndTail(filePath, headBytes = 2048, tailBytes = 4096) {
   }
 }
 
-function normalizeClaudeState(job, session, sessionAlive) {
+function normalizeClaudeState(job, session, sessionAlive, { skipPidCheck = false } = {}) {
   const jobState = String(job?.state || '').toLowerCase();
+  if (['stopped', 'exited', 'killed', 'cancelled', 'canceled'].includes(jobState)) {
+    return 'stopped';
+  }
+  if (jobState === 'failed' || jobState === 'error') {
+    return sessionAlive || skipPidCheck ? 'error' : 'stopped';
+  }
   if (jobState === 'blocked' || Boolean(job?.needsAsk)) {
     return 'needs_input';
   }
@@ -73,10 +92,7 @@ function normalizeClaudeState(job, session, sessionAlive) {
     return 'working';
   }
   if (jobState === 'done') {
-    return 'done';
-  }
-  if (sessionAlive && ['idle', 'active', 'ready', 'waiting'].includes(sessStatus)) {
-    return 'done';
+    return skipPidCheck || sessionAlive ? 'done' : 'stopped';
   }
   if (sessionAlive) {
     return 'done';
@@ -96,19 +112,52 @@ function extractClaudeSummary(displayState, job, session) {
     const fallback = session?.status === 'shell' ? 'Running shell' : 'Working';
     return cleanSummary(job?.detail || fallback);
   }
+  if (String(job?.state || '').toLowerCase() === 'done') {
+    return cleanSummary(job?.output?.result || job?.detail || 'completed');
+  }
   return cleanSummary(job?.detail || 'stopped');
+}
+
+function collectClaudeTranscriptIds(claudeDir) {
+  const projectsDir = path.join(claudeDir, 'projects');
+  if (!fs.existsSync(projectsDir)) return null;
+  const ids = new Set();
+  let projDirs = [];
+  try {
+    projDirs = fs.readdirSync(projectsDir);
+  } catch {
+    return null;
+  }
+  for (const dirName of projDirs) {
+    const sub = path.join(projectsDir, dirName);
+    let files = [];
+    try {
+      files = fs.readdirSync(sub);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      if (file.endsWith('.jsonl')) {
+        ids.add(file.slice(0, -6));
+      }
+    }
+  }
+  return ids;
 }
 
 export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeStopped = true } = {}) {
   const peers = [];
   if (!claudeDir || !fs.existsSync(claudeDir)) return peers;
 
+  const transcriptIds = collectClaudeTranscriptIds(claudeDir);
   const sessionsByJob = new Map();
   const sessionsBySid = new Map();
   const liveSessions = [];
+  const emittedSessionIds = new Set();
 
   const sessionsDir = path.join(claudeDir, 'sessions');
-  if (fs.existsSync(sessionsDir)) {
+  const hasSessionsDir = fs.existsSync(sessionsDir);
+  if (hasSessionsDir) {
     let files = [];
     try {
       files = fs.readdirSync(sessionsDir);
@@ -162,12 +211,19 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
       const sid = String(job.sessionId || job.resumeSessionId || entry);
       const sessRec = sessionsByJob.get(entry) || sessionsBySid.get(sid) || null;
       if (sessRec) matchedSessionIds.add(sessRec.sessionId);
+      emittedSessionIds.add(sid);
 
-      const displayState = normalizeClaudeState(job, sessRec?.data || null, Boolean(sessRec?.alive));
+      const displayState = normalizeClaudeState(job, sessRec?.data || null, Boolean(sessRec?.alive), {
+        skipPidCheck,
+      });
       if (displayState === 'stopped' && !includeStopped) continue;
 
       const name = String(job.name || sessRec?.data?.name || entry.slice(0, 8));
       const cwd = job.cwd || sessRec?.data?.cwd || null;
+      if (displayState === 'stopped') {
+        if (cwd && !fs.existsSync(cwd)) continue;
+        if (transcriptIds && !transcriptIds.has(sid)) continue;
+      }
       const updatedMs = Math.max(
         toEpochMs(job.updatedAt, 0),
         toEpochMs(sessRec?.data?.updatedAt, 0),
@@ -201,8 +257,13 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
 
   for (const sessRec of liveSessions) {
     if (matchedSessionIds.has(sessRec.sessionId)) continue;
-    const displayState = normalizeClaudeState(null, sessRec.data, sessRec.alive);
+    emittedSessionIds.add(sessRec.sessionId);
+    const displayState = normalizeClaudeState(null, sessRec.data, sessRec.alive, { skipPidCheck });
     if (displayState === 'stopped' && !includeStopped) continue;
+    if (displayState === 'stopped') {
+      if (sessRec.data.cwd && !fs.existsSync(sessRec.data.cwd)) continue;
+      if (transcriptIds && !transcriptIds.has(sessRec.sessionId)) continue;
+    }
     const name = String(sessRec.data.name || sessRec.data.agentName || sessRec.sessionId.slice(0, 8));
     const updatedMs = Math.max(
       toEpochMs(sessRec.data.updatedAt, 0),
@@ -248,13 +309,59 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
       } catch {
         // ignore
       }
+      const leadSid = cfg.leadSessionId ? String(cfg.leadSessionId) : null;
+      const leadSessRec = leadSid ? sessionsBySid.get(leadSid) : null;
       for (const member of cfg.members) {
         if (!member?.name) continue;
+        const isLeadMember =
+          Boolean(cfg.leadAgentId && member.agentId === cfg.leadAgentId) ||
+          member.agentType === 'team-lead' ||
+          (team.startsWith('session-') && member.name === 'team-lead');
+        if (isLeadMember && leadSid && emittedSessionIds.has(leadSid)) {
+          continue;
+        }
         const st = String(member.status || 'active').toLowerCase();
-        const displayState =
-          st === 'stopped' || st === 'offline' ? 'stopped' : st === 'busy' || st === 'working' ? 'working' : 'done';
+        let displayState =
+          st === 'stopped' || st === 'offline'
+            ? 'stopped'
+            : st === 'busy' || st === 'working'
+              ? 'working'
+              : 'done';
+        if (
+          !skipPidCheck &&
+          displayState !== 'stopped' &&
+          (leadSid || cfg.leadProcess?.pid || member.pid)
+        ) {
+          let alive = false;
+          if (leadSessRec) {
+            alive = Boolean(leadSessRec.alive);
+          } else if (leadSid && hasSessionsDir) {
+            alive = false;
+          } else {
+            const checkPid = Number(member.pid ?? cfg.leadProcess?.pid);
+            alive = Number.isInteger(checkPid) && checkPid > 0 && isProcessAlive(checkPid);
+          }
+          if (!alive) {
+            displayState = 'stopped';
+          }
+        }
+        if (team.startsWith('session-') && isLeadMember && displayState === 'stopped') {
+          continue;
+        }
         if (displayState === 'stopped' && !includeStopped) continue;
+        const resolvedCwd = member.cwd || cfg.cwd || null;
+        if (displayState === 'stopped') {
+          if (resolvedCwd && !fs.existsSync(resolvedCwd)) continue;
+          if (leadSid && transcriptIds && !transcriptIds.has(leadSid)) continue;
+        }
         const sid = String(member.agentId || `${team}/${member.name}`);
+        const memberPid = Number(member.pid);
+        const leadPid = Number(cfg.leadProcess?.pid);
+        const resolvedPid = Number.isInteger(memberPid) && memberPid > 0
+          ? memberPid
+          : isLeadMember && Number.isInteger(leadPid) && leadPid > 0
+            ? leadPid
+            : null;
         peers.push({
           id: `host:cc:team:${sid}`,
           peer_id: null,
@@ -262,13 +369,14 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
           runtime: 'cc',
           name: String(member.name),
           session_id: sid,
-          cwd: cfg.cwd || null,
+          resume_session_id: isLeadMember && leadSid ? leadSid : null,
+          cwd: resolvedCwd,
           origin: 'host',
           exec_mode: 'teammate',
-          state: st,
+          state: displayState === 'stopped' ? 'stopped' : st,
           display_state: displayState,
           can_close: false,
-          pid: null,
+          pid: resolvedPid,
           summary: cleanSummary(member.summary || `team: ${team}`),
           updated_ms: toEpochMs(member.updatedAt, mtimeMs),
           source: 'claude-team',
@@ -375,6 +483,7 @@ export function scanCodexHostPeers(
       displayState = 'done';
     }
     if (displayState === 'stopped' && !includeStopped) continue;
+    if (displayState === 'stopped' && cwd && !fs.existsSync(cwd)) continue;
 
     const name = String(sessionId).slice(0, 8);
     peers.push({
@@ -468,11 +577,262 @@ export async function scanPaseoHostPeers(
   }
 }
 
+const presenceLockCache = new Map();
+
+function parseWorkspaceUriToPath(raw) {
+  if (!raw) return null;
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+      else if (typeof parsed === 'string') list = [parsed];
+    } catch {
+      list = [raw];
+    }
+  }
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('file://')) {
+      try {
+        return fileURLToPath(trimmed);
+      } catch {
+        // ignore malformed file URI
+      }
+    } else if (path.isAbsolute(trimmed)) {
+      return trimmed;
+    }
+  }
+  return null;
+}
+
+function detectActivePresenceLocks(presenceDir, { skipPidCheck = false, lockDetector = null } = {}) {
+  const locks = new Map();
+  if (!presenceDir || !fs.existsSync(presenceDir)) return locks;
+
+  let entries = [];
+  try {
+    entries = fs.readdirSync(presenceDir).filter((f) => f.endsWith('.lock'));
+  } catch {
+    return locks;
+  }
+  if (entries.length === 0) return locks;
+
+  if (typeof lockDetector === 'function') {
+    const custom = lockDetector(presenceDir);
+    return custom instanceof Map ? custom : locks;
+  }
+
+  if (skipPidCheck) {
+    for (const file of entries) {
+      locks.set(file.slice(0, -5), null);
+    }
+    return locks;
+  }
+
+  if (process.platform === 'win32') {
+    return locks;
+  }
+
+  const now = Date.now();
+  const cached = presenceLockCache.get(presenceDir);
+  if (cached && now - cached.ts < 1500) {
+    return cached.locks;
+  }
+
+  const lockPaths = entries.map((f) => path.join(presenceDir, f));
+  try {
+    let res = spawnSync(
+      'perl',
+      [
+        '-MFcntl=:flock',
+        '-e',
+        'for my $f (@ARGV) { if (open(my $fh, "<", $f)) { if (!flock($fh, LOCK_EX | LOCK_NB)) { print "$f\\n"; } else { flock($fh, LOCK_UN); } close($fh); } }',
+        ...lockPaths,
+      ],
+      { encoding: 'utf8', timeout: 600 },
+    );
+    if (res.error) {
+      res = spawnSync(
+        'python3',
+        [
+          '-c',
+          'import fcntl, os, sys\nfor p in sys.argv[1:]:\n try:\n  fd = os.open(p, os.O_RDONLY)\n  try:\n   fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n   fcntl.flock(fd, fcntl.LOCK_UN)\n  except BlockingIOError:\n   print(p)\n  finally:\n   os.close(fd)\n except OSError:\n  pass',
+          ...lockPaths,
+        ],
+        { encoding: 'utf8', timeout: 800 },
+      );
+    }
+    if (!res.error && res.stdout) {
+      for (const line of res.stdout.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const base = path.basename(trimmed);
+        if (base.endsWith('.lock')) {
+          locks.set(base.slice(0, -5), null);
+        }
+      }
+    }
+  } catch {
+    // ignore flock helper absence or timeout
+  }
+
+  presenceLockCache.set(presenceDir, { ts: now, locks });
+  return locks;
+}
+
+export function scanAntigravityHostPeers(
+  geminiDir,
+  { skipPidCheck = false, includeStopped = true, nowMs = Date.now(), lockDetector = null } = {},
+) {
+  const peers = [];
+  if (!geminiDir || !fs.existsSync(geminiDir)) return peers;
+
+  const candidates = [
+    { dir: path.join(geminiDir, 'antigravity-cli'), source: 'agy-cli', allowStopped: true },
+    { dir: path.join(geminiDir, 'antigravity'), source: 'agy-ide', allowStopped: false },
+  ];
+
+  const seenConvIds = new Set();
+
+  for (const { dir, source, allowStopped } of candidates) {
+    const dbPath = path.join(dir, 'conversation_summaries.db');
+    if (!fs.existsSync(dbPath)) continue;
+
+    const locks = detectActivePresenceLocks(path.join(dir, 'presence'), {
+      skipPidCheck,
+      lockDetector,
+    });
+    const convDir = path.join(dir, 'conversations');
+    const hasConvDir = fs.existsSync(convDir);
+
+    let db = null;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+      const rows = db
+        .prepare(
+          `SELECT conversation_id, title, preview, status, not_fully_idle, killed,
+                  workspace_uris, last_modified_time, last_user_input_time,
+                  agent_name, parent_conversation_id
+           FROM conversation_summaries
+           WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')
+           ORDER BY last_modified_time DESC
+           LIMIT 200`,
+        )
+        .all();
+
+      for (const row of rows) {
+        const convId = String(row.conversation_id || '').trim();
+        if (!convId || seenConvIds.has(convId)) continue;
+        seenConvIds.add(convId);
+
+        const isLocked = locks.has(convId);
+        const pbPath = path.join(convDir, `${convId}.pb`);
+        const hasPb = hasConvDir && fs.existsSync(pbPath);
+        if (hasConvDir && !isLocked && !hasPb) continue;
+
+        const pid = locks.get(convId) ?? null;
+        const rawStatus = String(row.status || '').toUpperCase();
+        const notFullyIdle = Number(row.not_fully_idle) === 1;
+        const killed = Number(row.killed) === 1;
+        let updatedMs = Math.max(
+          toEpochMs(row.last_modified_time, 0),
+          toEpochMs(row.last_user_input_time, 0),
+        );
+        if (!updatedMs && hasPb) {
+          try {
+            updatedMs = fs.statSync(pbPath).mtimeMs;
+          } catch {
+            updatedMs = 0;
+          }
+        }
+
+        let displayState = 'stopped';
+        if (killed) {
+          displayState = 'stopped';
+        } else if (rawStatus.includes('ERROR') || rawStatus.includes('FAILED')) {
+          displayState = isLocked ? 'error' : 'stopped';
+        } else if (
+          rawStatus.includes('WAITING') ||
+          rawStatus.includes('INPUT') ||
+          rawStatus.includes('BLOCKED')
+        ) {
+          displayState =
+            isLocked || (updatedMs > 0 && nowMs - updatedMs < 120_000) ? 'needs_input' : 'stopped';
+        } else if (rawStatus.includes('RUNNING') || notFullyIdle) {
+          displayState =
+            isLocked || (updatedMs > 0 && nowMs - updatedMs < 300_000) ? 'working' : 'stopped';
+        } else if (isLocked) {
+          displayState = 'done';
+        } else {
+          displayState = 'stopped';
+        }
+
+        const rawTitle = String(row.title || '').trim();
+        const rawPreview = String(row.preview || '').trim();
+        const cwd = parseWorkspaceUriToPath(row.workspace_uris);
+
+        if (displayState === 'stopped') {
+          if (!includeStopped || !allowStopped) continue;
+          if (/^peer-bridge:/i.test(rawTitle)) continue;
+          if (cwd && !fs.existsSync(cwd)) continue;
+          if (!cwd && !rawTitle && !rawPreview) continue;
+        }
+
+        const name = String(row.agent_name || convId.slice(0, 8));
+        const summary = cleanSummary(
+          rawTitle || rawPreview || (displayState === 'stopped' ? 'stopped' : 'antigravity session'),
+          120,
+        );
+
+        peers.push({
+          id: `host:agy:${convId}`,
+          peer_id: null,
+          handle: `agy:${name}`,
+          runtime: 'agy',
+          name,
+          session_id: convId,
+          cwd,
+          origin: 'host',
+          exec_mode: source === 'agy-ide' ? 'external' : 'interactive',
+          state: row.status || displayState,
+          display_state: displayState,
+          can_close: false,
+          pid,
+          summary,
+          updated_ms: updatedMs,
+          source,
+        });
+      }
+    } catch {
+      // ignore unreadable or locked Antigravity SQLite DB
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return peers;
+}
+
 export async function discoverHostPeers(config = {}, opts = {}) {
   const includeStopped = opts.includeStopped !== false;
   const ccPeers = scanClaudeHostPeers(config.claudeDir, {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,
+  });
+  const agyPeers = scanAntigravityHostPeers(config.geminiDir, {
+    skipPidCheck: Boolean(opts.skipPidCheck),
+    includeStopped,
+    nowMs: opts.nowMs || Date.now(),
+    lockDetector: opts.agyLockDetector || null,
   });
   const codexPeers = scanCodexHostPeers(config.codexDir, {
     includeStopped,
@@ -482,7 +842,7 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     includeStopped,
     paseoClientFactory: opts.paseoClientFactory || null,
   });
-  return [...ccPeers, ...codexPeers, ...paseoPeers];
+  return [...ccPeers, ...agyPeers, ...codexPeers, ...paseoPeers];
 }
 
 export function normalizeBrokerPeer(peer) {
@@ -525,6 +885,9 @@ export function normalizeBrokerPeer(peer) {
     display_state: displayState,
     can_close: canClose,
     pid: peer.pid ?? null,
+    pane_id: peer.pane_id || null,
+    tmux_session: meta.tmux_session || null,
+    tmux_socket: meta.tmux_socket || null,
     summary,
     updated_ms: toEpochMs(peer.updated_at || peer.created_at, Date.now()),
     source: 'broker',
@@ -557,7 +920,9 @@ export function mergeAllPeers(
   hostPeers = [],
   { runtime = null, cwd = null, includeStopped = true } = {},
 ) {
-  const normalizedBroker = brokerPeers.map(normalizeBrokerPeer);
+  const normalizedBroker = brokerPeers
+    .filter((p) => String(p.state || '').toLowerCase() !== 'deleted')
+    .map(normalizeBrokerPeer);
   const bySid = new Map();
   const byShortSid = new Map();
   const byNameCwd = new Map();

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { BrokerServer } from '../../src/daemon/server.mjs';
 import { callRpc, subscribeMonitor } from '../../src/client/rpc.mjs';
 import { defaultSockPath, getConfig, isNamedPipePath, resolveRuntimeBin } from '../../src/config.mjs';
@@ -16,10 +18,17 @@ import {
 import {
   discoverHostPeers,
   mergeAllPeers,
+  scanAntigravityHostPeers,
   scanClaudeHostPeers,
   scanCodexHostPeers,
 } from '../../src/runtime/host-discovery.mjs';
-import { renderFrame, stripAnsi, visualWidth } from '../../src/tui/render.mjs';
+import { formatRelativeAge, renderFrame, stripAnsi, visualWidth } from '../../src/tui/render.mjs';
+import {
+  buildOpenSessionCommand,
+  collectMonitorSnapshot,
+  copyTextToClipboard,
+  deletePeerFromTui,
+} from '../../src/tui/viewer.mjs';
 import { runCli } from '../../src/cli/main.mjs';
 
 const noopConvApi = () => ({ isConfigured: () => false });
@@ -410,9 +419,9 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     captured = '';
     const codeOnce = await runCli(['tui', '--all', '--once', '--width', '96']);
     assert.equal(codeOnce, 0);
-    assert.match(captured, /peer-bridge v0\.7\.1/);
+    assert.match(captured, /peer-bridge v0\.8\.0/);
     assert.match(captured, /\[codex\+\]/);
-    assert.match(captured, /Stop spawned/);
+    assert.match(captured, /\[x\] Delete/);
   } finally {
     process.stdout.write = origWrite;
   }
@@ -712,4 +721,430 @@ test('Zero-config global skill auto-installer: install, custom-skill protection,
   assert.equal(removed.removed.length, 2);
   assert.equal(fs.existsSync(agentsSkill), false);
   assert.equal(fs.existsSync(customCodexSkill), true);
+});
+
+test('Antigravity host discovery, Claude teams dedup/liveness, and open-session command clipboard copy', async (t) => {
+  const { root, config, projA, projB, now } = createIsolatedFixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  // 1. Set up isolated Antigravity CLI conversation_summaries.db + presence locks
+  const geminiDir = path.join(root, '.gemini');
+  const agyCliDir = path.join(geminiDir, 'antigravity-cli');
+  const agyPresenceDir = path.join(agyCliDir, 'presence');
+  fs.mkdirSync(agyPresenceDir, { recursive: true });
+
+  const dbPath = path.join(agyCliDir, 'conversation_summaries.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE conversation_summaries (
+      conversation_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT "",
+      preview TEXT NOT NULL DEFAULT "",
+      status TEXT NOT NULL DEFAULT "",
+      not_fully_idle NUMERIC NOT NULL DEFAULT 0,
+      killed NUMERIC NOT NULL DEFAULT 0,
+      workspace_uris TEXT NOT NULL DEFAULT "",
+      last_modified_time TEXT NOT NULL DEFAULT "",
+      last_user_input_time TEXT NOT NULL DEFAULT "",
+      agent_name TEXT NOT NULL DEFAULT "",
+      parent_conversation_id TEXT NOT NULL DEFAULT ""
+    );
+  `);
+
+  const insert = db.prepare(`
+    INSERT INTO conversation_summaries (
+      conversation_id, title, preview, status, not_fully_idle, killed,
+      workspace_uris, last_modified_time, last_user_input_time,
+      agent_name, parent_conversation_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const uriA = JSON.stringify([pathToFileURL(projA).href]);
+  const uriB = JSON.stringify([pathToFileURL(projB).href]);
+  const recentIso = new Date(now - 5_000).toISOString();
+  const oldIso = new Date(now - 7_200_000).toISOString();
+
+  // Active running conversation with presence lock
+  insert.run(
+    '7f4bac68-a5c8-4cca-88ed-66ace988d633',
+    '독립뷰어 개선 작업',
+    '독립뷰어 개선 작업',
+    'CASCADE_RUN_STATUS_RUNNING',
+    1,
+    0,
+    uriA,
+    recentIso,
+    recentIso,
+    '',
+    '',
+  );
+  fs.writeFileSync(path.join(agyPresenceDir, '7f4bac68-a5c8-4cca-88ed-66ace988d633.lock'), '');
+
+  // Open idle conversation with presence lock
+  insert.run(
+    'a8501e92-6b58-48a6-970e-ffc7ac0e72a9',
+    '열려있는 대기 세션',
+    '열려있는 대기 세션',
+    'CASCADE_RUN_STATUS_IDLE',
+    0,
+    0,
+    uriB,
+    recentIso,
+    recentIso,
+    '',
+    '',
+  );
+  fs.writeFileSync(path.join(agyPresenceDir, 'a8501e92-6b58-48a6-970e-ffc7ac0e72a9.lock'), '');
+
+  // Closed historical conversation (no presence lock)
+  insert.run(
+    '2b084089-9563-4970-8af2-d92a6890e3fd',
+    '종료된 과거 세션',
+    '종료된 과거 세션',
+    'CASCADE_RUN_STATUS_IDLE',
+    0,
+    0,
+    uriA,
+    oldIso,
+    oldIso,
+    '',
+    '',
+  );
+
+  // Subagent child conversation (should be filtered out)
+  insert.run(
+    'da66102a-0000-4000-8000-000000000099',
+    'Subagent Research',
+    'Subagent Research',
+    'CASCADE_RUN_STATUS_IDLE',
+    0,
+    0,
+    uriA,
+    recentIso,
+    recentIso,
+    'research',
+    '7f4bac68-a5c8-4cca-88ed-66ace988d633',
+  );
+  db.close();
+
+  const agyAll = scanAntigravityHostPeers(geminiDir, { skipPidCheck: true, includeStopped: true, nowMs: now });
+  assert.equal(agyAll.length, 3);
+  const agyWorking = agyAll.find((p) => p.session_id === '7f4bac68-a5c8-4cca-88ed-66ace988d633');
+  assert.equal(agyWorking.runtime, 'agy');
+  assert.equal(agyWorking.display_state, 'working');
+  assert.equal(agyWorking.cwd, projA);
+  assert.equal(agyWorking.summary, '독립뷰어 개선 작업');
+  assert.equal(agyWorking.can_close, false);
+
+  const agyIdle = agyAll.find((p) => p.session_id === 'a8501e92-6b58-48a6-970e-ffc7ac0e72a9');
+  assert.equal(agyIdle.display_state, 'done');
+  assert.equal(agyIdle.cwd, projB);
+
+  const agyStopped = agyAll.find((p) => p.session_id === '2b084089-9563-4970-8af2-d92a6890e3fd');
+  assert.equal(agyStopped.display_state, 'stopped');
+
+  const agyActiveOnly = scanAntigravityHostPeers(geminiDir, {
+    skipPidCheck: true,
+    includeStopped: false,
+    nowMs: now,
+  });
+  assert.equal(agyActiveOnly.length, 2);
+  assert.ok(!agyActiveOnly.some((p) => p.session_id === '2b084089-9563-4970-8af2-d92a6890e3fd'));
+
+  // 2. Verify Claude teams deduplication (active lead) and stale liveness + member.cwd + leadSessionId
+  const dupTeamDir = path.join(config.claudeDir, 'teams', 'session-job11111');
+  fs.mkdirSync(dupTeamDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dupTeamDir, 'config.json'),
+    JSON.stringify({
+      name: 'session-job11111',
+      leadAgentId: 'team-lead@session-job11111',
+      leadSessionId: 'job11111-0000-4000-8000-000000000001',
+      leadProcess: { pid: 12345 },
+      members: [
+        {
+          agentId: 'team-lead@session-job11111',
+          name: 'team-lead',
+          agentType: 'team-lead',
+          cwd: projA,
+        },
+      ],
+    }),
+  );
+
+  const staleTeamDir = path.join(config.claudeDir, 'teams', 'session-dead9999');
+  fs.mkdirSync(staleTeamDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(staleTeamDir, 'config.json'),
+    JSON.stringify({
+      name: 'session-dead9999',
+      leadAgentId: 'team-lead@session-dead9999',
+      leadSessionId: 'dead9999-0000-4000-8000-000000000099',
+      leadProcess: { pid: 999999 },
+      members: [
+        {
+          agentId: 'team-lead@session-dead9999',
+          name: 'team-lead',
+          agentType: 'team-lead',
+          cwd: projB,
+        },
+      ],
+    }),
+  );
+
+  const ccPeersReal = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  assert.ok(
+    !ccPeersReal.some((p) => p.session_id === 'team-lead@session-job11111'),
+    'active lead already emitted from jobs/sessions must not be duplicated as team-lead',
+  );
+  assert.ok(
+    !ccPeersReal.some((p) => p.session_id === 'team-lead@session-dead9999'),
+    'exited auto-created session-* team stub must be completely omitted even with includeStopped=true',
+  );
+
+  // Verify stopped Claude job with stale needsAsk is classified as stopped (never needs_input)
+  const staleAskJobDir = path.join(config.claudeDir, 'jobs', 'job55555');
+  fs.mkdirSync(staleAskJobDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(staleAskJobDir, 'state.json'),
+    JSON.stringify({
+      state: 'stopped',
+      detail: 'stopped',
+      name: 'k1538',
+      needsAsk: { id: 'ask-1', text: 'stale question' },
+      sessionId: 'job55555-0000-4000-8000-000000000005',
+      cwd: projB,
+      updatedAt: now - 86_400_000,
+    }),
+  );
+  const ccWithStaleAsk = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  const k1538 = ccWithStaleAsk.find((p) => p.name === 'k1538');
+  assert.ok(k1538);
+  assert.equal(k1538.display_state, 'stopped');
+
+  // Verify missing transcript & deleted cwd ghost filtering when ~/.claude/projects exists
+  const projTranscriptsDir = path.join(config.claudeDir, 'projects', '-proj');
+  fs.mkdirSync(projTranscriptsDir, { recursive: true });
+  fs.writeFileSync(path.join(projTranscriptsDir, 'job55555-0000-4000-8000-000000000005.jsonl'), '{}\n');
+  const purgedJobDir = path.join(config.claudeDir, 'jobs', 'job66666');
+  fs.mkdirSync(purgedJobDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(purgedJobDir, 'state.json'),
+    JSON.stringify({
+      state: 'stopped',
+      detail: 'stopped',
+      name: 'purged-job',
+      sessionId: 'job66666-0000-4000-8000-000000000006',
+      cwd: projB,
+      updatedAt: now - 86_400_000,
+    }),
+  );
+  const deletedCwdJobDir = path.join(config.claudeDir, 'jobs', 'job77777');
+  fs.mkdirSync(deletedCwdJobDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(deletedCwdJobDir, 'state.json'),
+    JSON.stringify({
+      state: 'stopped',
+      detail: 'stopped',
+      name: 'gone-dir-job',
+      sessionId: 'job77777-0000-4000-8000-000000000007',
+      cwd: path.join(root, 'deleted-worktree'),
+      updatedAt: now - 86_400_000,
+    }),
+  );
+  fs.writeFileSync(path.join(projTranscriptsDir, 'job77777-0000-4000-8000-000000000007.jsonl'), '{}\n');
+
+  const ccFiltered = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  assert.ok(ccFiltered.some((p) => p.name === 'k1538'), 'stopped job with valid transcript and cwd stays');
+  assert.ok(!ccFiltered.some((p) => p.name === 'purged-job'), 'stopped job without transcript must be omitted');
+  assert.ok(!ccFiltered.some((p) => p.name === 'gone-dir-job'), 'stopped job with deleted cwd must be omitted');
+
+  // 3. Verify buildOpenSessionCommand across runtimes, paths with spaces, tmux pane, and Windows
+  assert.equal(
+    buildOpenSessionCommand(
+      { runtime: 'cc', source: 'claude-job', exec_mode: 'background', job_id: '00ff5a00', cwd: projA },
+      { platform: 'darwin' },
+    ),
+    `cd ${projA} && claude attach 00ff5a00`,
+  );
+  assert.equal(
+    buildOpenSessionCommand(
+      {
+        runtime: 'cc',
+        source: 'claude-team',
+        session_id: 'team-lead@session-dead9999',
+        resume_session_id: 'dead9999-0000-4000-8000-000000000099',
+        cwd: '/Users/u/Library/Application Support/vmq',
+      },
+      { platform: 'darwin' },
+    ),
+    `cd '/Users/u/Library/Application Support/vmq' && claude --resume dead9999-0000-4000-8000-000000000099`,
+  );
+  assert.equal(
+    buildOpenSessionCommand(agyWorking, { platform: 'darwin' }),
+    `cd ${projA} && agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633`,
+  );
+  assert.equal(
+    buildOpenSessionCommand(
+      { runtime: 'codex', session_id: 'cdx99999-1111', cwd: projA },
+      { platform: 'darwin' },
+    ),
+    `cd ${projA} && codex resume cdx99999-1111`,
+  );
+  assert.equal(
+    buildOpenSessionCommand(
+      { runtime: 'gemini', session_id: 'gem-1234', cwd: projA },
+      { platform: 'darwin' },
+    ),
+    `cd ${projA} && gemini --resume gem-1234`,
+  );
+  assert.equal(
+    buildOpenSessionCommand({ runtime: 'paseo', session_id: 'agent-abc', cwd: projA }, { platform: 'darwin' }),
+    'paseo agent open agent-abc',
+  );
+  assert.equal(
+    buildOpenSessionCommand(
+      {
+        runtime: 'cc',
+        name: 'worker',
+        exec_mode: 'pane',
+        display_state: 'working',
+        tmux_session: 'pbridge',
+      },
+      { platform: 'darwin' },
+    ),
+    'tmux attach -t pbridge:cc-worker',
+  );
+  assert.equal(
+    buildOpenSessionCommand(
+      { runtime: 'agy', session_id: 'conv-win-1', cwd: 'C:\\My Proj' },
+      { platform: 'win32' },
+    ),
+    'cd /d "C:\\My Proj" && agy --resume conv-win-1',
+  );
+
+  // 4. Verify copyTextToClipboard with custom writer & collectMonitorSnapshot open_command exposure
+  let copiedText = null;
+  const copyRes = copyTextToClipboard('cd /tmp && agy --resume test-id', {
+    clipboardWriter: (t) => {
+      copiedText = t;
+    },
+  });
+  assert.equal(copyRes.ok, true);
+  assert.equal(copiedText, 'cd /tmp && agy --resume test-id');
+
+  const cfgWithGemini = getConfig({
+    homeDir: config.homeDir,
+    claudeDir: config.claudeDir,
+    codexDir: config.codexDir,
+    paseoHome: config.paseoHome,
+    geminiDir,
+  });
+  const snap = await collectMonitorSnapshot(cfgWithGemini, {
+    noDaemon: true,
+    skipPidCheck: true,
+    hideStopped: false,
+  });
+  const snapAgy = snap.peers.find((p) => p.session_id === '7f4bac68-a5c8-4cca-88ed-66ace988d633');
+  assert.ok(snapAgy, 'collectMonitorSnapshot must include discovered agy host peer');
+  assert.equal(snapAgy.open_command, `cd ${projA} && agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633`);
+
+  // 5. Verify sentinel "0001-01-01" / peer-bridge:worker filtering & renderFrame no-overflow guarantee
+  assert.equal(formatRelativeAge(0, now), '-');
+  assert.equal(formatRelativeAge(978307200000, now), '-');
+  assert.equal(formatRelativeAge(now - 900 * 86_400_000, now), '2y');
+
+  const db2 = new DatabaseSync(dbPath);
+  db2
+    .prepare(
+      `INSERT INTO conversation_summaries (
+        conversation_id, title, preview, status, not_fully_idle, killed,
+        workspace_uris, last_modified_time, last_user_input_time,
+        agent_name, parent_conversation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      '05df901c-681f-4790-8592-f1ca6013d5a5',
+      'peer-bridge:worker',
+      'peer-bridge:worker',
+      'CASCADE_RUN_STATUS_IDLE',
+      0,
+      0,
+      '',
+      '0001-01-01 00:00:00+00:00',
+      '0001-01-01 00:00:00+00:00',
+      '',
+      '',
+    );
+  db2.close();
+  const agyAfterSentinel = scanAntigravityHostPeers(geminiDir, {
+    skipPidCheck: true,
+    includeStopped: true,
+    nowMs: now,
+  });
+  assert.ok(
+    !agyAfterSentinel.some((p) => p.session_id === '05df901c-681f-4790-8592-f1ca6013d5a5'),
+    'stopped peer-bridge:* ephemeral worker conversations must be filtered out',
+  );
+
+  const wideFrame = renderFrame(
+    {
+      daemon: null,
+      activeWorkflows: 0,
+      counts: snap.counts,
+      peers: snap.peers,
+      scopeMode: 'all',
+    },
+    { width: 90, height: 30, color: false },
+  );
+  for (const line of wideFrame.lines) {
+    assert.ok(visualWidth(stripAnsi(line)) <= 90, `line overflowed 90 cols: ${line}`);
+  }
+
+  // 6. Verify deletePeerFromTui deletes host Claude, Antigravity, Codex, and broker peers permanently
+  await deletePeerFromTui(snapAgy, { config: cfgWithGemini });
+  const afterAgyDel = scanAntigravityHostPeers(geminiDir, {
+    skipPidCheck: true,
+    includeStopped: true,
+    nowMs: now,
+  });
+  assert.ok(!afterAgyDel.some((p) => p.session_id === snapAgy.session_id), 'agy host peer must be deleted');
+
+  const ccToDelete = snap.peers.find((p) => p.name === 'k1538');
+  assert.ok(ccToDelete);
+  await deletePeerFromTui(ccToDelete, { config: cfgWithGemini });
+  const afterCcDel = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  assert.ok(!afterCcDel.some((p) => p.name === 'k1538'), 'claude host job must be deleted');
+
+  const codexToDelete = snap.peers.find((p) => p.runtime === 'codex');
+  assert.ok(codexToDelete);
+  await deletePeerFromTui(codexToDelete, { config: cfgWithGemini });
+  const afterCodexDel = scanCodexHostPeers(config.codexDir, { includeStopped: true, nowMs: now });
+  assert.equal(afterCodexDel.length, 0, 'codex host rollout must be deleted');
+
+  // Verify spawned broker peer deletion via daemon removes it from collectMonitorSnapshot even with hideStopped=false
+  const brokerSrv = new BrokerServer({
+    config: cfgWithGemini,
+    skipNativePidCheck: true,
+    convApiFactory: noopConvApi,
+  });
+  await brokerSrv.start();
+  try {
+    const spawned = await callRpc(
+      'peer.spawn',
+      { runtime: 'codex', name: 'del-worker', mode: 'headless', cwd: projA, mock: true },
+      { config: cfgWithGemini },
+    );
+    const snapBefore = await collectMonitorSnapshot(cfgWithGemini, { hideStopped: false });
+    const spawnedRow = snapBefore.peers.find((p) => p.peer_id === spawned.peer.peer_id);
+    assert.ok(spawnedRow);
+    await deletePeerFromTui(spawnedRow, { config: cfgWithGemini });
+    const snapAfter = await collectMonitorSnapshot(cfgWithGemini, { hideStopped: false });
+    assert.ok(
+      !snapAfter.peers.some((p) => p.peer_id === spawned.peer.peer_id),
+      'deleted broker peer must disappear even when hideStopped=false',
+    );
+  } finally {
+    await brokerSrv.stop();
+  }
 });
