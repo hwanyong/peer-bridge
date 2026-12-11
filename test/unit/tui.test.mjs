@@ -9,6 +9,7 @@ import { BrokerServer } from '../../src/daemon/server.mjs';
 import { callRpc, subscribeMonitor } from '../../src/client/rpc.mjs';
 import { defaultSockPath, getConfig, isNamedPipePath, resolveRuntimeBin } from '../../src/config.mjs';
 import { findProjectRoot, isSameProjectScope } from '../../src/project.mjs';
+import { PACKAGE_VERSION } from '../../src/version.mjs';
 import {
   MANAGED_SKILL_MARKER,
   getGlobalSkillsStatus,
@@ -413,7 +414,7 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     captured = '';
     const codeOnce = await runCli(['tui', '--all', '--once', '--width', '96']);
     assert.equal(codeOnce, 0);
-    assert.match(captured, /peer-bridge v0\.8\.0/);
+    assert.ok(captured.includes(`peer-bridge v${PACKAGE_VERSION}`));
     assert.match(captured, /\[codex\+\]/);
     assert.match(captured, /\[x\] Delete/);
   } finally {

@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getProjectLabel, isSameProjectScope } from '../project.mjs';
 import { stripControlChars } from '../protocol.mjs';
+import { PACKAGE_VERSION } from '../version.mjs';
 
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const GRAPHEME_SEG = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -287,7 +288,7 @@ export function renderFrame(
     compact = false,
     nowMs = Date.now(),
     homeDir = os.homedir(),
-    version = '0.8.0',
+    version = PACKAGE_VERSION,
   } = {},
 ) {
   const cols = Math.max(56, Number(width) || 100);
