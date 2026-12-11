@@ -26,6 +26,7 @@ import {
   uninstallGlobalSkills,
 } from '../skills.mjs';
 import { runTuiViewer } from '../tui/viewer.mjs';
+import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 
 function parseArgs(argv) {
   const positionals = [];
@@ -100,6 +101,7 @@ Usage:
   pbridge hook <cc|agy|codex|gemini> <event>
   pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
+  pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-model-provider>] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
 `;
   process.stdout.write(help);
@@ -681,6 +683,22 @@ export async function runCli(argv = process.argv.slice(2)) {
         }
       }
       return 0;
+    }
+
+    if (cmd === 'doctor') {
+      const report = await runDoctor(getConfig(), {
+        runtime: typeof flags.runtime === 'string' ? flags.runtime : null,
+        provider: typeof flags.provider === 'string' ? flags.provider : null,
+      });
+      if (asJson) {
+        printJson(report);
+      } else {
+        for (const r of report.results) {
+          const reason = r.reason ? ` (${r.reason})` : '';
+          process.stdout.write(`${r.runtime.padEnd(7)}${r.status.padEnd(8)}${r.version ? `${r.version}  ` : ''}${r.summary}${reason}\n`);
+        }
+      }
+      return doctorExitCode(report);
     }
 
     if (cmd === 'skills') {

@@ -232,6 +232,16 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global]` — 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
+- `pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
+
+  | runtime | 읽는 것 | `blocked` 가 되는 경우 |
+  |---|---|---|
+  | `cc` | `claude auth status --json` 의 `loggedIn` · `authMethod`, `~/.claude/profiles/*.json` 의 `env.ANTHROPIC_BASE_URL` 에 보낸 `GET <base>/v1/models`(인증 헤더 없음) | 로그인 안 됨(`auth`). 프로필 엔드포인트가 응답하지 않으면 `warn`(`network`) |
+  | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]` | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
+  | `codex` | `codex doctor --json`(`--provider` 를 주면 `-c model_provider=<id>` 를 붙인다)의 `status: "fail"` 검사 | 실패한 검사가 있음. 이유는 검사 id 앞부분(`network` · `auth`, 그 밖은 `config`) |
+  | `gemini` | `~/.gemini/settings.json` 의 `security.auth.selectedType`(옛 이름 `selectedAuthType`)과 환경 변수 `GEMINI_API_KEY` · `GOOGLE_GENAI_USE_VERTEXAI` · `GOOGLE_GENAI_USE_GCA` 가 있는지 | 둘 다 없음(`auth`) |
+
+  `status` 는 `ok` · `warn` · `blocked` · `missing`(실행 파일 없음) · `error`(판정 명령 실패) 가운데 하나입니다. 종료 코드는 `blocked` · `missing` · `error` 가 하나라도 있으면 1, 아니면 0 입니다. 키 · 토큰 · 계정 값은 출력하지 않습니다.
 
 ---
 

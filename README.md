@@ -207,6 +207,7 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, `
 # Daemon & Skill management
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
+pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, provider reachability)
 
 # Standalone TUI monitor (alias: pbridge-tui)
 pbridge tui                  # Active peers in current project ([p] Project/All, [a] Active/History)
