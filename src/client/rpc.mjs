@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureHomeDir, getConfig, isProcessAlive } from '../config.mjs';
-import { RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
+import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
@@ -180,9 +180,22 @@ export async function isDaemonRunning(options = {}) {
   }
 }
 
+// A daemon left running across an upgrade speaks an older protocol; using it would fail later in less
+// obvious ways, so stop here with the fix.
+async function assertDaemonProtocol(config) {
+  const ping = await callRpc('daemon.ping', {}, { config, timeoutMs: 1500 });
+  const version = Number(ping?.protocol_version ?? 0);
+  if (version === PROTOCOL_VERSION) return;
+  throw new Error(
+    `pbridged (pid ${ping?.pid}) speaks protocol ${version}, this client speaks ${PROTOCOL_VERSION}. ` +
+      'Restart it: pbridge daemon stop && pbridge daemon start',
+  );
+}
+
 export async function startDaemonDetached(options = {}) {
   const config = getConfig(options.config || {});
   if (await isDaemonRunning({ config })) {
+    await assertDaemonProtocol(config);
     return callRpc('daemon.status', {}, { config, timeoutMs: 3000 });
   }
 

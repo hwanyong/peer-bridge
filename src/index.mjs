@@ -21,7 +21,6 @@ export {
   spawnTmuxPane,
   killTmuxPane,
 } from './runtime/workers.mjs';
-export { PaseoClient, PaseoAgentWorker } from './runtime/paseo.mjs';
 export { WorkflowOrchestrator } from './orchestrator/workflows.mjs';
 export {
   callRpc,

@@ -38,7 +38,6 @@ function createIsolatedFixture() {
   const homeDir = path.join(root, 'home');
   const claudeDir = path.join(root, 'claude');
   const codexDir = path.join(root, 'codex');
-  const paseoHome = path.join(root, 'paseo');
   const projA = path.join(root, 'proj-alpha');
   const projB = path.join(root, 'proj-beta');
 
@@ -48,7 +47,6 @@ function createIsolatedFixture() {
   fs.mkdirSync(path.join(claudeDir, 'jobs', 'job33333'), { recursive: true });
   fs.mkdirSync(path.join(claudeDir, 'jobs', 'job44444'), { recursive: true });
   fs.mkdirSync(path.join(codexDir, 'sessions', '2026', '12', '05'), { recursive: true });
-  fs.mkdirSync(paseoHome, { recursive: true });
   fs.mkdirSync(projA, { recursive: true });
   fs.mkdirSync(projB, { recursive: true });
 
@@ -160,7 +158,7 @@ function createIsolatedFixture() {
     ].join('\n') + '\n',
   );
 
-  const config = getConfig({ homeDir, claudeDir, codexDir, paseoHome });
+  const config = getConfig({ homeDir, claudeDir, codexDir });
   return { root, config, projA, projB, now };
 }
 
@@ -387,11 +385,9 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
   const prevHome = process.env.PBRIDGE_HOME;
   const prevClaude = process.env.PBRIDGE_CLAUDE_DIR;
   const prevCodex = process.env.PBRIDGE_CODEX_DIR;
-  const prevPaseo = process.env.PBRIDGE_PASEO_HOME;
   process.env.PBRIDGE_HOME = config.homeDir;
   process.env.PBRIDGE_CLAUDE_DIR = config.claudeDir;
   process.env.PBRIDGE_CODEX_DIR = config.codexDir;
-  process.env.PBRIDGE_PASEO_HOME = config.paseoHome;
   t.after(() => {
     if (prevHome === undefined) delete process.env.PBRIDGE_HOME;
     else process.env.PBRIDGE_HOME = prevHome;
@@ -399,8 +395,6 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     else process.env.PBRIDGE_CLAUDE_DIR = prevClaude;
     if (prevCodex === undefined) delete process.env.PBRIDGE_CODEX_DIR;
     else process.env.PBRIDGE_CODEX_DIR = prevCodex;
-    if (prevPaseo === undefined) delete process.env.PBRIDGE_PASEO_HOME;
-    else process.env.PBRIDGE_PASEO_HOME = prevPaseo;
   });
 
   let captured = '';
@@ -439,7 +433,7 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
   assert.equal(closedRow.display_state, 'stopped');
   assert.equal(closedRow.can_close, false);
 
-  // Verify standalone discoverHostPeers helper works without Paseo socket
+  // Verify standalone discoverHostPeers helper works without a daemon
   const hostOnly = await discoverHostPeers(config, { skipPidCheck: true });
   assert.equal(hostOnly.length, 5);
   const { counts } = mergeAllPeers([], hostOnly);
@@ -521,11 +515,9 @@ test('Single daemon multi-project isolation, scoped routing, cross-project addre
   const origHome = process.env.PBRIDGE_HOME;
   const origClaude = process.env.PBRIDGE_CLAUDE_DIR;
   const origCodex = process.env.PBRIDGE_CODEX_DIR;
-  const origPaseo = process.env.PBRIDGE_PASEO_HOME;
   process.env.PBRIDGE_HOME = config.homeDir;
   process.env.PBRIDGE_CLAUDE_DIR = config.claudeDir;
   process.env.PBRIDGE_CODEX_DIR = config.codexDir;
-  process.env.PBRIDGE_PASEO_HOME = config.paseoHome;
 
   t.after(async () => {
     if (origHome === undefined) delete process.env.PBRIDGE_HOME;
@@ -534,8 +526,6 @@ test('Single daemon multi-project isolation, scoped routing, cross-project addre
     else process.env.PBRIDGE_CLAUDE_DIR = origClaude;
     if (origCodex === undefined) delete process.env.PBRIDGE_CODEX_DIR;
     else process.env.PBRIDGE_CODEX_DIR = origCodex;
-    if (origPaseo === undefined) delete process.env.PBRIDGE_PASEO_HOME;
-    else process.env.PBRIDGE_PASEO_HOME = origPaseo;
     await server.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -656,9 +646,9 @@ test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and 
   fs.mkdirSync(winBinDir, { recursive: true });
   fs.mkdirSync(linuxBinDir, { recursive: true });
   const fakeClaudeCmd = path.join(winBinDir, 'claude.cmd');
-  const fakePaseoBin = path.join(linuxBinDir, 'paseo');
+  const fakeCodexBin = path.join(linuxBinDir, 'codex');
   fs.writeFileSync(fakeClaudeCmd, '@echo off\r\n');
-  fs.writeFileSync(fakePaseoBin, '#!/bin/sh\n');
+  fs.writeFileSync(fakeCodexBin, '#!/bin/sh\n');
 
   const resolvedWin = resolveRuntimeBin('claude', {
     platform: 'win32',
@@ -667,12 +657,12 @@ test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and 
   });
   assert.equal(resolvedWin, fakeClaudeCmd);
 
-  const resolvedLinux = resolveRuntimeBin('paseo', {
+  const resolvedLinux = resolveRuntimeBin('codex', {
     platform: 'linux',
     envPath: linuxBinDir,
     homeDir: tmpDir,
   });
-  assert.equal(resolvedLinux, fakePaseoBin);
+  assert.equal(resolvedLinux, fakeCodexBin);
 
   // Missing binary falls back to bare command name (never hardcoded user home paths)
   const fallbackBin = resolveRuntimeBin('nonexistent-tool-xyz', {
@@ -999,10 +989,6 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
     `cd ${projA} && gemini --resume gem-1234`,
   );
   assert.equal(
-    buildOpenSessionCommand({ runtime: 'paseo', session_id: 'agent-abc', cwd: projA }, { platform: 'darwin' }),
-    'paseo agent open agent-abc',
-  );
-  assert.equal(
     buildOpenSessionCommand(
       {
         runtime: 'cc',
@@ -1037,7 +1023,6 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
     homeDir: config.homeDir,
     claudeDir: config.claudeDir,
     codexDir: config.codexDir,
-    paseoHome: config.paseoHome,
     geminiDir,
   });
   const snap = await collectMonitorSnapshot(cfgWithGemini, {

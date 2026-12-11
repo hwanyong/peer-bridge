@@ -11,7 +11,6 @@ import {
   CodexExecWorker,
   GeminiCliWorker,
   MockStreamWorker,
-  PaseoClient,
   callRpc,
   installAdapter,
   runCodexHook,
@@ -263,7 +262,7 @@ test('Collaboration Workflows: cross-review loop and fanout-join orchestration',
   }
 });
 
-test('Extended Workers: CodexExecWorker, GeminiCliWorker, and PaseoAgentWorker + syncPaseoPeers + closePeer', async () => {
+test('Extended Workers: CodexExecWorker and GeminiCliWorker multi-turn resume', async () => {
   const tmp = makeTempEnv();
   const nodeBin = process.execPath;
 
@@ -304,39 +303,6 @@ console.log(JSON.stringify({ type: 'result', status: 'success' }));
 `,
   );
 
-  const paseoLog = [];
-  const fakePaseoClient = new PaseoClient({
-    execFn: async (_bin, args) => {
-      paseoLog.push(args);
-      const sub = args.find((a) => ['ls', 'run', 'send', 'stop', 'delete', 'inspect'].includes(a));
-      if (sub === 'ls') {
-        return {
-          code: 0,
-          stdout: JSON.stringify([
-            { agentId: 'agent_live_1', title: 'Build Watcher', status: 'idle', cwd: tmp.workDir, provider: 'codex/gpt-5.4' },
-          ]),
-          stderr: '',
-        };
-      }
-      if (sub === 'run') {
-        return {
-          code: 0,
-          stdout: JSON.stringify({ agentId: 'agent_spawn_1', status: 'idle', response: 'PASEO_RUN_OK' }),
-          stderr: '',
-        };
-      }
-      if (sub === 'send') {
-        const promptIdx = args.indexOf('--prompt');
-        return {
-          code: 0,
-          stdout: JSON.stringify({ agentId: args[promptIdx - 1], status: 'idle', response: `PASEO_SENT:${args[promptIdx + 1]}` }),
-          stderr: '',
-        };
-      }
-      return { code: 0, stdout: JSON.stringify({ ok: true }), stderr: '' };
-    },
-  });
-
   // Direct multi-turn tests for CodexExecWorker & GeminiCliWorker
   const codexWorker = new CodexExecWorker({ peerId: 'p1', codexBin: fakeCodex, cwd: tmp.workDir });
   codexWorker.start();
@@ -360,68 +326,7 @@ console.log(JSON.stringify({ type: 'result', status: 'success' }));
   assert.equal(g2.response, 'GEM_RESUMED:ping-2');
   await geminiWorker.stop();
 
-  // Broker integration for Paseo (sync, send_agent_prompt, spawn, closePeer ownership guard)
-  const server = new BrokerServer({
-    config: {
-      homeDir: tmp.homeDir,
-      claudeDir: tmp.claudeDir,
-      codexBin: fakeCodex,
-      geminiBin: fakeGemini,
-    },
-    convApiFactory: noopConvApi,
-    paseoClientFactory: () => fakePaseoClient,
-  });
-  await server.start();
-
-  try {
-    const synced = await server.broker.syncPaseoPeers({ cwd: tmp.workDir });
-    assert.equal(synced.synced_count, 1);
-    assert.equal(synced.peers[0].handle, 'paseo:Build-Watcher');
-
-    const sentAttached = await server.broker.sendMessage({
-      to: 'paseo:Build-Watcher',
-      body: 'status?',
-      raw_body: true,
-      wait_reply: true,
-    });
-    assert.equal(sentAttached.ok, true);
-    assert.equal(sentAttached.worker_result.response, 'PASEO_SENT:status?');
-    assert.ok(paseoLog.some((a) => a.includes('send') && a.includes('--behavior') && a.includes('steer')));
-
-    // Ownership protection blocks destructive close on synced attached Paseo agent
-    await assert.rejects(
-      () => server.broker.closePeer({ target: 'paseo:Build-Watcher', policy: 'delete' }),
-      (err) => err.code === 'OWNERSHIP_PROTECTED',
-    );
-
-    // Spawned Paseo worker uses runAgent on turn 1 and sendAgentPrompt on turn 2, then stops on close
-    const spawned = await server.broker.spawnPeer({
-      runtime: 'paseo',
-      name: 'ephemeral-bot',
-      provider: 'codex/gpt-5.4',
-      cwd: tmp.workDir,
-      initial_prompt: 'boot',
-    });
-    assert.equal(spawned.peer.session_id, 'agent_spawn_1');
-    assert.equal(spawned.initial_result.response, 'PASEO_RUN_OK');
-
-    const followUp = await server.broker.sendMessage({
-      to: 'paseo:ephemeral-bot',
-      body: 'next-step',
-      raw_body: true,
-      wait_reply: true,
-    });
-    assert.equal(followUp.worker_result.response, 'PASEO_SENT:next-step');
-
-    const closed = await server.broker.closePeer({
-      target: 'paseo:ephemeral-bot',
-      policy: 'archive',
-    });
-    assert.equal(closed.paseo_action, 'stopped');
-  } finally {
-    await server.stop();
-    fs.rmSync(tmp.root, { recursive: true, force: true });
-  }
+  fs.rmSync(tmp.root, { recursive: true, force: true });
 });
 
 test('Codex/Gemini hooks, non-destructive installAdapter("all"), and Phase 4 MCP tools', async () => {

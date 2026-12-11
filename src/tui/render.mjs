@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { getProjectLabel, isSameProjectScope } from '../project.mjs';
+import { stripControlChars } from '../protocol.mjs';
 
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const GRAPHEME_SEG = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -66,8 +67,10 @@ export function visualWidth(str) {
   return total;
 }
 
+// Every external string (peer name, summary, path, status text) reaches the screen through here before
+// styling, so control characters are removed here.
 export function truncateVisual(str, maxWidth, ellipsis = '...') {
-  const plain = String(str ?? '').replace(/\s+/g, ' ');
+  const plain = stripControlChars(str).replace(/\s+/g, ' ');
   if (maxWidth <= 0) return '';
   if (visualWidth(plain) <= maxWidth) return plain;
 
@@ -216,9 +219,19 @@ function makeStyle(color) {
   };
 }
 
-function formatBadge(peer, S) {
-  const raw = peer.origin === 'spawned' ? `[${peer.runtime}+]` : `[${peer.runtime}]`;
-  const padded = padEndVisual(raw, 9);
+// Badge text: the runtime, or for a registered custom peer the engine it reported (claude-peer).
+function badgeText(peer) {
+  const label = peer.runtime === 'custom' && peer.engine ? peer.engine : peer.runtime;
+  return peer.origin === 'spawned' ? `[${label}+]` : `[${label}]`;
+}
+
+// Second line of a peer row: what served its model turns. "-" marks a value no file records.
+export function formatModelLine(peer) {
+  return `provider ${peer.provider || '-'} · model ${peer.model || '-'} · effort ${peer.effort || '-'}`;
+}
+
+function formatBadge(peer, S, width) {
+  const padded = padEndVisual(badgeText(peer), width);
   switch (peer.runtime) {
     case 'cc':
       return S.yellow(padded);
@@ -228,7 +241,7 @@ function formatBadge(peer, S) {
       return S.green(padded);
     case 'gemini':
       return S.blue(padded);
-    case 'paseo':
+    case 'custom':
       return S.magenta(padded);
     default:
       return S.gray(padded);
@@ -341,6 +354,7 @@ export function renderFrame(
   // Build display lines (group headers + peer rows)
   const displayItems = [];
   let peerIdx = 0;
+  const badgeWidth = Math.max(9, ...peers.map((p) => visualWidth(badgeText(p))));
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     const group = groups[gIdx];
     if (gIdx > 0) {
@@ -357,7 +371,7 @@ export function renderFrame(
       const isSelected = idx === selectedIndex;
       const cursor = isSelected ? S.bold(S.white('>')) : ' ';
       const { glyph, label: stateLabel } = formatGlyphAndState(peer, S);
-      const badge = formatBadge(peer, S);
+      const badge = formatBadge(peer, S, badgeWidth);
       const nameStr = padEndVisual(truncateVisual(peer.name || 'peer', nameColWidth), nameColWidth);
       const styledName =
         peer.display_state === 'stopped' ? S.gray(nameStr) : isSelected ? S.bold(S.white(nameStr)) : nameStr;
@@ -366,8 +380,9 @@ export function renderFrame(
       const ageStr = padStartVisual(ageRaw, ageColWidth);
       const styledAge = S.dim(ageStr);
 
-      // Layout: "<c> <g> <badge(9)> <name(nameColWidth)> <state(11)> · <summary> <age(ageColWidth)>"
-      const prefixPlainWidth = 1 + 1 + 1 + 1 + 9 + 1 + nameColWidth + 1 + 11 + 3;
+      // Layout: "<c> <g> <badge(badgeWidth)> <name(nameColWidth)> <state(11)> · <summary> <age(ageColWidth)>"
+      // and a second line "    provider <p> · model <m> · effort <e>".
+      const prefixPlainWidth = 1 + 1 + 1 + 1 + badgeWidth + 1 + nameColWidth + 1 + 11 + 3;
       const suffixPlainWidth = 1 + ageColWidth;
       const availSummary = Math.max(4, cols - prefixPlainWidth - suffixPlainWidth);
       const rawSummary = peer.summary || (peer.display_state === 'stopped' ? 'stopped' : '');
@@ -388,26 +403,33 @@ export function renderFrame(
         peerIndex: idx,
         text: isSelected ? S.bgSelected(rowBody) : rowBody,
       });
+      const modelLine = padEndVisual(`    ${truncateVisual(formatModelLine(peer), cols - 4)}`, cols);
+      displayItems.push({
+        kind: 'peer-model',
+        peerIndex: idx,
+        text: isSelected ? S.bgSelected(S.white(modelLine)) : S.dim(modelLine),
+      });
     }
   }
 
   // Footer takes 2 lines (status/confirm + keybind hints)
   const footerLines = [];
-  if (state.confirmClosePeer) {
-    const p = state.confirmClosePeer;
-    if (p.origin === 'spawned') {
-      const msg =
-        p.display_state === 'stopped'
-          ? `Delete stopped worker ${p.handle}? [y/Enter] Delete  [n/Esc] Cancel`
-          : `Stop & delete spawned worker ${p.handle}? [y/Enter] Confirm  [n/Esc] Cancel`;
-      footerLines.push(S.bold(S.yellow(truncateVisual(msg, cols))));
-    } else if (p.display_state !== 'stopped') {
-      const msg = `⚠ External session (not spawned by peer-bridge): Force stop & delete ${p.handle}? [y/Enter] Force Delete  [n/Esc] Cancel`;
-      footerLines.push(S.bold(S.red(truncateVisual(msg, cols))));
-    } else {
-      const msg = `External session (stopped): Delete ${p.handle}? [y/Enter] Delete  [n/Esc] Cancel`;
-      footerLines.push(S.bold(S.yellow(truncateVisual(msg, cols))));
+  if (state.confirmDeletion) {
+    const p = state.confirmDeletion.plan.peer;
+    const lines = state.confirmDeletion.lines;
+    const external = p.origin !== 'spawned';
+    const live = p.display_state !== 'stopped';
+    const what = external
+      ? `${live ? 'Force stop & permanently delete' : 'Permanently delete'} external session ${p.handle}`
+      : `${live ? 'Stop & delete' : 'Delete'} spawned worker ${p.handle}`;
+    const paint = external && live ? S.red : S.yellow;
+    footerLines.push(S.bold(paint(truncateVisual(`${what}: ${lines.length} step(s)`, cols))));
+    const shown = lines.slice(0, 8);
+    for (const line of shown) footerLines.push(truncateVisual(`  - ${line}`, cols));
+    if (lines.length > shown.length) {
+      footerLines.push(truncateVisual(`  … ${lines.length - shown.length} more step(s)`, cols));
     }
+    footerLines.push(S.bold(paint(truncateVisual('[Shift+Y] Delete permanently  [any other key] Cancel', cols))));
   } else if (state.statusMessage?.text) {
     const lvl = state.statusMessage.level || 'info';
     const txt = truncateVisual(state.statusMessage.text, cols);
@@ -447,10 +469,14 @@ export function renderFrame(
         selectedLineIdx > 0 && displayItems[selectedLineIdx - 1]?.kind === 'group'
           ? selectedLineIdx - 1
           : selectedLineIdx;
+      // The selected peer takes two lines. When more lines follow it, the last body line shows
+      // "↓ N more", so the peer's two lines must end one line above it.
+      const blockEnd = selectedLineIdx + 1;
+      const bottomRoom = bodyBudget - (blockEnd < displayItems.length - 1 ? 1 : 0);
       if (desiredTop < scrollOffset) {
         scrollOffset = desiredTop;
-      } else if (selectedLineIdx >= scrollOffset + bodyBudget) {
-        scrollOffset = selectedLineIdx - bodyBudget + 1;
+      } else if (blockEnd >= scrollOffset + bottomRoom) {
+        scrollOffset = blockEnd - bottomRoom + 1;
       }
     }
     const maxScroll = Math.max(0, displayItems.length - bodyBudget);

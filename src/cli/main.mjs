@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import {
   callRpc,
   isDaemonRunning,
@@ -81,9 +82,9 @@ function printHelp() {
 
 Usage:
   pbridge daemon start [--foreground] | status | stop
-  pbridge peers [--runtime cc|agy|codex|gemini|paseo] [--cwd <dir>] [--all] [--offline] [--native] [--json]
+  pbridge peers [--runtime cc|agy|codex|gemini|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex|gemini|paseo> --name <name> [--cwd <path>] [--model <model>] [--provider <p>] [--sandbox <m>] [--no-mcp] [--mode headless|pane|external] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -94,7 +95,6 @@ Usage:
   pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
-  pbridge paseo sync [--cwd <dir>] [--host <host>] [--all] [--json]
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
   pbridge mcp [--runtime agy|cc|codex|gemini] [--channel] [--name <n>] [--session <id>]
   pbridge hook <cc|agy|codex|gemini> <event>
@@ -155,7 +155,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       if (sub === 'status') {
         const running = await isDaemonRunning({ config });
         if (!running) {
-          if (asJson) printJson({ running: false, sock_path: config.sockPath });
+          if (asJson) printJson({ running: false, home_dir: config.homeDir, sock_path: config.sockPath });
           else process.stdout.write(`pbridged is stopped (${config.sockPath})\n`);
           return 1;
         }
@@ -242,12 +242,12 @@ export async function runCli(argv = process.argv.slice(2)) {
           name: flags.name,
           cwd: flags.cwd || process.cwd(),
           model: flags.model || undefined,
-          provider: flags.provider || undefined,
           sandbox_mode: flags.sandbox || undefined,
           approval_mode: flags['approval-mode'] || undefined,
           no_mcp: Boolean(flags['no-mcp']),
-          host: flags.host || undefined,
-          mode: flags.mode || (runtime === 'paseo' ? 'external' : 'headless'),
+          settings: flags.settings ? path.resolve(String(flags.settings)) : undefined,
+          provider: typeof flags.provider === 'string' ? flags.provider : undefined,
+          mode: flags.mode || 'headless',
           initial_prompt: flags.p || flags.prompt || undefined,
           await_initial: !flags['no-wait'],
           spawned_by: flags.from || undefined,
@@ -442,22 +442,6 @@ export async function runCli(argv = process.argv.slice(2)) {
         throw new Error('Usage: pbridge hook <cc|agy|codex|gemini> <event>');
       }
       process.stdout.write(`${JSON.stringify(out || {})}\n`);
-      return 0;
-    }
-
-    if (cmd === 'paseo') {
-      const sub = positionals[1] || 'sync';
-      if (sub !== 'sync') {
-        throw new Error('Usage: pbridge paseo sync [--cwd <dir>] [--host <host>] [--all] [--json]');
-      }
-      const res = await callRpc('paseo.sync', {
-        cwd: typeof flags.cwd === 'string' ? flags.cwd : undefined,
-        host: typeof flags.host === 'string' ? flags.host : undefined,
-        include_all: Boolean(flags.all),
-        global: !flags.cwd,
-      });
-      if (asJson) printJson(res);
-      else process.stdout.write(`Synced ${res.synced_count} Paseo agent(s).\n`);
       return 0;
     }
 

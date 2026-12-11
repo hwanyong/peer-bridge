@@ -135,13 +135,6 @@ export function getConfig(overrides = {}) {
       explicit: overrides.geminiBin,
       envVal: process.env.PBRIDGE_GEMINI_BIN,
     }),
-    paseoBin: resolveRuntimeBin('paseo', {
-      ...binOpts,
-      explicit: overrides.paseoBin,
-      envVal: process.env.PBRIDGE_PASEO_BIN,
-    }),
-    paseoHost: overrides.paseoHost || process.env.PBRIDGE_PASEO_HOST || process.env.PASEO_HOST || null,
-    paseoHome: overrides.paseoHome || process.env.PBRIDGE_PASEO_HOME || null,
     tmuxBin: resolveRuntimeBin('tmux', {
       ...binOpts,
       explicit: overrides.tmuxBin,

@@ -1,13 +1,11 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { cleanSummary, makeHandle } from '../protocol.mjs';
-import { PaseoClient } from './paseo.mjs';
 
 function safeReadJson(filePath) {
   try {
@@ -73,6 +71,81 @@ function readHeadAndTail(filePath, headBytes = 2048, tailBytes = 4096) {
   }
 }
 
+// Reads the first line of a file without loading the whole file. Codex session files start with a
+// session_meta line that measured ~22.5 KB on codex-cli 0.174 (2026-12-10), so a fixed 2 KB head
+// truncates it. maxBytes caps the read for files that have no newline.
+function readFirstLine(filePath, maxBytes = 1_048_576) {
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const chunk = Buffer.alloc(65_536);
+    const parts = [];
+    let total = 0;
+    while (total < maxBytes) {
+      const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, maxBytes - total), total);
+      if (n <= 0) break;
+      const nl = chunk.subarray(0, n).indexOf(0x0a);
+      if (nl !== -1) {
+        parts.push(Buffer.from(chunk.subarray(0, nl)));
+        return Buffer.concat(parts).toString('utf8');
+      }
+      parts.push(Buffer.from(chunk.subarray(0, n)));
+      total += n;
+    }
+    return Buffer.concat(parts).toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close failure
+      }
+    }
+  }
+}
+
+// File name endings of one agy conversation in <app dir>/conversations.
+export const AGY_CONVERSATION_EXTS = ['.pb', '.db', '.db-shm', '.db-wal'];
+
+const CODEX_FILE_UUID = /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+
+// Session id, cwd, start time and model_provider of one Codex session file. The id comes from the session_meta line;
+// if that line cannot be parsed, the UUID at the end of the file name (rollout-<time>-<uuid>.jsonl).
+export function readCodexSessionMeta(filePath) {
+  let sessionId = null;
+  let cwd = null;
+  let timestamp = null;
+  let modelProvider = null;
+  const line = readFirstLine(filePath);
+  if (line) {
+    try {
+      const meta = JSON.parse(line);
+      const payload = meta.payload || meta;
+      sessionId = payload.session_id || payload.id || null;
+      cwd = payload.cwd || null;
+      modelProvider = payload.model_provider || null;
+      timestamp = payload.timestamp || meta.timestamp || null;
+    } catch {
+      // fall back to the file name below
+    }
+  }
+  if (!sessionId) {
+    const m = path.basename(filePath).match(CODEX_FILE_UUID);
+    sessionId = m ? m[1] : null;
+  }
+  return { sessionId, cwd, timestamp, modelProvider };
+}
+
+// Codex session files whose session id equals sessionId exactly.
+export function findCodexSessionFiles(codexDir, sessionId) {
+  if (!codexDir || !sessionId) return [];
+  const files = [];
+  collectJsonlFiles(path.join(codexDir, 'sessions'), 0, 4, files);
+  return files.map((f) => f.path).filter((p) => readCodexSessionMeta(p).sessionId === sessionId);
+}
+
 function normalizeClaudeState(job, session, sessionAlive, { skipPidCheck = false } = {}) {
   const jobState = String(job?.state || '').toLowerCase();
   if (['stopped', 'exited', 'killed', 'cancelled', 'canceled'].includes(jobState)) {
@@ -118,10 +191,131 @@ function extractClaudeSummary(displayState, job, session) {
   return cleanSummary(job?.detail || 'stopped');
 }
 
-function collectClaudeTranscriptIds(claudeDir) {
+// Each row's provider · model · effort: what served the session's model turns.
+// Read from the files each CLI writes, so a row shows the value that was used, not the one requested.
+//   cc     the last "api-request" line of the transcript: params.model, params.output_config.effort
+//          (Claude Code 2.1.341 writes it before every API call); provider from claudeProviderName
+//   codex  session_meta.model_provider, and the last turn_context line: model, effort
+// A value nothing records is null, which the TUI shows as "-".
+
+// Results of findLastJsonLine, keyed by file and needle. An entry is reused while the file's size and
+// mtime are unchanged, so a TUI refresh re-reads only the files that grew.
+const lastJsonLineCache = new Map();
+
+// The last line of filePath that contains needle, parsed as JSON. Reads backwards from the end,
+// 256 KiB first and 4x more each round, up to maxBytes; null when no such line is found.
+function findLastJsonLine(filePath, needle, maxBytes = 4_194_304) {
+  if (!filePath) return null;
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return null;
+  }
+  const key = `${filePath}\u0000${needle}`;
+  const cached = lastJsonLineCache.get(key);
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached.value;
+  const value = scanTailForJsonLine(filePath, stat.size, needle, maxBytes);
+  lastJsonLineCache.set(key, { size: stat.size, mtimeMs: stat.mtimeMs, value });
+  return value;
+}
+
+function scanTailForJsonLine(filePath, size, needle, maxBytes) {
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    for (let span = 262_144; ; span *= 4) {
+      const len = Math.min(span, size, maxBytes);
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      const lines = buf.toString('utf8').split('\n');
+      if (len < size) lines.shift(); // the first line of a tail read may be cut
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes(needle)) continue;
+        try {
+          return JSON.parse(lines[i]);
+        } catch {
+          // a line still being written
+        }
+      }
+      if (len >= size || len >= maxBytes) return null;
+    }
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close failure
+      }
+    }
+  }
+}
+
+// Model and effort of the last API request in a Claude Code transcript. Transcripts written before
+// "api-request" lines existed give the model of the last assistant message and no effort.
+function readClaudeRequestModel(transcriptPath) {
+  const req = findLastJsonLine(transcriptPath, '"type":"api-request"');
+  if (req?.params?.model) {
+    return { model: String(req.params.model), effort: req.params.output_config?.effort ?? null };
+  }
+  const msg = findLastJsonLine(transcriptPath, '"type":"assistant"');
+  return { model: msg?.message?.model ? String(msg.message.model) : null, effort: null };
+}
+
+// cc provider name: the file name of the --settings profile without .json (the profile
+// ~/.claude/profiles/strata.json gives "strata"); without a profile, "anthropic" for a claude-* model.
+// Anything else is unknown and gives null. ANTHROPIC_BASE_URL set outside a profile is not seen.
+export function claudeProviderName(settingsPath, model) {
+  const settings = typeof settingsPath === 'string' ? settingsPath.trim() : '';
+  if (settings && !settings.startsWith('{')) return path.basename(settings).replace(/\.json$/i, '');
+  if (/^claude-/.test(String(model || ''))) return 'anthropic';
+  return null;
+}
+
+// Path of a Claude Code transcript from its cwd: ~/.claude/projects/<cwd with every character other
+// than A-Z a-z 0-9 replaced by "-">/<session id>.jsonl. null when that file does not exist.
+function claudeTranscriptPath(claudeDir, cwd, sessionId) {
+  if (!claudeDir || !cwd || !sessionId) return null;
+  const file = path.join(claudeDir, 'projects', String(cwd).replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+  return fs.existsSync(file) ? file : null;
+}
+
+// Command line (argv joined by spaces) of each running pid, from one `ps` call. Empty on win32.
+// A pid that has exited is left out; ps then exits 1 but still prints the others.
+function readProcessCommands(pids) {
+  const commands = new Map();
+  const list = [...new Set(pids.filter((p) => Number.isInteger(p) && p > 0))];
+  if (list.length === 0 || process.platform === 'win32') return commands;
+  let text = '';
+  try {
+    text = execFileSync('ps', ['-o', 'pid=,command=', '-p', list.join(',')], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch (err) {
+    text = typeof err.stdout === 'string' ? err.stdout : '';
+  }
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(.*)$/);
+    if (m) commands.set(Number(m[1]), m[2]);
+  }
+  return commands;
+}
+
+// The value of --settings in a claude command line. A path with spaces is cut at the first space.
+function claudeSettingsArg(command) {
+  const m = String(command || '').match(/(?:^|\s)--settings(?:=|\s+)(\S+)/);
+  return m ? m[1].replace(/^['"]|['"]$/g, '') : null;
+}
+
+// Session id → transcript path for every ~/.claude/projects/*/<session id>.jsonl.
+function collectClaudeTranscripts(claudeDir) {
   const projectsDir = path.join(claudeDir, 'projects');
   if (!fs.existsSync(projectsDir)) return null;
-  const ids = new Set();
+  const transcripts = new Map();
   let projDirs = [];
   try {
     projDirs = fs.readdirSync(projectsDir);
@@ -138,18 +332,18 @@ function collectClaudeTranscriptIds(claudeDir) {
     }
     for (const file of files) {
       if (file.endsWith('.jsonl')) {
-        ids.add(file.slice(0, -6));
+        transcripts.set(file.slice(0, -6), path.join(sub, file));
       }
     }
   }
-  return ids;
+  return transcripts;
 }
 
 export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeStopped = true } = {}) {
   const peers = [];
   if (!claudeDir || !fs.existsSync(claudeDir)) return peers;
 
-  const transcriptIds = collectClaudeTranscriptIds(claudeDir);
+  const transcripts = collectClaudeTranscripts(claudeDir);
   const sessionsByJob = new Map();
   const sessionsBySid = new Map();
   const liveSessions = [];
@@ -188,6 +382,14 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
     }
   }
 
+  // provider · model · effort of a cc row. The --settings profile comes from the argv of a running
+  // claude process, so a row whose process has exited shows the provider only for claude-* models.
+  const commands = readProcessCommands(liveSessions.filter((r) => r.alive).map((r) => r.pid));
+  const modelFields = (sid, pid) => {
+    const { model, effort } = readClaudeRequestModel(transcripts?.get(sid) || null);
+    return { provider: claudeProviderName(claudeSettingsArg(commands.get(pid)), model), model, effort };
+  };
+
   const matchedSessionIds = new Set();
   const jobsDir = path.join(claudeDir, 'jobs');
   if (fs.existsSync(jobsDir)) {
@@ -222,7 +424,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
       const cwd = job.cwd || sessRec?.data?.cwd || null;
       if (displayState === 'stopped') {
         if (cwd && !fs.existsSync(cwd)) continue;
-        if (transcriptIds && !transcriptIds.has(sid)) continue;
+        if (transcripts && !transcripts.has(sid)) continue;
       }
       const updatedMs = Math.max(
         toEpochMs(job.updatedAt, 0),
@@ -248,6 +450,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
         display_state: displayState,
         can_close: false,
         pid: sessRec?.pid ?? null,
+        ...modelFields(sid, sessRec?.pid ?? null),
         summary: extractClaudeSummary(displayState, job, sessRec?.data || null),
         updated_ms: updatedMs || Date.now(),
         source: 'claude-job',
@@ -262,7 +465,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
     if (displayState === 'stopped' && !includeStopped) continue;
     if (displayState === 'stopped') {
       if (sessRec.data.cwd && !fs.existsSync(sessRec.data.cwd)) continue;
-      if (transcriptIds && !transcriptIds.has(sessRec.sessionId)) continue;
+      if (transcripts && !transcripts.has(sessRec.sessionId)) continue;
     }
     const name = String(sessRec.data.name || sessRec.data.agentName || sessRec.sessionId.slice(0, 8));
     const updatedMs = Math.max(
@@ -285,6 +488,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
       display_state: displayState,
       can_close: false,
       pid: sessRec.pid,
+      ...modelFields(sessRec.sessionId, sessRec.pid),
       summary: extractClaudeSummary(displayState, null, sessRec.data),
       updated_ms: updatedMs || Date.now(),
       source: 'claude-session',
@@ -352,7 +556,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
         const resolvedCwd = member.cwd || cfg.cwd || null;
         if (displayState === 'stopped') {
           if (resolvedCwd && !fs.existsSync(resolvedCwd)) continue;
-          if (leadSid && transcriptIds && !transcriptIds.has(leadSid)) continue;
+          if (leadSid && transcripts && !transcripts.has(leadSid)) continue;
         }
         const sid = String(member.agentId || `${team}/${member.name}`);
         const memberPid = Number(member.pid);
@@ -377,6 +581,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
           display_state: displayState,
           can_close: false,
           pid: resolvedPid,
+          ...modelFields(isLeadMember && leadSid ? leadSid : sid, resolvedPid),
           summary: cleanSummary(member.summary || `team: ${team}`),
           updated_ms: toEpochMs(member.updatedAt, mtimeMs),
           source: 'claude-team',
@@ -429,28 +634,13 @@ export function scanCodexHostPeers(
     .slice(0, maxFiles);
 
   for (const file of recent) {
-    const slice = readHeadAndTail(file.path, 2048, 4096);
+    const slice = readHeadAndTail(file.path, 0, 4096);
     if (!slice) continue;
 
-    let sessionId = null;
-    let cwd = null;
-    let createdMs = slice.mtimeMs;
-    const firstLine = slice.head.split(/\r?\n/).find((l) => l.trim().startsWith('{'));
-    if (firstLine) {
-      try {
-        const meta = JSON.parse(firstLine);
-        const payload = meta.payload || meta;
-        sessionId = payload.session_id || payload.id || null;
-        cwd = payload.cwd || null;
-        createdMs = toEpochMs(payload.timestamp || meta.timestamp, slice.mtimeMs);
-      } catch {
-        // ignore parse errors
-      }
-    }
-    if (!sessionId) {
-      const m = path.basename(file.path).match(/([0-9a-f-]{8,})\.jsonl$/i);
-      sessionId = m ? m[1] : path.basename(file.path, '.jsonl');
-    }
+    const meta = readCodexSessionMeta(file.path);
+    const sessionId = meta.sessionId || path.basename(file.path, '.jsonl');
+    const cwd = meta.cwd;
+    const createdMs = toEpochMs(meta.timestamp, slice.mtimeMs);
 
     let lastSummary = '';
     let lastEventType = '';
@@ -486,6 +676,7 @@ export function scanCodexHostPeers(
     if (displayState === 'stopped' && cwd && !fs.existsSync(cwd)) continue;
 
     const name = String(sessionId).slice(0, 8);
+    const turn = findLastJsonLine(file.path, '"type":"turn_context"')?.payload || {};
     peers.push({
       id: `host:codex:${sessionId}`,
       peer_id: null,
@@ -500,6 +691,9 @@ export function scanCodexHostPeers(
       display_state: displayState,
       can_close: false,
       pid: null,
+      provider: meta.modelProvider,
+      model: turn.model || null,
+      effort: turn.effort || null,
       summary: lastSummary || (displayState === 'stopped' ? 'stopped' : 'codex session'),
       updated_ms: Math.max(slice.mtimeMs, createdMs),
       source: 'codex-session',
@@ -507,74 +701,6 @@ export function scanCodexHostPeers(
   }
 
   return peers;
-}
-
-function mapPaseoDisplayState(rawStatus) {
-  const s = String(rawStatus || '').toLowerCase();
-  if (['running', 'busy', 'starting', 'working', 'streaming'].includes(s)) return 'working';
-  if (['waiting', 'input', 'blocked', 'needs_input', 'awaiting_input', 'permission'].includes(s)) {
-    return 'needs_input';
-  }
-  if (['stopped', 'exited', 'closed', 'error', 'failed', 'offline'].includes(s)) return 'stopped';
-  return 'done';
-}
-
-export async function scanPaseoHostPeers(
-  config = {},
-  { includeStopped = true, paseoClientFactory = null } = {},
-) {
-  const paseoHome = config.paseoHome || path.join(os.homedir(), '.paseo');
-  const sockPath = path.join(paseoHome, 'daemon.sock');
-
-  if (!paseoClientFactory && !config.paseoHost && !fs.existsSync(sockPath)) {
-    return [];
-  }
-
-  try {
-    const client = paseoClientFactory
-      ? paseoClientFactory({ host: config.paseoHost, home: config.paseoHome })
-      : new PaseoClient({
-          paseoBin: config.paseoBin,
-          host: config.paseoHost,
-          home: config.paseoHome,
-        });
-
-    const agents = await Promise.race([
-      client.listAgents({ includeStopped }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('paseo timeout')), 1500)),
-    ]);
-    if (!Array.isArray(agents)) return [];
-
-    const peers = [];
-    for (const agent of agents) {
-      const id = String(agent.id || agent.agentId || '').trim();
-      if (!id) continue;
-      const displayState = mapPaseoDisplayState(agent.status);
-      if (displayState === 'stopped' && !includeStopped) continue;
-      const name = String(agent.title || agent.name || id.slice(0, 8));
-      peers.push({
-        id: `host:paseo:${id}`,
-        peer_id: null,
-        handle: `paseo:${name}`,
-        runtime: 'paseo',
-        name,
-        session_id: id,
-        cwd: agent.cwd || agent.workingDirectory || null,
-        origin: 'host',
-        exec_mode: 'external',
-        state: String(agent.status || 'idle'),
-        display_state: displayState,
-        can_close: false,
-        pid: null,
-        summary: cleanSummary(agent.summary || agent.lastMessage || agent.provider || 'paseo agent'),
-        updated_ms: toEpochMs(agent.updatedAt || agent.updated_at || agent.createdAt, Date.now()),
-        source: 'paseo-host',
-      });
-    }
-    return peers;
-  } catch {
-    return [];
-  }
 }
 
 const presenceLockCache = new Map();
@@ -731,9 +857,11 @@ export function scanAntigravityHostPeers(
         seenConvIds.add(convId);
 
         const isLocked = locks.has(convId);
-        const pbPath = path.join(convDir, `${convId}.pb`);
-        const hasPb = hasConvDir && fs.existsSync(pbPath);
-        if (hasConvDir && !isLocked && !hasPb) continue;
+        // agy stores a conversation as <id>.pb (before 1.5) or <id>.db (SQLite, 1.5.28 measured 2026-12-10).
+        const convFile = hasConvDir
+          ? AGY_CONVERSATION_EXTS.map((ext) => path.join(convDir, `${convId}${ext}`)).find((f) => fs.existsSync(f))
+          : null;
+        if (hasConvDir && !isLocked && !convFile) continue;
 
         const pid = locks.get(convId) ?? null;
         const rawStatus = String(row.status || '').toUpperCase();
@@ -743,9 +871,9 @@ export function scanAntigravityHostPeers(
           toEpochMs(row.last_modified_time, 0),
           toEpochMs(row.last_user_input_time, 0),
         );
-        if (!updatedMs && hasPb) {
+        if (!updatedMs && convFile) {
           try {
-            updatedMs = fs.statSync(pbPath).mtimeMs;
+            updatedMs = fs.statSync(convFile).mtimeMs;
           } catch {
             updatedMs = 0;
           }
@@ -838,11 +966,23 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     includeStopped,
     nowMs: opts.nowMs || Date.now(),
   });
-  const paseoPeers = await scanPaseoHostPeers(config, {
-    includeStopped,
-    paseoClientFactory: opts.paseoClientFactory || null,
-  });
-  return [...ccPeers, ...agyPeers, ...codexPeers, ...paseoPeers];
+  return [...ccPeers, ...agyPeers, ...codexPeers];
+}
+
+// peer.register 의 metadata.open_command: 그 peer 의 세션을 여는 셸 명령 한 줄. TUI 가 [c] 로 복사한다.
+// 사용자가 셸에 붙여 넣는 값이라 제어 문자(줄바꿈 포함)가 든 값은 버린다.
+function registeredOpenCommand(meta) {
+  const cmd = typeof meta.open_command === 'string' ? meta.open_command.trim() : '';
+  if (!cmd || cmd.length > 4096 || /[\u0000-\u001f\u007f]/.test(cmd)) return null;
+  return cmd;
+}
+
+// provider of a broker row from what the broker stored at spawn or register time: the --settings
+// profile for cc, or metadata.provider that a registering peer sent (claude-peer sends "anthropic-api"
+// or the host of a non-Anthropic base URL).
+function brokerProviderName(peer, meta) {
+  if (peer.runtime === 'cc') return claudeProviderName(meta.claude_settings, peer.model);
+  return typeof meta.provider === 'string' ? meta.provider : null;
 }
 
 export function normalizeBrokerPeer(peer) {
@@ -888,6 +1028,12 @@ export function normalizeBrokerPeer(peer) {
     pane_id: peer.pane_id || null,
     tmux_session: meta.tmux_session || null,
     tmux_socket: meta.tmux_socket || null,
+    claude_settings: typeof meta.claude_settings === 'string' ? meta.claude_settings : null,
+    engine: typeof meta.engine === 'string' ? meta.engine : null,
+    provider: brokerProviderName(peer, meta),
+    model: peer.model || null,
+    effort: typeof meta.effort === 'string' ? meta.effort : null,
+    open_command: registeredOpenCommand(meta),
     summary,
     updated_ms: toEpochMs(peer.updated_at || peer.created_at, Date.now()),
     source: 'broker',
@@ -918,7 +1064,7 @@ export function computePeerCounts(peers) {
 export function mergeAllPeers(
   brokerPeers = [],
   hostPeers = [],
-  { runtime = null, cwd = null, includeStopped = true } = {},
+  { runtime = null, cwd = null, includeStopped = true, claudeDir = null } = {},
 ) {
   const normalizedBroker = brokerPeers
     .filter((p) => String(p.state || '').toLowerCase() !== 'deleted')
@@ -956,6 +1102,11 @@ export function mergeAllPeers(
     }
 
     if (match) {
+      // The host row read provider · model · effort from the session's own files, so its values
+      // replace what the broker stored at spawn time (a model alias such as "sonnet").
+      for (const key of ['provider', 'model', 'effort']) {
+        if (hp[key]) match[key] = hp[key];
+      }
       if (!match.summary && hp.summary) {
         match.summary = hp.summary;
       }
@@ -976,6 +1127,16 @@ export function mergeAllPeers(
     }
 
     merged.push(hp);
+  }
+
+  // A cc broker row whose claude process has exited has no host row: read its transcript directly.
+  for (const p of merged) {
+    if (p.runtime !== 'cc' || p.source !== 'broker' || p.effort || !p.session_id) continue;
+    const { model, effort } = readClaudeRequestModel(claudeTranscriptPath(claudeDir, p.cwd, p.session_id));
+    if (!model) continue;
+    p.model = model;
+    p.effort = effort;
+    p.provider = claudeProviderName(p.claude_settings, model);
   }
 
   const runtimeFilter = runtime && runtime !== 'all' ? String(runtime).toLowerCase() : null;

@@ -29,7 +29,7 @@ flowchart LR
     end
 
     subgraph FUTURE["향후 확장 어댑터"]
-        EXT["Codex CLI / Gemini CLI / Paseo / Orchestrator"]
+        EXT["Codex CLI / Gemini CLI / custom 등록 도구 / Orchestrator"]
     end
 
     CC_HOOK -->|Outbound Route| SOCK

@@ -1,0 +1,261 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
+import { isProcessAlive } from '../config.mjs'
+import { callRpc, isDaemonRunning } from '../client/rpc.mjs'
+import { AGY_CONVERSATION_EXTS, findCodexSessionFiles } from '../runtime/host-discovery.mjs'
+import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
+import { StateDB } from '../storage/db.mjs'
+import { assertSafeId, resolveInside } from '../paths.mjs'
+
+// TUI 의 [x] 삭제는 두 단계다. planPeerDeletion 이 지울 파일 · 종료할 프로세스 · 실행할 명령을 단계 목록으로 만들고,
+// 확인 화면이 그 목록을 보여 준 뒤, executeDeletionPlan 이 같은 목록을 실행한다. 보여 준 것과 실행하는 것이 같다.
+
+const processName = (pid) => {
+  if (process.platform == 'win32') return null
+  const res = spawnSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 1000 })
+  if (res.error || res.status != 0) return null
+  return res.stdout.trim() || null
+}
+
+const killStep = (pid, label) => {
+  if (!Number.isInteger(pid) || pid <= 0 || pid == process.pid || !isProcessAlive(pid)) return []
+  return [{ kind: 'kill', pid, label, name: processName(pid) }]
+}
+
+const rmStep = (target, recursive = false) => (fs.existsSync(target) ? [{ kind: 'rm', path: target, recursive }] : [])
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+const listDir = (dir) => {
+  try {
+    return fs.readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+const brokerSteps = async (peer, config) => {
+  if (!peer.peer_id) return []
+  if (await isDaemonRunning({ config })) return [{ kind: 'broker-close', peer_id: peer.peer_id }]
+  if (!fs.existsSync(config.dbPath)) return []
+  return [...killStep(peer.pid, 'broker peer'), { kind: 'broker-mark-deleted', peer_id: peer.peer_id }]
+}
+
+const claudeJobSteps = (peer, config) => {
+  if (!peer.job_id) return []
+  const jobId = assertSafeId(String(peer.job_id), 'Claude job id')
+  const jobDir = resolveInside(path.join(config.claudeDir, 'jobs'), jobId)
+  if (!fs.existsSync(jobDir)) return []
+  const worktree = readJson(path.join(jobDir, 'state.json'))?.worktreePath
+  if (worktree && fs.existsSync(worktree)) return [{ kind: 'claude-rm-job', jobId, jobDir }]
+  return [{ kind: 'rm', path: jobDir, recursive: true }]
+}
+
+const claudeSessionFileSteps = (peer, config) => {
+  const sessionsDir = path.join(config.claudeDir, 'sessions')
+  const ids = new Set([peer.session_id, peer.resume_session_id, peer.job_id].filter(Boolean).map(String))
+  return listDir(sessionsDir)
+    .filter((file) => file.endsWith('.json'))
+    .filter((file) => {
+      const base = file.slice(0, -5)
+      if (ids.has(base) || (peer.pid && base == String(peer.pid))) return true
+      const data = readJson(path.join(sessionsDir, file))
+      const sid = String(data?.sessionId || data?.session_id || '')
+      const jid = String(data?.jobId || '')
+      return (sid != '' && ids.has(sid)) || (jid != '' && ids.has(jid))
+    })
+    .map((file) => ({ kind: 'rm', path: path.join(sessionsDir, file), recursive: false }))
+}
+
+const claudeTeamSteps = (peer, config) => {
+  const teamsDir = path.join(config.claudeDir, 'teams')
+  if (!fs.existsSync(teamsDir)) return []
+  const steps = []
+  const shortKey = String(peer.job_id || peer.resume_session_id || peer.session_id || '').slice(0, 8)
+  if (shortKey) {
+    steps.push(...rmStep(resolveInside(teamsDir, `session-${assertSafeId(shortKey, 'Claude session id')}`), true))
+  }
+  if (peer.source != 'claude-team') return steps
+  for (const team of listDir(teamsDir)) {
+    const teamDir = path.join(teamsDir, team)
+    const cfgPath = path.join(teamDir, 'config.json')
+    const cfg = readJson(cfgPath)
+    if (!Array.isArray(cfg?.members)) continue
+    const idx = cfg.members.findIndex((m) => String(m?.agentId || `${team}/${m?.name}`) == peer.session_id)
+    if (idx == -1) continue
+    if (cfg.members.length <= 1) {
+      steps.push({ kind: 'rm', path: teamDir, recursive: true })
+      continue
+    }
+    const members = cfg.members.filter((_, i) => i != idx)
+    steps.push({ kind: 'write-json', path: cfgPath, value: { ...cfg, members }, label: `remove member from team ${team}` })
+  }
+  return steps
+}
+
+const claudeSteps = (peer, config) => [
+  ...(peer.job_id && peer.display_state != 'stopped'
+    ? [{ kind: 'run', argv: [config.claudeBin || 'claude', 'stop', String(peer.job_id)], timeoutMs: 5000 }]
+    : []),
+  ...killStep(peer.pid, 'Claude session'),
+  ...claudeJobSteps(peer, config),
+  ...claudeSessionFileSteps(peer, config),
+  ...claudeTeamSteps(peer, config),
+]
+
+const lockHolderSteps = (lockPath) => {
+  if (process.platform == 'win32' || !fs.existsSync(lockPath)) return []
+  const res = spawnSync('lsof', ['-t', lockPath], { encoding: 'utf8', timeout: 1000 })
+  if (res.error || !res.stdout) return []
+  return res.stdout
+    .split(/\r?\n/)
+    .map((line) => Number(line.trim()))
+    .flatMap((pid) => killStep(pid, `holder of ${path.basename(lockPath)}`))
+}
+
+const antigravitySteps = (peer, config) => {
+  if (!peer.session_id) return []
+  const convId = assertSafeId(String(peer.session_id), 'Antigravity conversation id')
+  const appDirs = ['antigravity-cli', 'antigravity'].map((name) => path.join(config.geminiDir, name))
+  const live = peer.display_state != 'stopped'
+  const holders = live ? appDirs.flatMap((dir) => lockHolderSteps(resolveInside(dir, 'presence', `${convId}.lock`))) : []
+  const clean = config.geminiDir == path.join(os.homedir(), '.gemini')
+    ? [{ kind: 'run', argv: [config.agyBin || 'agy', 'conversations', 'clean', '--yes', convId], timeoutMs: 8000 }]
+    : []
+  const files = appDirs
+    .filter((dir) => fs.existsSync(dir))
+    .flatMap((dir) => [
+      ...AGY_CONVERSATION_EXTS.flatMap((ext) => rmStep(resolveInside(dir, 'conversations', `${convId}${ext}`))),
+      ...rmStep(resolveInside(dir, 'annotations', `${convId}.pbtxt`)),
+      ...rmStep(resolveInside(dir, 'presence', `${convId}.lock`)),
+      ...rmStep(resolveInside(dir, 'brain', convId), true),
+      ...(fs.existsSync(path.join(dir, 'conversation_summaries.db'))
+        ? [{ kind: 'sql-delete', dbPath: path.join(dir, 'conversation_summaries.db'), conversationId: convId }]
+        : []),
+    ])
+  return [...holders, ...killStep(peer.pid, 'Antigravity session'), ...clean, ...files]
+}
+
+const codexSteps = (peer, config) => {
+  if (!peer.session_id) return killStep(peer.pid, 'Codex session')
+  const sessionId = assertSafeId(String(peer.session_id), 'Codex session id')
+  const remove = config.codexDir == path.join(os.homedir(), '.codex')
+    ? [{ kind: 'run', argv: [config.codexBin || 'codex', 'delete', sessionId], timeoutMs: 5000 }]
+    : []
+  const files = findCodexSessionFiles(config.codexDir, sessionId).map((file) => ({ kind: 'rm', path: file, recursive: false }))
+  return [...killStep(peer.pid, 'Codex session'), ...remove, ...files]
+}
+
+const hostSteps = (peer, config) => {
+  if (peer.runtime == 'cc') return claudeSteps(peer, config)
+  if (peer.runtime == 'agy') return antigravitySteps(peer, config)
+  if (peer.runtime == 'codex') return codexSteps(peer, config)
+  return []
+}
+
+export const planPeerDeletion = async (peer, { config }) => {
+  if (!peer) throw new Error('No peer selected')
+  const broker = await brokerSteps(peer, config)
+  const host = peer.peer_id && peer.origin == 'spawned' ? [] : hostSteps(peer, config)
+  return { peer, steps: [...broker, ...host] }
+}
+
+const home = os.homedir()
+const shortPath = (p) => (p.startsWith(home) ? `~${p.slice(home.length)}` : p)
+
+export const describeStep = (step) => {
+  if (step.kind == 'broker-close') return `close broker peer ${step.peer_id}`
+  if (step.kind == 'broker-mark-deleted') return `mark broker peer ${step.peer_id} deleted`
+  if (step.kind == 'kill') return `SIGTERM pid ${step.pid}${step.name ? ` (${step.name})` : ''}: ${step.label}`
+  if (step.kind == 'run') return `run ${step.argv.join(' ')}`
+  if (step.kind == 'rm') return `delete ${shortPath(step.path)}${step.recursive ? '/ (directory)' : ''}`
+  if (step.kind == 'write-json') return `rewrite ${shortPath(step.path)}: ${step.label}`
+  if (step.kind == 'sql-delete') return `delete row ${step.conversationId} from ${shortPath(step.dbPath)}`
+  if (step.kind == 'claude-rm-job') return `run claude rm ${step.jobId} (worktree job)`
+  return step.kind
+}
+
+const runIgnoringFailure = (argv, timeoutMs) => {
+  try {
+    const target = resolveSpawnTarget(argv[0], argv.slice(1))
+    spawnSync(target.command, target.args, { encoding: 'utf8', timeout: timeoutMs, windowsHide: true })
+  } catch {
+    // 외부 CLI 가 없거나 실패해도 뒤의 파일 삭제 단계가 같은 기록을 지운다
+  }
+}
+
+const executeStep = async (step, { config }) => {
+  if (step.kind == 'broker-close') {
+    await callRpc('peer.close', { peer_id: step.peer_id, policy: 'delete', force: true, reason: 'Deleted via pbridge tui' }, { config, timeoutMs: 15_000 })
+    return
+  }
+  if (step.kind == 'broker-mark-deleted') {
+    const db = new StateDB(config.dbPath)
+    try {
+      db.updatePeerState(step.peer_id, 'deleted', { metadata: { summary: 'Deleted via pbridge tui', needs_input: false } })
+    } finally {
+      db.close()
+    }
+    return
+  }
+  if (step.kind == 'kill') {
+    try {
+      process.kill(step.pid, 'SIGTERM')
+    } catch (err) {
+      // 계획한 뒤 이미 끝난 프로세스만 넘긴다. 권한 없음(EPERM)은 그대로 알린다
+      if (err.code != 'ESRCH') throw err
+    }
+    return
+  }
+  if (step.kind == 'run') {
+    runIgnoringFailure(step.argv, step.timeoutMs)
+    return
+  }
+  if (step.kind == 'rm') {
+    fs.rmSync(step.path, { recursive: step.recursive, force: true })
+    return
+  }
+  if (step.kind == 'write-json') {
+    fs.writeFileSync(step.path, JSON.stringify(step.value, null, 2))
+    return
+  }
+  if (step.kind == 'sql-delete') {
+    const db = new DatabaseSync(step.dbPath)
+    try {
+      db.prepare('DELETE FROM conversation_summaries WHERE conversation_id = ?').run(step.conversationId)
+    } finally {
+      db.close()
+    }
+    return
+  }
+  if (step.kind == 'claude-rm-job') {
+    const target = resolveSpawnTarget(config.claudeBin || 'claude', ['rm', step.jobId])
+    const res = spawnSync(target.command, target.args, { encoding: 'utf8', timeout: 8000, windowsHide: true })
+    if (res.error) {
+      fs.rmSync(step.jobDir, { recursive: true, force: true })
+      return
+    }
+    if (res.status != 0 && fs.existsSync(step.jobDir)) {
+      throw new Error((res.stderr || res.stdout || 'claude rm refused due to unpushed worktree changes').trim())
+    }
+    return
+  }
+  throw new Error(`Unknown deletion step: ${step.kind}`)
+}
+
+export const executeDeletionPlan = async (plan, { config }) => {
+  for (const step of plan.steps) {
+    await executeStep(step, { config })
+  }
+  const peer = plan.peer
+  return { ok: true, deleted: peer.handle, origin: peer.peer_id && peer.origin == 'spawned' ? 'spawned' : peer.origin || 'host' }
+}

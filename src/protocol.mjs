@@ -2,12 +2,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'gemini', 'paseo', 'cli', 'custom']);
+// RPC protocol version, returned by daemon.ping and daemon.status. Raise it when a request or response
+// shape changes in a way an older client or daemon cannot read. Clients fail explicitly on a value they
+// do not know; a daemon older than this field answers without it (read as 0).
+export const PROTOCOL_VERSION = 1;
+export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'gemini', 'cli', 'custom']);
 export const ORIGINS = new Set(['spawned', 'attached']);
 export const EXEC_MODES = new Set(['headless', 'pane', 'interactive', 'external']);
 export const CLOSE_POLICIES = new Set(['graceful', 'archive', 'delete', 'detach']);
 export const MESSAGE_KINDS = new Set(['prompt', 'reply', 'ack', 'system']);
 export const TASK_STATUSES = new Set(['pending', 'running', 'completed', 'failed', 'cancelled']);
+
+// A Codex model provider id: the <id> of a [model_providers.<id>] table in ~/.codex/config.toml or a
+// built-in id such as "openai". Only TOML bare-key characters, because the id goes into a
+// `-c model_provider=<id>` override on the codex command line.
+export const CODEX_PROVIDER_ID = /^[A-Za-z0-9_-]+$/;
 export const WORKFLOW_TEMPLATES = new Set(['cross-review', 'fanout-join']);
 
 export function makeId(prefix) {
@@ -184,9 +193,18 @@ export class RpcError extends Error {
   }
 }
 
+// Text from sessions, transcripts and peers is printed to terminals. An ESC or C1 byte in it would run as a
+// terminal control sequence (OSC 52 writes the clipboard, CSI moves the cursor), so it is removed.
+// Whitespace controls become spaces.
+export function stripControlChars(text) {
+  return String(text ?? '')
+    .replace(/[\t\n\v\f\r]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+}
+
 export function cleanSummary(text, maxLen = 120, { preferLast = false } = {}) {
   if (!text) return '';
-  let s = String(text);
+  let s = String(text).replace(/\r?\n/g, '\n').split('\n').map(stripControlChars).join('\n');
   // Strip peer-bridge XML wrapper tags while preserving inner text
   s = s.replace(/<\/?(?:peer-message|task-contract|task-result|workflow-result|expected-artifacts|acceptance-criteria)(?:\s[^>]*)?>/gi, ' ');
   const lines = s

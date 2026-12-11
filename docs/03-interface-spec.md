@@ -68,7 +68,7 @@ SendMessage(to, message) 호출 수신
 
 - `kind`: `"prompt"` | `"reply"` | `"ack"` | `"system"`
 - `reply_expected`: `false`일 경우 수신 측 프롬프트에 "회신 불필요(단순 통보/최종 응답)" 지침을 명시해 무한 핑퐁을 차단합니다.
-- `hop_count` / `max_hops`: 동일 `thread_id` 내에서 왕복 횟수가 `max_hops`(기본 6)에 도달하면 브로커가 자동 전달을 중단하고 사용자 확인 상태로 전환합니다.
+- `hop_count` / `max_hops`: 동일 `thread_id` 내에서 왕복 횟수가 `max_hops`(기본 6)에 도달하면 브로커가 자동 전달을 중단하고 사용자 확인 상태로 전환합니다. `hop_count` 는 브로커가 스레드 상태에서 계산하며 요청으로 정할 수 없습니다. 요청의 `max_hops` 는 그 스레드의 값(새 스레드는 데몬 기본값 `PBRIDGE_MAX_HOPS`)보다 낮출 때만 적용되고 높이지 못합니다.
 - `delivery_mode`: `"immediate"`(즉시 깨우기/스텝 간 주입) | `"queue_until_idle"`(현재 턴 종료 후 주입)
 
 ---
@@ -108,6 +108,7 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
     "name": "e2e-verifier",
     "cwd": "/path/to/workspace",
     "model": "flash",
+    "settings": "/Users/me/.claude/profiles/local.json",
     "initial_prompt": "로그인 플로우 E2E 검증 후 결과를 회신해 주세요.",
     "mode": "headless | pane",
     "auto_close_on_finish": false
@@ -117,6 +118,8 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
 - **동작**:
   - `runtime="agy"`: `ConversationService/CreateConversation`으로 제목(`name`)·모델·초기 프롬프트가 지정된 독립 대화를 생성하고, `mode`에 따라 헤드리스 워커(`agy --conversation <id> -p` / SDK) 또는 분할 패인(`tmux`/`pane-grid`) TUI를 연결합니다.
   - `runtime="cc"`: 헤드리스(`claude -p --output-format json`) 또는 분할 패인(`claude --name <name>`)으로 기동해 `pbridged`에 즉시 등록합니다.
+  - `settings`(`runtime="cc"` 전용): Claude Code 설정 JSON 파일의 절대 경로입니다. 헤드리스 · 분할 패인 모두 `claude --settings <경로>` 로 넘기고, TUI 의 세션 열기 명령(`claude --settings <경로> --resume <id>`)에도 넣습니다. 파일을 읽을 수 없거나 JSON 객체가 아니거나 `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 파일 안의 키는 읽지 않습니다(다른 엔드포인트를 가리키는 프로필의 키가 RPC · 상태 DB 에 실리지 않게 경로만 넘깁니다).
+  - `provider`(`runtime="codex"` 전용): `~/.codex/config.toml` 의 `[model_providers.<id>]` 표 이름 또는 Codex 내장 provider id(`openai` · `lmstudio` 등)입니다. 첫 턴(`codex exec`)과 이어지는 턴(`codex exec resume`), 분할 패인 모두 `-c model_provider=<id>` 로 넘깁니다. Codex 는 대화를 시작한 provider 와 다른 provider 로 이어 가는 요청을 `Cannot change this thread's model provider` 로 거절하므로, TUI 의 세션 열기 명령도 세션 기록의 provider 로 `codex resume -c model_provider=<id> <session id>` 를 만듭니다. 영문자 · 숫자 · `_` · `-` 밖의 글자가 있거나 `codex` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다.
 
 ### 5.2 MCP 도구: `ClosePeer`
 - **입력 스키마**:
@@ -148,26 +151,85 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
 }
 ```
 
+### 5.4 peer 의 provider · model · effort (`peer.register` · `peer.heartbeat`)
+TUI 와 `pbridge tui --json` 은 peer 마다 `provider` · `model` · `effort` 를 표시합니다. 세 값은 그 peer 의 model 요청을 처리한 곳과 그 설정입니다. 기록이 없는 값은 `null` 이고 TUI 는 `-` 로 표시합니다.
+
+| runtime | 읽는 곳 |
+|---|---|
+| `cc` | 대화 기록의 마지막 `api-request` 줄의 `params.model` · `params.output_config.effort`. `provider` 는 실행 중인 `claude` 프로세스 argv 의 `--settings` 파일 이름(확장자 제외)이고, 없으면 `claude-*` model 일 때 `anthropic` |
+| `codex` | 세션 파일 첫 줄 `session_meta.model_provider`, 마지막 `turn_context` 의 `model` · `effort` |
+| 등록한 peer(`custom` 등) | `peer.register` 의 `model` 과 `metadata.provider` · `metadata.effort` · `metadata.engine` |
+
+`metadata.engine` 이 있으면 TUI 배지가 runtime 대신 그 값을 씁니다(claude-peer 는 `[claude-peer]`).
+
+등록한 뒤 값이 바뀌면 `peer.heartbeat` 로 알립니다. state 는 `state` 를 함께 보낼 때만 바뀝니다.
+
+```json
+{ "peer_id": "peer_01…", "model": "claude-opus-5-5", "provider": "127.0.0.1:18500", "effort": "max" }
+```
+
+| 인자 | 형 | 생략 | `null` |
+|---|---|---|---|
+| `model` | 빈 문자열이 아닌 문자열 | 저장된 값 유지 | `INVALID_PARAMS` |
+| `provider` | 문자열 또는 `null` | 저장된 값 유지 | 값을 지움 |
+| `effort` | 문자열 또는 `null` | 저장된 값 유지 | 값을 지움 |
+
+형이 맞지 않으면 `INVALID_PARAMS` 로 거절하고 아무 값도 바꾸지 않습니다.
+
+### 5.5 외부 도구 연동 API (`runtime: "custom"`)
+peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `agy` · `codex` · `gemini` 네 가지입니다. 그 밖의 에이전트 도구(예: paseo · T3 · herdr · hermes)는 공식 지원 대상이 아닙니다. 그런 도구는 아래 JSON-RPC 메서드로 자기 세션을 `runtime: "custom"` peer 로 등록하고 메시지를 주고받습니다. peer-bridge 는 그 도구의 CLI 를 실행하거나 그 도구의 파일을 읽지 않으므로 등록 · 상태 갱신 · 해제는 그 도구가 보냅니다.
+
+**연결**
+
+| 항목 | 값 |
+|---|---|
+| 소켓 (macOS · Linux) | `$PBRIDGE_HOME/broker.sock`. `PBRIDGE_HOME` 이 없으면 `~/.peer-bridge/broker.sock` |
+| 소켓 (Windows) | named pipe `\\.\pipe\peer-bridge-<hash>`. `<hash>` 는 소문자로 바꾼 `PBRIDGE_HOME` 경로의 SHA-1 16진수 앞 12자 |
+| 요청 | NDJSON(줄마다 JSON 객체 하나, `\n` 으로 끝남). `{"jsonrpc":"2.0","id":1,"method":"peer.register","params":{…}}` |
+| 응답 | 성공은 `{"jsonrpc":"2.0","id":1,"result":{…}}`, 실패는 `{"jsonrpc":"2.0","id":1,"error":{"code":"NOT_FOUND","message":"…"}}`. `code` 는 문자열입니다 |
+| 버전 확인 | 연결한 뒤 `daemon.ping` 의 `result.protocol_version` 이 `1` 인지 확인합니다. 다르면 그 데몬과 통신하지 않습니다 |
+
+**메서드**
+
+| 목적 | 메서드 | 주요 인자 | 결과 |
+|---|---|---|---|
+| 등록 | `peer.register` | `runtime: "custom"` · `name` · `session_id` · `origin: "attached"` · `exec_mode: "external"` · `cwd` · `pid` · `model` · `state` · `metadata` | `{ peer }`. 이후 요청에는 `peer.peer_id` 를 씁니다. 다른 peer 가 보내는 주소는 `custom:<name>` 입니다 |
+| 상태 · model 갱신 | `peer.heartbeat` | `peer_id` 와 `state` · `summary` · `model` · `provider` · `effort` | §5.4 의 인자 표를 따릅니다 |
+| 수신 (push) | `channel.subscribe` | `peer_id` | `{ subscribed, peer_id, handle }`. 이후 같은 연결로 `{"jsonrpc":"2.0","method":"channel.push","params":{"event":"message","envelope":{…},"formatted_xml":"…"}}` 가 옵니다. 연결을 끊으면 구독이 끝납니다 |
+| 수신 (poll) | `message.poll` | `peer_id` · `limit`(기본 20) | `{ peer_id, handle, count, messages: [{ envelope, formatted_xml }] }`. 돌려준 메시지는 `delivered` 가 됩니다 |
+| 수신 (대기) | `message.wait` | `peer_id` · `timeout_ms` | `{ woke, reason, messages }`. `reason` 은 `queued`(이미 쌓여 있던 메시지) · `message`(기다리는 동안 온 메시지) · `timeout` · `aborted` 가운데 하나입니다 |
+| 발신 | `message.send` | `from: "custom:<name>"` · `to` · `body` · `thread_id` · `reply_expected` | `{ ok, msg_id, thread_id, resolved_to, to_peer_id, target_state, delivery_status, … }` |
+| 작업 완료 보고 | `task.complete` | `request_id` · `status`(`completed` · `failed` · `cancelled`) · `summary` · `error` | 위임받은 메시지의 `envelope.contract.request_id` 가 `request_id` 입니다 |
+| 해제 | `peer.close` | `peer_id` · `policy: "detach"` | `origin: "attached"` peer 는 `detach` 가 아닌 정책을 `force: true` 없이 보내면 `OWNERSHIP_PROTECTED` 로 거절합니다 |
+
+**`metadata` 키**
+
+| 키 | 표시하는 곳 |
+|---|---|
+| `engine` | TUI 배지. 값이 있으면 runtime 대신 `[<engine>]` 으로 표시합니다 |
+| `provider` · `effort` | TUI 의 provider · effort 칸 (§5.4) |
+| `open_command` | TUI 에서 `[c]` 로 복사하는 세션 열기 명령 한 줄. 제어 문자(줄바꿈 포함)가 있거나 4096자를 넘으면 버립니다 |
+| `summary` | TUI 의 요약 줄 |
+
 ---
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
 ### MCP 도구 (9종 — Claude Code / Antigravity / Codex / Gemini CLI 공용)
-- **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "gemini" | "paseo", include_offline?: boolean }` → 활성 피어 목록 반환
+- **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "gemini" | "custom", include_offline?: boolean }` → 활성 피어 목록 반환
 - **`send_peer_message`**: `{ to: string, message: string, thread_id?: string, reply_expected?: boolean, wait_reply?: boolean }` → `{ msg_id, resolved_to, target_state, delivery_status }` 반환
-- **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`, `gemini`, `paseo`), 소유권 보호 종료, 이벤트 기반 대기
+- **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`, `gemini`), 소유권 보호 종료, 이벤트 기반 대기
 - **`delegate_task` / `complete_task` / `get_task_status`**: Phase 4 작업 위임 계약(`request_id`, `expected_artifacts`, `require_artifacts`, `notify_on_finish`, `callback_to`) 발신·완료 보고·상태 조회
 - **`run_workflow`**: Phase 4 멀티 AI 협업 템플릿(`cross-review`, `fanout-join`) 실행·상태 조회·대기
 
 ### 통합 CLI (`pbridge`)
 - `pbridge daemon start|status|stop` — 로컬 브로커 데몬(`pbridged`) 수명 주기 관리
-- `pbridge peers [--runtime cc|agy|codex|gemini|paseo] [--json]` — 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
-- `pbridge spawn <agy|cc|codex|gemini|paseo> --name <name> [--cwd <path>] [--model <model>] [--provider <p>] [--sandbox <m>] [--mode headless|pane|external] [-p "<prompt>"]` — 동종·이종 AI 세션 동적 생성
-- `pbridge close <target> [--archive | --delete | --detach | --force]` — 대상 세션 정상 종료 및 대화/Paseo 에이전트 정리
+- `pbridge peers [--runtime cc|agy|codex|gemini|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
+- `pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--settings <claude-settings.json>] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
+- `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
 - `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply]` — 터미널·스크립트·훅에서 직접 발신
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
 - `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
-- `pbridge paseo sync [--cwd <dir>] [--host <host>]` — Paseo 데몬 활성 에이전트 동기화(`paseo:<name>`)
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global]` — 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회

@@ -1,11 +1,15 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
 import { getConfig } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import {
   CLOSE_POLICIES,
+  CODEX_PROVIDER_ID,
   EXEC_MODES,
   MESSAGE_KINDS,
   ORIGINS,
+  PROTOCOL_VERSION,
   RUNTIMES,
   RpcError,
   TASK_STATUSES,
@@ -22,7 +26,6 @@ import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
 import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
-import { PaseoAgentWorker, PaseoClient } from '../runtime/paseo.mjs';
 import {
   AgyStreamWorker,
   CcStreamWorker,
@@ -34,6 +37,45 @@ import {
 } from '../runtime/workers.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { resolveTarget } from './resolver.mjs';
+
+// peer.spawn 의 settings: cc 를 띄울 때 `claude --settings` 로 넘기는 설정 파일의 절대 경로.
+// 띄우기 전에 파일이 JSON 객체인지 확인해, 잘못된 경로는 워커 첫 턴이 아니라 spawn 에서 실패하게 한다.
+function readCodexModelProvider(value, runtime) {
+  if (value === undefined || value === null || value === '') return null;
+  if (runtime !== 'codex') {
+    throw new RpcError('INVALID_PARAMS', `"provider" is only for runtime "codex", got "${runtime}"`);
+  }
+  if (typeof value !== 'string' || !CODEX_PROVIDER_ID.test(value)) {
+    throw new RpcError('INVALID_PARAMS', `"provider" must be a codex model provider id (letters, digits, "_" or "-"), got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function readClaudeSettingsPath(value, runtime) {
+  if (value === undefined || value === null || value === '') return null;
+  if (runtime !== 'cc') {
+    throw new RpcError('INVALID_PARAMS', `"settings" is only for runtime "cc", got "${runtime}"`);
+  }
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    throw new RpcError('INVALID_PARAMS', `"settings" must be an absolute path to a Claude Code settings JSON file, got ${JSON.stringify(value)}`);
+  }
+  let text;
+  try {
+    text = fs.readFileSync(value, 'utf8');
+  } catch (err) {
+    throw new RpcError('INVALID_PARAMS', `Cannot read "settings" file ${value}: ${err.code || err.message}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new RpcError('INVALID_PARAMS', `"settings" file ${value} is not JSON: ${err.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RpcError('INVALID_PARAMS', `"settings" file ${value} must hold a JSON object`);
+  }
+  return value;
+}
 
 function buildEnvelope(row, contract = null) {
   const env = {
@@ -74,17 +116,7 @@ function taskToContract(task) {
   };
 }
 
-function sanitizePaseoName(raw, fallbackId) {
-  const cleaned = String(raw || '')
-    .trim()
-    .replace(/^peer-bridge:/i, '')
-    .replace(/\s+/g, '-')
-    .replace(/[^a-zA-Z0-9._-가-힣]/g, '')
-    .slice(0, 40);
-  return cleaned || String(fallbackId || 'agent').slice(0, 12);
-}
-
-const SPAWNABLE_RUNTIMES = new Set(['agy', 'cc', 'codex', 'gemini', 'paseo']);
+const SPAWNABLE_RUNTIMES = new Set(['agy', 'cc', 'codex', 'gemini']);
 
 export class PeerBroker extends EventEmitter {
   constructor(options = {}) {
@@ -94,14 +126,6 @@ export class PeerBroker extends EventEmitter {
     this.skipNativePidCheck = Boolean(options.skipNativePidCheck);
     this.workerFactory = options.workerFactory || null;
     this.convApiFactory = options.convApiFactory || ((creds) => new ConversationApi(creds));
-    this.paseoClientFactory =
-      options.paseoClientFactory ||
-      ((opts = {}) =>
-        new PaseoClient({
-          paseoBin: this.config.paseoBin,
-          host: opts.host ?? this.config.paseoHost,
-          home: opts.home ?? this.config.paseoHome,
-        }));
 
     /** @type {Map<string, any>} */
     this.workers = new Map();
@@ -121,6 +145,18 @@ export class PeerBroker extends EventEmitter {
     this.orchestrator = new WorkflowOrchestrator(this);
     this.closed = false;
     this.startedAt = nowIso();
+    this._reconcilePeersFromPreviousDaemon();
+  }
+
+  // Rows that the previous pbridged left open. Its headless workers were its child processes and ended
+  // with it; shutdown() records that, but a crash or SIGKILL skips shutdown(), so close them here.
+  _reconcilePeersFromPreviousDaemon() {
+    for (const peer of this.db.listPeers({ includeOffline: false })) {
+      if (peer.origin !== 'spawned' || peer.exec_mode !== 'headless') continue;
+      this.db.updatePeerState(peer.peer_id, 'closed', {
+        metadata: { summary: 'worker ended with the previous pbridged', needs_input: false },
+      });
+    }
   }
 
   _emitMonitorEvent(event, data = {}) {
@@ -138,6 +174,7 @@ export class PeerBroker extends EventEmitter {
   getStatus() {
     const activePeers = this.db.listPeers({ includeOffline: false });
     return {
+      protocol_version: PROTOCOL_VERSION,
       pid: process.pid,
       started_at: this.startedAt,
       home_dir: this.config.homeDir,
@@ -194,30 +231,6 @@ export class PeerBroker extends EventEmitter {
       metadata: regMeta,
     });
 
-    if (
-      runtime === 'paseo' &&
-      peer.session_id &&
-      execMode === 'external' &&
-      params.attach_paseo_worker !== false &&
-      !this.workers.has(peer.peer_id)
-    ) {
-      const client = this.paseoClientFactory({
-        host: params.host || params.metadata?.paseo_host || undefined,
-        home: params.home || params.metadata?.paseo_home || undefined,
-      });
-      const worker = new PaseoAgentWorker({
-        peerId: peer.peer_id,
-        name: peer.name,
-        client,
-        sessionId: peer.session_id,
-        cwd: peer.cwd || process.cwd(),
-        behavior: params.behavior || 'steer',
-        wait: params.wait !== undefined ? Boolean(params.wait) : true,
-      });
-      worker.start();
-      this.workers.set(peer.peer_id, worker);
-    }
-
     this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id });
     return { peer: sanitizePeerForClient(peer) };
   }
@@ -236,7 +249,20 @@ export class PeerBroker extends EventEmitter {
     } else if (params.state === 'idle' || params.state === 'busy') {
       metaPatch.needs_input = false;
     }
+    // A registered peer reports what serves its model turns after it changes (claude-peer's /model,
+    // /effort, /baseurl). An omitted key keeps the stored value; null clears provider or effort.
+    for (const key of ['provider', 'effort']) {
+      if (params[key] === undefined) continue;
+      if (params[key] !== null && typeof params[key] !== 'string') {
+        throw new RpcError('INVALID_PARAMS', `"${key}" must be a string or null`);
+      }
+      metaPatch[key] = params[key] === null ? null : params[key].trim() || null;
+    }
+    if (params.model !== undefined && (typeof params.model !== 'string' || !params.model.trim())) {
+      throw new RpcError('INVALID_PARAMS', '"model" must be a non-empty string');
+    }
     const updated = this.db.updatePeerState(peer.peer_id, params.state || peer.state, {
+      model: params.model !== undefined ? params.model.trim() : peer.model,
       session_id: params.session_id ?? peer.session_id,
       ls_address: params.ls_address ?? peer.ls_address,
       csrf_token: params.csrf_token ?? peer.csrf_token,
@@ -342,7 +368,10 @@ export class PeerBroker extends EventEmitter {
     };
   }
 
-  async sendMessage(params = {}) {
+  // guard 는 broker 내부 호출만 넘긴다. RPC(message.send)는 params 하나만 넘기므로 클라이언트가 루프 가드를 끌 수 없다.
+  //   skipNoReplyGuard: reply_expected=false 로 닫힌 스레드에 보내도 막지 않는다
+  //   skipHopGuard: max_hops 를 넘어도 막지 않는다
+  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false } = {}) {
     const toRaw = String(params.to || '').trim();
     const body = String(params.body ?? params.message ?? '');
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
@@ -374,15 +403,19 @@ export class PeerBroker extends EventEmitter {
     const target = resolved.peer;
     const threadId = params.thread_id || makeId('thr');
     const existingThread = this.db.getThreadState(threadId);
-    const maxHops = Number(params.max_hops ?? existingThread?.max_hops ?? this.config.defaultMaxHops);
-    const hopCount = Number(params.hop_count ?? (existingThread ? existingThread.last_hop + 1 : 1));
+    // The broker counts hops from the thread state; a sender cannot reset the count. A sender may lower
+    // max_hops below the thread's (or the daemon default's) ceiling but never raise it.
+    const hopCeiling = Number(existingThread?.max_hops ?? this.config.defaultMaxHops);
+    const requestedMaxHops = Number(params.max_hops);
+    const maxHops =
+      Number.isInteger(requestedMaxHops) && requestedMaxHops > 0 ? Math.min(requestedMaxHops, hopCeiling) : hopCeiling;
+    const hopCount = existingThread ? existingThread.last_hop + 1 : 1;
     const replyExpected = params.reply_expected !== false;
     const deliveryMode = params.delivery_mode || 'immediate';
-    const overrideLoopGuard = Boolean(params.override_loop_guard);
 
     // Loop Guard checks (enforced hard in broker)
-    if (kind !== 'system' && !overrideLoopGuard) {
-      if (existingThread?.no_reply_from_peer) {
+    if (kind !== 'system') {
+      if (existingThread?.no_reply_from_peer && !skipNoReplyGuard) {
         const senderKey = sender.id || `${sender.runtime}:${sender.name}`;
         if (senderKey !== existingThread.no_reply_from_peer) {
           const blockedMsg = this.db.insertMessage({
@@ -423,7 +456,7 @@ export class PeerBroker extends EventEmitter {
         }
       }
 
-      if (hopCount > maxHops) {
+      if (hopCount > maxHops && !skipHopGuard) {
         const blockedMsg = this.db.insertMessage({
           thread_id: threadId,
           from_peer_id: sender.id,
@@ -501,8 +534,6 @@ export class PeerBroker extends EventEmitter {
           this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
           const turnRes = await worker.sendTurn(params.raw_body ? body : formattedXml, {
             timeoutMs: params.timeout_ms || 180_000,
-            behavior: params.behavior || undefined,
-            wait: params.paseo_wait !== undefined ? Boolean(params.paseo_wait) : undefined,
           });
           const nextState = turnRes.is_error ? 'error' : 'idle';
           const resultSummary =
@@ -518,7 +549,7 @@ export class PeerBroker extends EventEmitter {
           this.db.insertDelivery({
             msg_id: msgRow.msg_id,
             peer_id: target.peer_id,
-            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            channel: 'stream-json',
             status,
             error: turnRes.error || null,
             response_excerpt: String(turnRes.response || '').slice(0, 500),
@@ -528,7 +559,7 @@ export class PeerBroker extends EventEmitter {
           }
           return {
             delivery_status: status,
-            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            channel: 'stream-json',
             worker_result: turnRes,
           };
         } catch (err) {
@@ -540,7 +571,7 @@ export class PeerBroker extends EventEmitter {
           this.db.insertDelivery({
             msg_id: msgRow.msg_id,
             peer_id: target.peer_id,
-            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            channel: 'stream-json',
             status: 'failed',
             error: err.message,
           });
@@ -549,7 +580,7 @@ export class PeerBroker extends EventEmitter {
           }
           return {
             delivery_status: 'failed',
-            channel: target.runtime === 'paseo' ? 'paseo-send' : 'stream-json',
+            channel: 'stream-json',
             error: err.message,
           };
         }
@@ -864,22 +895,23 @@ export class PeerBroker extends EventEmitter {
     if (!SPAWNABLE_RUNTIMES.has(runtime)) {
       throw new RpcError(
         'INVALID_PARAMS',
-        `spawn supports runtime "agy", "cc", "codex", "gemini", or "paseo", got "${params.runtime}"`,
+        `spawn supports runtime "agy", "cc", "codex", or "gemini", got "${params.runtime}"`,
       );
     }
     const name = String(params.name || '').trim();
     if (!name) {
       throw new RpcError('INVALID_PARAMS', 'Missing required "name" for spawn');
     }
-    const mode = params.mode || (runtime === 'paseo' ? 'external' : 'headless');
-    const validModes = runtime === 'paseo' ? new Set(['headless', 'external']) : new Set(['headless', 'pane']);
-    if (!validModes.has(mode)) {
+    const mode = params.mode || 'headless';
+    if (mode !== 'headless' && mode !== 'pane') {
       throw new RpcError(
         'INVALID_PARAMS',
         `Unsupported spawn mode "${mode}" for runtime "${runtime}"`,
       );
     }
 
+    const claudeSettings = readClaudeSettingsPath(params.settings, runtime);
+    const codexProvider = readCodexModelProvider(params.provider, runtime);
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
     if (existing && !params.replace) {
@@ -934,13 +966,12 @@ export class PeerBroker extends EventEmitter {
         conv_api_created: convApiUsed,
         auto_close_on_finish: Boolean(params.auto_close_on_finish),
         tmux_socket: params.tmux_socket || null,
-        paseo_host: params.host || null,
-        paseo_home: params.home || null,
-        paseo_provider: params.provider || null,
+        claude_settings: claudeSettings,
+        provider: codexProvider,
       },
     });
 
-    if (mode === 'headless' || mode === 'external') {
+    if (mode === 'headless') {
       let worker;
       if (this.workerFactory) {
         worker = this.workerFactory({ peer, params, config: this.config });
@@ -962,6 +993,7 @@ export class PeerBroker extends EventEmitter {
           model,
           permissionMode: params.permission_mode,
           noMcp: Boolean(params.no_mcp),
+          settingsPath: claudeSettings,
           cwd,
           env: params.env,
         });
@@ -971,6 +1003,7 @@ export class PeerBroker extends EventEmitter {
           codexBin: this.config.codexBin,
           sessionId,
           model,
+          modelProvider: codexProvider,
           sandboxMode: params.sandbox_mode || params.sandbox,
           cwd,
           env: params.env,
@@ -984,24 +1017,6 @@ export class PeerBroker extends EventEmitter {
           approvalMode: params.approval_mode,
           cwd,
           env: params.env,
-        });
-      } else if (runtime === 'paseo') {
-        const client = this.paseoClientFactory({
-          host: params.host || undefined,
-          home: params.home || undefined,
-        });
-        worker = new PaseoAgentWorker({
-          peerId: peer.peer_id,
-          name,
-          client,
-          sessionId,
-          provider: params.provider || null,
-          model,
-          agentMode: params.agent_mode || params.permission_mode || null,
-          workspaceId: params.workspace_id || null,
-          cwd,
-          behavior: params.behavior || 'steer',
-          wait: params.wait !== undefined ? Boolean(params.wait) : true,
         });
       }
 
@@ -1079,10 +1094,10 @@ export class PeerBroker extends EventEmitter {
       args = sessionId ? ['--conversation', sessionId] : [];
     } else if (runtime === 'cc') {
       bin = this.config.claudeBin;
-      args = ['--name', name];
+      args = ['--name', name, ...(claudeSettings ? ['--settings', claudeSettings] : [])];
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
-      args = ['-C', cwd, ...(model ? ['-m', model] : [])];
+      args = ['-C', cwd, ...(model ? ['-m', model] : []), ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : [])];
     } else if (runtime === 'gemini') {
       bin = this.config.geminiBin;
       args = model ? ['-m', model] : [];
@@ -1222,22 +1237,6 @@ export class PeerBroker extends EventEmitter {
       }
     }
 
-    // Paseo daemon agent stop / delete
-    let paseoAction = 'none';
-    if (peer.runtime === 'paseo' && peer.session_id && policy !== 'detach') {
-      const client = this.paseoClientFactory({
-        host: params.host || peer.metadata?.paseo_host || undefined,
-        home: params.home || peer.metadata?.paseo_home || undefined,
-      });
-      if (policy === 'delete') {
-        await client.deleteAgent(peer.session_id);
-        paseoAction = 'deleted';
-      } else {
-        await client.stopAgent(peer.session_id);
-        paseoAction = 'stopped';
-      }
-    }
-
     const finalState = policy === 'delete' ? 'deleted' : policy === 'archive' ? 'archived' : 'closed';
     const updated = this.db.updatePeerState(peer.peer_id, finalState, {
       metadata: { summary: cleanSummary(reason), needs_input: false },
@@ -1251,49 +1250,7 @@ export class PeerBroker extends EventEmitter {
       worker_stopped: workerStopped,
       pane_closed: paneClosed,
       conversation_action: conversationAction,
-      paseo_action: paseoAction,
     };
-  }
-
-  async syncPaseoPeers(params = {}) {
-    const client = this.paseoClientFactory({
-      host: params.host || undefined,
-      home: params.home || undefined,
-    });
-    const agents = await client.listAgents({
-      cwd: params.cwd || null,
-      includeAll: Boolean(params.include_all),
-      global: Boolean(params.global || !params.cwd),
-    });
-
-    const synced = [];
-    for (const agent of agents) {
-      const agentId = agent.agentId || agent.agent_id || agent.id;
-      if (!agentId) continue;
-      const name = sanitizePaseoName(agent.title || agent.name, agentId);
-      const { peer } = this.registerPeer({
-        runtime: 'paseo',
-        name,
-        session_id: agentId,
-        origin: 'attached',
-        exec_mode: 'external',
-        state: agent.status === 'running' || agent.status === 'busy' ? 'busy' : 'idle',
-        cwd: agent.cwd || params.cwd || null,
-        model: agent.provider || agent.model || null,
-        host: params.host || null,
-        home: params.home || null,
-        metadata: {
-          source: 'paseo-sync',
-          paseo_host: params.host || null,
-          paseo_home: params.home || null,
-          paseo_status: agent.status || null,
-          workspace_id: agent.workspaceId || agent.workspace_id || null,
-        },
-      });
-      synced.push(peer);
-    }
-
-    return { synced_count: synced.length, peers: synced };
   }
 
   _resolveTaskWaiters(requestId, task) {
@@ -1328,9 +1285,8 @@ export class PeerBroker extends EventEmitter {
         thread_id: updated.thread_id,
         kind: 'reply',
         reply_expected: false,
-        override_loop_guard: true,
         body: formatTaskCallbackXml(updated),
-      });
+      }, { skipNoReplyGuard: true, skipHopGuard: true });
     } catch {
       // callback peer may have gone offline; task state remains persisted
     }
@@ -1454,11 +1410,18 @@ export class PeerBroker extends EventEmitter {
       body: prompt,
       reply_expected: true,
       max_hops: params.max_hops,
-      override_loop_guard: true,
       contract,
       await_delivery: Boolean(params.wait && hasManagedWorker),
       timeout_ms: params.timeout_ms || 180_000,
-    });
+    }, { skipNoReplyGuard: true });
+
+    // A delegation is an explicit new request, so a thread closed with reply_expected=false does not block it.
+    // Its hops still count: task.delegate is an RPC, and re-delegating on one thread must stay bounded.
+    if (sendRes.blocked) {
+      this.db.updateTask(requestId, { status: 'failed', msg_id: sendRes.msg_id, error: sendRes.code });
+      this._emitMonitorEvent('task.updated', { request_id: requestId, peer_id: target.peer_id });
+      throw new RpcError(sendRes.code, sendRes.message, { request_id: requestId, thread_id: threadId });
+    }
 
     this.db.updateTask(requestId, { msg_id: sendRes.msg_id });
 
@@ -1712,7 +1675,6 @@ export class PeerBroker extends EventEmitter {
       ? await discoverHostPeers(this.config, {
           includeStopped: includeOffline,
           skipPidCheck: this.skipNativePidCheck,
-          paseoClientFactory: this.paseoClientFactory,
         })
       : [];
 
@@ -1720,6 +1682,7 @@ export class PeerBroker extends EventEmitter {
       runtime: params.runtime || null,
       cwd: params.cwd || null,
       includeStopped: includeOffline,
+      claudeDir: this.config.claudeDir,
     });
     const activeWorkflows = this.listWorkflows({
       status: 'running',
@@ -1788,11 +1751,22 @@ export class PeerBroker extends EventEmitter {
     this.channelSubscribers.clear();
     this.monitorSubscribers.clear();
 
+    // Each worker's 'exit' handler removes its entry from this.workers and then returns early because
+    // this.closed is set, so take the peer ids before stopping and record here that those processes ended.
+    const ownedPeerIds = [...this.workers.keys()];
     const stops = [];
     for (const worker of this.workers.values()) {
       stops.push(worker.stop().catch(() => {}));
     }
     await Promise.all(stops);
+    for (const peerId of ownedPeerIds) {
+      const peer = this.db.getPeer(peerId);
+      // Same active states as StateDB.listPeers; an error row keeps its state and the error summary.
+      if (!peer || !['starting', 'idle', 'busy', 'waiting'].includes(peer.state)) continue;
+      this.db.updatePeerState(peerId, 'closed', {
+        metadata: { summary: 'worker stopped: pbridged shut down', needs_input: false },
+      });
+    }
     this.workers.clear();
     this.db.close();
   }

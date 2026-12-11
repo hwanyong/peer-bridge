@@ -10,7 +10,7 @@
 
 > **MCP 설정 지옥 없음 · 무거운 데스크톱 GUI 없음 · AI 코딩 CLI 간 Zero-Config UNIX 메시지 버스**
 
-**`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, **Paseo** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **이기종 CLI UNIX 메시지 버스 · 멀티 AI 워크플로우 오케스트레이터 · 선택형 MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
+**`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **이기종 CLI UNIX 메시지 버스 · 멀티 AI 워크플로우 오케스트레이터 · 선택형 MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
 
 **한 번 설치(`npm install -g peer-bridge`), 설정은 0개.** 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록되므로, 매 턴 MCP 도구 스키마로 낭비되는 **유휴 컨텍스트 토큰이 `0`** 입니다. 평소처럼 프롬프트에 **`peer-bridge`** 만 언급하면 단일 모델의 맹점(*모델 단일문화*)을 깨는 다중 라운드 교차 리뷰, 디스크 산출물 검증, 병렬 감사까지 자동으로 처리합니다.
 
@@ -76,7 +76,7 @@ sequenceDiagram
 
 ### 2. 전체 프로젝트 · 멀티 런타임 실시간 통합 모니터 (`pbridge tui --all`)
 
-`pbridge tui`(별칭 `pbridge-tui`)는 **브로커 스폰 워커**(`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **연결된 대화형 세션**, 그리고 **로컬 호스트 세션**(Claude Code `~/.claude`, Google Antigravity CLI `~/.gemini/antigravity-cli`, Codex CLI `~/.codex`, Paseo `~/.paseo`)을 한 화면에 보여줍니다. **LLM 토큰 소비는 `0`** 이며, 삭제된 트랜스크립트·종료된 잔존 작업·고아 Claude `team-lead` 스텁·삭제된 작업 디렉터리를 자동 필터링해 **기본적으로 실제 활성 세션만 깔끔하게 표시**합니다.
+`pbridge tui`(별칭 `pbridge-tui`)는 **브로커 스폰 워커**(`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **연결된 대화형 세션**, 그리고 **로컬 호스트 세션**(Claude Code `~/.claude`, Google Antigravity CLI `~/.gemini/antigravity-cli`, Codex CLI `~/.codex`)을 한 화면에 보여줍니다. **LLM 토큰 소비는 `0`** 이며, 삭제된 트랜스크립트·종료된 잔존 작업·고아 Claude `team-lead` 스텁·삭제된 작업 디렉터리를 자동 필터링해 **기본적으로 실제 활성 세션만 깔끔하게 표시**합니다.
 
 ![pbridge tui --all 멀티 런타임 통합 터미널 모니터](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/01-tui-all-peers.png)
 
@@ -86,8 +86,8 @@ sequenceDiagram
 | :--- | :--- |
 | `[p]` / `--all` | **현재 프로젝트** ↔ **전체 프로젝트** 전환 (현재 프로젝트 최상단 고정) |
 | `[a]` / `--history` | **활성 세션 전용**(기본값) ↔ **종료된 히스토리 세션 포함** 전환 |
-| `[c]` / `[y]` / `[Enter]` | **세션 직접 열기/재개 명령어 클립보드 복사** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane`, `paseo logs` 등, `pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip`/OSC 52 자동 지원 · `pbridge tui --json`의 `open_command` 필드로도 제공) |
-| `[x]` / `Del` / `Backspace` | **세션 종료 및 정리/삭제**: `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 깔끔히 종료하며, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`, `paseo`)도 색상별 확인 프롬프트(활성 외부 세션은 붉은 경고)를 거쳐 직접 강제 정리·삭제 가능 |
+| `[c]` / `[y]` / `[Enter]` | **세션 직접 열기/재개 명령어 클립보드 복사** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane` 등, `pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip`/OSC 52 자동 지원 · `pbridge tui --json`의 `open_command` 필드로도 제공) |
+| `[x]` / `Del` | **세션 종료 및 정리/삭제**: 먼저 삭제 계획(SIGTERM 을 보낼 프로세스, 지울 파일 · 디렉터리, 실행할 CLI 명령)을 보여 주고 **`Shift+Y`** 를 눌러야 삭제한다. 다른 키는 취소다. `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 종료하고, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`)을 명시적으로 영구 삭제한다 |
 | `[d]` / `[r]` / `[q]` | 컴팩트 레이아웃 전환 / 즉시 새로고침 / 뷰어 종료 |
 
 ### 3. 단일 중앙 데몬 + 프로젝트별 스코프 분리 (`[p]` 키 전환)
@@ -119,10 +119,10 @@ npm --prefix examples/ansi-snake test
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
 | **초기 설정 난이도** | **`npm i -g` 1줄 (스킬 자동 설치, 설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
-| **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **완전 지원 — 단일 모델 맹점 돌파** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
+| **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini`) | **완전 지원(단일 모델 맹점 돌파)** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
 | **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **0 토큰** (필요 시 CLI 스킬만 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
 | **검증된 엔지니어링 워크플로우** | **SHA-256 `verifyArtifacts` + 다중 라운드 `cross-review` · `fanout-join` 내장** | 프롬프트 기반 조율 | 주로 동기식 / 읽기 전용 자문 | 없음 (인간 수동 조종) | 주로 읽기 전용 자문 / 칸반 보드 라우팅 |
-| **실시간 관제 (`0` LLM 토큰)** | **`pbridge tui`가 스폰 워커 + 패시브 `~/.claude`·`~/.gemini/antigravity-cli`·`~/.codex`·`~/.paseo` 통합 표시 (활성 전용 기본 + `[c]` 재개 명령 복사)** | 단일 CLI 범위 한정 | 로그 / 호스트 채팅 의존 | `tmux` 패널 (직접 띄운 세션만) | 풀 GUI 대시보드 |
+| **실시간 관제 (`0` LLM 토큰)** | **`pbridge tui`가 스폰 워커 + 패시브 `~/.claude`·`~/.gemini/antigravity-cli`·`~/.codex` 통합 표시 (활성 전용 기본 + `[c]` 재개 명령 복사)** | 단일 CLI 범위 한정 | 로그 / 호스트 채팅 의존 | `tmux` 패널 (직접 띄운 세션만) | 풀 GUI 대시보드 |
 | **의존성 및 데스크탑 OS 호환성** | **외부 npm 패키지 0개 (`node:sqlite`); macOS·Linux·Windows Named Pipe 네이티브** | 호스트 CLI 종속 | Python / Node 의존성 트리 | `tmux` 필수 (네이티브 Win32 불가) | Electron / Swift / Rust + 웹 스택 |
 | **호스트 설정·세션 안전성** | **`settings.json`·훅 무수정; CLI 소유권 보호 기본 적용 및 TUI `[x]` 외부 세션 확인 경고** | 네이티브 | 호스트 MCP 설정 파일 변경 | `tmux` 패널 제어 | 별도 앱 상태 관리 |
 
@@ -130,7 +130,7 @@ npm --prefix examples/ansi-snake test
 
 - **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex · Gemini가 실제 코드를 구현·교차 리뷰하고 디스크 산출물을 SHA-256으로 검증하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
-- **풀스택 ADE(예: Paseo)와 병행할 때**: 모바일 원격 제어, 클라우드 릴레이, 시각적 Git 워크트리 GUI가 필요할 때 — `peer-bridge`는 내장 `paseo` 런타임 어댑터를 제공하므로 두 도구가 충돌 없이 함께 동작합니다.
+- **풀스택 ADE(예: Paseo)와 병행할 때**: 모바일 원격 제어, 클라우드 릴레이, 시각적 Git 워크트리 GUI가 필요할 때입니다. 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
 
 ---
 
@@ -158,6 +158,9 @@ npm --prefix examples/ansi-snake test
 ### 데몬 1개로 여러 프로젝트를 동시에 운용할 때 피어 이름이 겹치지 않나요?
 겹치지 않습니다. `pbridged`는 Git/프로젝트 루트(`cwd`) 단위로 피어 이름과 라우팅을 격리하므로 여러 프로젝트에서 동시에 `cc:reviewer`를 스폰해 운영할 수 있으며, 프로젝트 간 통신이 필요할 때만 `cc:project-b/reviewer` 형식을 사용합니다.
 
+### Paseo · T3 · herdr · hermes 같은 다른 에이전트 도구도 지원하나요?
+내장 런타임으로는 지원하지 않습니다. `peer-bridge` 가 직접 띄우고 세션을 찾는 런타임은 `cc` · `agy` · `codex` · `gemini` 네 가지입니다. 다른 도구는 같은 로컬 소켓에 줄 단위 JSON-RPC 2.0 으로 연결합니다. `peer.register`(`runtime: "custom"`, `origin: "attached"`)로 세션을 등록하고, `channel.subscribe` · `message.poll` · `message.wait` 로 메시지를 받고, `message.send` 로 보내고, 위임받은 작업은 `task.complete` 로 보고하고, `model` · `provider` · `effort` 가 바뀌면 `peer.heartbeat` 로 알립니다. `metadata.engine` 은 TUI 배지 이름이 됩니다. 메서드와 인자는 [인터페이스 명세 §5.5](docs/03-interface-spec.md)에 있습니다.
+
 ---
 
 ## 고급 / 내부 레퍼런스
@@ -179,6 +182,8 @@ pbridge tui --once | --json  # 1회 스냅샷 / JSON 출력 (open_command 포함
 # 수동 스폰 · 메시지 · 워크플로우 호출
 pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
+pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <파일>
+pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge send cc:code-reviewer "src/engine.mjs 엣지 케이스 점검" --wait-reply
 pbridge send cc:other-project/code-reviewer "API 스키마 변경 공유"
 pbridge task delegate agy:ui-author "src/widget.mjs 구현" --artifact src/widget.mjs --require-artifacts --wait

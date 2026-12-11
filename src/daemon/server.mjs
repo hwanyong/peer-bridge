@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { ensureHomeDir, getConfig, isNamedPipePath, isProcessAlive } from '../config.mjs';
-import { RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
+import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 import { PeerBroker } from './broker.mjs';
 
 export class BrokerServer {
@@ -120,7 +120,7 @@ export class BrokerServer {
   async _dispatch(method, params, ctx) {
     switch (method) {
       case 'daemon.ping':
-        return { pong: true, pid: process.pid };
+        return { pong: true, pid: process.pid, protocol_version: PROTOCOL_VERSION };
       case 'daemon.status':
         return this.broker.getStatus();
       case 'daemon.shutdown':
@@ -156,8 +156,6 @@ export class BrokerServer {
         ctx.onUnsubscribe(sub.unsubscribe);
         return { subscribed: true, snapshot: sub.snapshot };
       }
-      case 'paseo.sync':
-        return this.broker.syncPaseoPeers(params);
       case 'task.create':
         return this.broker.delegateTask(params);
       case 'task.complete':

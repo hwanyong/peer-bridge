@@ -79,9 +79,8 @@ export class WorkflowOrchestrator {
         from: { runtime: 'cli', name: `workflow:${wf.template}` },
         kind: 'reply',
         reply_expected: false,
-        override_loop_guard: true,
         body: `<workflow-result workflow-id="${wf.workflow_id}" template="${wf.template}" status="${wf.status}">\n${summaryText}\n</workflow-result>`,
-      });
+      }, { skipNoReplyGuard: true, skipHopGuard: true });
     } catch {
       return null;
     }

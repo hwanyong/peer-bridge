@@ -2,30 +2,14 @@ import { EventEmitter } from 'node:events';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
+import { resolveSpawnTarget } from './spawn-target.mjs';
 
 const execFileAsync = promisify(execFile);
 
-function buildSpawnOptions({ bin, cwd, env, stdio = ['pipe', 'pipe', 'pipe'] }) {
-  const opts = { cwd, env, stdio };
-  if (process.platform === 'win32') {
-    opts.windowsHide = true;
-    if (/\.(cmd|bat)$/i.test(String(bin || ''))) {
-      opts.shell = true;
-    }
-  }
-  return opts;
-}
-
+// Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).
 function spawnPortable(bin, args, { cwd, env, stdio = ['pipe', 'pipe', 'pipe'] }) {
-  if (process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(String(bin || ''))) {
-    return spawn(process.execPath, [bin, ...args], {
-      cwd,
-      env,
-      stdio,
-      windowsHide: true,
-    });
-  }
-  return spawn(bin, args, buildSpawnOptions({ bin, cwd, env, stdio }));
+  const target = resolveSpawnTarget(bin, args);
+  return spawn(target.command, target.args, { cwd, env, stdio, windowsHide: true });
 }
 
 class BaseStreamWorker extends EventEmitter {
@@ -111,7 +95,11 @@ class BaseStreamWorker extends EventEmitter {
       const turnPromise = new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           this.pendingTurn = null;
-          reject(new Error(`${this.runtime} worker turn timed out after ${timeoutMs}ms`));
+          // The CLI keeps working on the timed-out turn, and its late result would resolve the next
+          // queued turn. Stop the process first: stop() ends stdin synchronously, so the next queued
+          // turn sees a closed worker instead of writing to it.
+          this.stop({ graceMs: 0 }).catch(() => {});
+          reject(new Error(`${this.runtime} worker turn timed out after ${timeoutMs}ms; worker stopped`));
         }, timeoutMs);
         this.pendingTurn = { resolve, reject, timer, textParts: [] };
       });
@@ -217,7 +205,7 @@ export class AgyStreamWorker extends BaseStreamWorker {
 }
 
 export class CcStreamWorker extends BaseStreamWorker {
-  constructor({ peerId, claudeBin, model, permissionMode, noMcp = false, cwd, env }) {
+  constructor({ peerId, claudeBin, model, permissionMode, noMcp = false, settingsPath = null, cwd, env }) {
     const args = [
       '-p',
       '--input-format',
@@ -228,6 +216,7 @@ export class CcStreamWorker extends BaseStreamWorker {
     ];
     if (model) args.push('--model', model);
     if (permissionMode) args.push('--permission-mode', permissionMode);
+    if (settingsPath) args.push('--settings', settingsPath);
     if (noMcp) {
       args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}');
     }
@@ -283,13 +272,15 @@ export class CcStreamWorker extends BaseStreamWorker {
 }
 
 export class CodexExecWorker extends EventEmitter {
-  constructor({ peerId, codexBin, sessionId, model, sandboxMode, cwd, env }) {
+  constructor({ peerId, codexBin, sessionId, model, modelProvider, sandboxMode, cwd, env }) {
     super();
     this.peerId = peerId;
     this.runtime = 'codex';
     this.bin = codexBin;
     this.sessionId = sessionId || null;
     this.model = model || null;
+    // id of a [model_providers.<id>] table in ~/.codex/config.toml; resume takes -c but not --profile
+    this.modelProvider = modelProvider || null;
     this.sandboxMode = sandboxMode || 'workspace-write';
     this.cwd = cwd || process.cwd();
     this.env = { ...process.env, ...(env || {}) };
@@ -328,6 +319,7 @@ export class CodexExecWorker extends EventEmitter {
         args.push('-s', this.sandboxMode);
       }
       if (this.model) args.push('-m', this.model);
+      if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
       args.push('-');
       return args;
     }
@@ -336,6 +328,7 @@ export class CodexExecWorker extends EventEmitter {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
     if (this.model) args.push('-m', this.model);
+    if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
     args.push(this.sessionId, '-');
     return args;
   }
@@ -513,12 +506,13 @@ export class GeminiCliWorker extends EventEmitter {
       }
       this.emit('turn_start', { content });
       const text = String(content ?? '');
-      const useStdin = text.length > 32_000;
       const args = [];
       if (this.sessionId) {
         args.push('-r', this.sessionId);
       }
-      args.push('-p', useStdin ? '' : text, '-o', 'stream-json', '--approval-mode', this.approvalMode);
+      // The prompt goes on stdin, never in argv: gemini's --help documents -p as "Appended to input on
+      // stdin (if any)", and argv is capped (32,767 chars on Windows) and visible in `ps`.
+      args.push('-p', '', '-o', 'stream-json', '--approval-mode', this.approvalMode);
       if (this.model) {
         args.push('-m', this.model);
       }
@@ -622,10 +616,7 @@ export class GeminiCliWorker extends EventEmitter {
         });
 
         try {
-          if (useStdin) {
-            proc.stdin.write(text);
-          }
-          // Critical: Gemini CLI appends stdin to -p; always close stdin immediately.
+          proc.stdin.write(text);
           proc.stdin.end();
         } catch (err) {
           finish(err);

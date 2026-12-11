@@ -10,7 +10,7 @@
 
 > **No MCP Bloat. No Heavy Desktop GUI. Zero-Config UNIX Message Bus Across AI Coding CLIs.**
 
-**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, **Google Gemini CLI**, and **Paseo** on **macOS, Linux, and Windows**.
+**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, and **Google Gemini CLI** on **macOS, Linux, and Windows**.
 
 **Install once (`npm install -g peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json` — burning **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
@@ -76,7 +76,7 @@ sequenceDiagram
 
 ### 2. Monitor Every AI Agent Across All Projects (`pbridge tui --all`)
 
-`pbridge tui` (alias `pbridge-tui`) merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **attached interactive sessions**, and **passively discovered host sessions** across Claude Code (`~/.claude`), Google Antigravity CLI (`~/.gemini/antigravity-cli`), Codex CLI (`~/.codex`), and Paseo (`~/.paseo`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only) and displays **only genuinely active sessions by default** — automatically pruning deleted transcripts, exited stale jobs, orphan Claude `team-lead` stubs, and removed workspaces.
+`pbridge tui` (alias `pbridge-tui`) merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **attached interactive sessions**, and **passively discovered host sessions** across Claude Code (`~/.claude`), Google Antigravity CLI (`~/.gemini/antigravity-cli`), and Codex CLI (`~/.codex`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only) and displays **only genuinely active sessions by default**: it automatically prunes deleted transcripts, exited stale jobs, orphan Claude `team-lead` stubs, and removed workspaces.
 
 ![pbridge tui --all multi-runtime terminal monitor](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/01-tui-all-peers.png)
 
@@ -86,8 +86,8 @@ sequenceDiagram
 | :--- | :--- |
 | `[p]` / `--all` | Toggle **Current Project** ↔ **All Projects** (current project pinned on top) |
 | `[a]` / `--history` | Toggle **Active-only** default view ↔ **Stopped session history** |
-| `[c]` / `[y]` / `[Enter]` | **Copy direct open/resume command** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane`, `paseo logs`) to clipboard (`pbcopy` / `wl-copy` / `xclip` / `xsel` / `clip` / OSC 52 fallback); also included as `open_command` in `pbridge tui --json` |
-| `[x]` / `Del` / `Backspace` | **Stop & clean up session**: cleanly terminates `peer-bridge`-spawned workers (`[cc+]`, `[agy+]`, etc.), and allows explicit cleanup/deletion of external or stopped host sessions (`cc`, `agy`, `codex`, `paseo`) with color-coded confirmation warnings before force-stopping an active external session |
+| `[c]` / `[y]` / `[Enter]` | **Copy direct open/resume command** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane`) to clipboard (`pbcopy` / `wl-copy` / `xclip` / `xsel` / `clip` / OSC 52 fallback); also included as `open_command` in `pbridge tui --json` |
+| `[x]` / `Del` | **Stop & clean up session**: shows the exact deletion plan first (processes to SIGTERM, files and directories to delete, CLI commands to run), then deletes only on **`Shift+Y`**; any other key cancels. Cleanly terminates `peer-bridge`-spawned workers (`[cc+]`, `[agy+]`, etc.) and allows explicit, permanent deletion of external or stopped host sessions (`cc`, `agy`, `codex`) |
 | `[d]` / `[r]` / `[q]` | Toggle compact view / refresh immediately / quit viewer |
 
 ### 3. Single Central Daemon, Per-Project Isolation (`[p]` Toggle)
@@ -118,7 +118,6 @@ flowchart LR
         AGY["Google Antigravity (agy)"]
         CDX["OpenAI Codex CLI (codex)"]
         GEM["Google Gemini CLI (gemini)"]
-        PAS["Paseo (paseo)"]
     end
 
     subgraph Daemon["Single Central Daemon (pbridged)"]
@@ -134,7 +133,6 @@ flowchart LR
     AGY <--> IPC
     CDX <--> IPC
     GEM <--> IPC
-    PAS <--> IPC
     IPC <--> ROUTER
     ROUTER <--> ORCH
     ROUTER <--> DB
@@ -153,10 +151,10 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
 | **Setup Friction** | **`npm i -g` (1 command, auto-skill, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
-| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini` ↔ `paseo`) | **Yes — breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
+| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
 | **Idle Context / Schema Token Overhead** | **0 tokens** (CLI skill loaded on-demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
 | **Verified Engineering Workflows** | **Built-in SHA-256 `verifyArtifacts` + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
-| **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.gemini/antigravity-cli`, `~/.codex`, `~/.paseo` sessions (active-only default + `[c]` resume copy)** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
+| **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.gemini/antigravity-cli`, `~/.codex` sessions (active-only default + `[c]` resume copy)** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
 | **Dependencies & Native OS Support** | **0 npm deps (`node:sqlite`); native macOS, Linux & Windows Named Pipes** | Host CLI | Python / Node dependency trees | Requires `tmux` (no native Win32) | Electron / Swift / Rust + Web stack |
 | **Host Config & Session Safety** | **Never edits `settings.json`/hooks; CLI protects user sessions by default & TUI `[x]` warns before deleting external sessions** | Native | Modifies host MCP configs | Controls `tmux` panes | Isolated app state |
 
@@ -164,7 +162,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 - **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex + Gemini) to implement and cross-review real code with SHA-256 verified disk artifacts, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
-- **Combine with a full-stack ADE (like Paseo) when** you want mobile remote control, cloud relays, or visual Git worktree GUIs — `peer-bridge` includes a built-in `paseo` runtime adapter so both work together cleanly.
+- **Combine with a full-stack ADE (like Paseo) when** you want mobile remote control, cloud relays, or visual Git worktree GUIs. Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
 
 ---
 
@@ -195,6 +193,9 @@ Yes. `pbridged` scopes active peer uniqueness and routing by Git/project root (`
 ### Does `peer-bridge` work natively on Windows, macOS, and Linux?
 Yes. The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Only optional `tmux` pane flags require macOS, Linux, or WSL2.
 
+### Does `peer-bridge` support other agent tools such as Paseo, T3, herdr, or hermes?
+Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, `codex`, and `gemini`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).
+
 ---
 
 ## Under the Hood & Advanced Options
@@ -216,6 +217,8 @@ pbridge tui --once | --json  # Non-interactive snapshot / JSON (includes open_co
 # Spawn, message, delegate, and orchestrate manually
 pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
+pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <file>
+pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge send cc:code-reviewer "Audit src/engine.mjs" --wait-reply
 pbridge send cc:other-project/code-reviewer "Share API schema diff"
 pbridge task delegate agy:ui-author "Create src/widget.mjs" --artifact src/widget.mjs --require-artifacts --wait
