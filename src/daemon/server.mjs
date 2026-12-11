@@ -4,6 +4,10 @@ import { ensureHomeDir, getConfig, isNamedPipePath, isProcessAlive } from '../co
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 import { PeerBroker } from './broker.mjs';
 
+// How often PeerBroker.closeEndedPeers() runs while no request comes, so monitor subscribers see
+// peer.closed for a peer whose process ended.
+const ENDED_PEER_CHECK_MS = 5_000;
+
 export class BrokerServer {
   constructor(options = {}) {
     this.config = getConfig(options.config || {});
@@ -11,6 +15,7 @@ export class BrokerServer {
     this.server = null;
     this.sockets = new Set();
     this.closing = false;
+    this.endedPeerTimer = null;
   }
 
   async start() {
@@ -48,6 +53,9 @@ export class BrokerServer {
     }
 
     fs.writeFileSync(this.config.pidPath, `${process.pid}\n`, { mode: 0o600 });
+    this.broker.closeEndedPeers();
+    this.endedPeerTimer = setInterval(() => this.broker.closeEndedPeers(), ENDED_PEER_CHECK_MS);
+    this.endedPeerTimer.unref();
     return this.broker.getStatus();
   }
 
@@ -118,6 +126,9 @@ export class BrokerServer {
   }
 
   async _dispatch(method, params, ctx) {
+    // A peer started again under the name of one whose process just ended sends at once; closing the
+    // ended row first keeps that send from failing with AMBIGUOUS_TARGET before the timer runs.
+    this.broker.closeEndedPeers();
     switch (method) {
       case 'daemon.ping':
         return { pong: true, pid: process.pid, protocol_version: PROTOCOL_VERSION };
@@ -186,6 +197,7 @@ export class BrokerServer {
   async stop() {
     if (this.closing) return;
     this.closing = true;
+    clearInterval(this.endedPeerTimer);
 
     for (const sock of this.sockets) {
       try {

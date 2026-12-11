@@ -159,7 +159,7 @@ npm --prefix examples/ansi-snake test
 겹치지 않습니다. `pbridged`는 Git/프로젝트 루트(`cwd`) 단위로 피어 이름과 라우팅을 격리하므로 여러 프로젝트에서 동시에 `cc:reviewer`를 스폰해 운영할 수 있으며, 프로젝트 간 통신이 필요할 때만 `cc:project-b/reviewer` 형식을 사용합니다.
 
 ### Paseo · T3 · herdr · hermes 같은 다른 에이전트 도구도 지원하나요?
-내장 런타임으로는 지원하지 않습니다. `peer-bridge` 가 직접 띄우고 세션을 찾는 런타임은 `cc` · `agy` · `codex` · `gemini` 네 가지입니다. 다른 도구는 같은 로컬 소켓에 줄 단위 JSON-RPC 2.0 으로 연결합니다. `peer.register`(`runtime: "custom"`, `origin: "attached"`)로 세션을 등록하고, `channel.subscribe` · `message.poll` · `message.wait` 로 메시지를 받고, `message.send` 로 보내고, 위임받은 작업은 `task.complete` 로 보고하고, `model` · `provider` · `effort` 가 바뀌면 `peer.heartbeat` 로 알립니다. `metadata.engine` 은 TUI 배지 이름이 됩니다. 메서드와 인자는 [인터페이스 명세 §5.5](docs/03-interface-spec.md)에 있습니다.
+내장 런타임으로는 지원하지 않습니다. `peer-bridge` 가 직접 띄우고 세션을 찾는 런타임은 `cc` · `agy` · `codex` · `gemini` 네 가지입니다. 다른 도구는 같은 로컬 소켓에 줄 단위 JSON-RPC 2.0 으로 연결합니다. `peer.register`(`runtime: "custom"`, `origin: "attached"`, 자기 프로세스의 `pid`)로 세션을 등록하고, `channel.subscribe` · `message.poll` · `message.wait` 로 메시지를 받고, `message.send` 로 보내고, 위임받은 작업은 `task.complete` 로 보고하고, `model` · `provider` · `effort` 가 바뀌면 `peer.heartbeat` 로 알립니다. `metadata.engine` 은 TUI 배지 이름이 됩니다. 그 `pid` 의 프로세스가 `peer.close` 없이 끝나면 데몬이 그 peer 를 `closed` 로 바꾸므로, 같은 이름으로 다시 등록한 세션 앞으로 보낸 메시지가 `AMBIGUOUS_TARGET` 으로 실패하지 않습니다. 메서드와 인자는 [인터페이스 명세 §5.5](docs/03-interface-spec.md)에 있습니다.
 
 ---
 

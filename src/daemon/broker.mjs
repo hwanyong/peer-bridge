@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getConfig } from '../config.mjs';
+import { getConfig, isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import {
   CLOSE_POLICIES,
@@ -177,6 +177,22 @@ export class PeerBroker extends EventEmitter {
       this.db.updatePeerState(peer.peer_id, 'closed', {
         metadata: { summary: 'worker ended with the previous pbridged', needs_input: false },
       });
+    }
+  }
+
+  // A row's pid is the peer's own process: claude-peer and `pbridge register --pid` send it, a spawned
+  // worker's row holds its child's pid, and the hooks send process.ppid, which is the CLI itself because
+  // sh, bash and zsh exec a hook line of one command. A process that ends without peer.close (SIGKILL,
+  // or the terminal app that ran it quitting) leaves its row in its last state, and a peer started again
+  // under the same name then makes every send to that name fail with AMBIGUOUS_TARGET. A row without a
+  // usable pid is left as it is. BrokerServer runs this before each request and on a timer.
+  closeEndedPeers() {
+    for (const peer of this.db.listPeers({ includeOffline: false })) {
+      if (!Number.isInteger(peer.pid) || peer.pid <= 0 || isProcessAlive(peer.pid)) continue;
+      this.db.updatePeerState(peer.peer_id, 'closed', {
+        metadata: { summary: `process ${peer.pid} ended without closing the peer`, needs_input: false },
+      });
+      this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
     }
   }
 

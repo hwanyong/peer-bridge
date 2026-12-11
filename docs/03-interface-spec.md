@@ -203,6 +203,8 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 | 작업 완료 보고 | `task.complete` | `request_id` · `status`(`completed` · `failed` · `cancelled`) · `summary` · `error` | 위임받은 메시지의 `envelope.contract.request_id` 가 `request_id` 입니다 |
 | 해제 | `peer.close` | `peer_id` · `policy: "detach"` | `origin: "attached"` peer 는 `detach` 가 아닌 정책을 `force: true` 없이 보내면 `OWNERSHIP_PROTECTED` 로 거절합니다 |
 
+`peer.register` 의 `pid` 에는 등록하는 도구 자신의 프로세스 id 를 보냅니다. 그 프로세스가 `peer.close` 없이 끝나면(SIGKILL, 그 도구를 실행한 터미널 앱의 종료) 데몬은 요청을 처리하기 전마다, 그리고 요청이 없어도 5초마다 그 peer 를 `closed` 로 바꾸고 summary 를 `process <pid> ended without closing the peer` 로 적습니다. 그래서 같은 `name` 으로 다시 등록한 peer 앞으로 보낸 메시지가 옛 등록 때문에 `AMBIGUOUS_TARGET` 으로 실패하지 않습니다. `pid` 를 보내지 않은 peer 는 `peer.close` 를 보낼 때까지 마지막 state 로 남습니다. 확인은 `kill(pid, 0)` 이므로, 끝난 프로세스의 pid 를 다른 프로세스가 다시 받으면 그 peer 는 닫히지 않습니다.
+
 **`metadata` 키**
 
 | 키 | 표시하는 곳 |
