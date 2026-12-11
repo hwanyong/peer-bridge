@@ -222,6 +222,7 @@ pbridge tui --once | --json  # Non-interactive snapshot / JSON (includes open_co
 pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
 pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <file>
+pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <rules> (CLI and RPC only, not MCP)
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge send cc:code-reviewer "Audit src/engine.mjs" --wait-reply
 pbridge send cc:other-project/code-reviewer "Share API schema diff"

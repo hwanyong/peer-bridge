@@ -86,7 +86,7 @@ Usage:
   pbridge daemon start [--foreground] | status | stop
   pbridge peers [--runtime cc|agy|codex|gemini|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -252,6 +252,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           approval_mode: flags['approval-mode'] || undefined,
           no_mcp: Boolean(flags['no-mcp']),
           settings: flags.settings ? path.resolve(String(flags.settings)) : undefined,
+          allowed_tools: flags['allowed-tools'] !== undefined ? [flags['allowed-tools']] : undefined,
           provider: typeof flags.provider === 'string' ? flags.provider : undefined,
           mode: flags.mode || 'headless',
           initial_prompt: flags.p || flags.prompt || undefined,

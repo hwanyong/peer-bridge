@@ -1029,6 +1029,8 @@ export function normalizeBrokerPeer(peer) {
     tmux_session: meta.tmux_session || null,
     tmux_socket: meta.tmux_socket || null,
     claude_settings: typeof meta.claude_settings === 'string' ? meta.claude_settings : null,
+    claude_allowed_tools: Array.isArray(meta.claude_allowed_tools) ? meta.claude_allowed_tools : null,
+    stderr_lines: Array.isArray(meta.stderr_lines) ? meta.stderr_lines : [],
     engine: typeof meta.engine === 'string' ? meta.engine : null,
     provider: brokerProviderName(peer, meta),
     model: peer.model || null,

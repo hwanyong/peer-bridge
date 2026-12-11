@@ -39,8 +39,12 @@ class BaseStreamWorker extends EventEmitter {
     const splitStdout = createLineSplitter((line) => this._handleStdoutLine(line));
     this.proc.stdout.on('data', splitStdout);
 
+    // Each stderr line is also emitted as 'stderr': some CLIs write warnings only there
+    // (claude ignoring the permissions of an untrusted folder).
+    const splitStderr = createLineSplitter((line) => this.emit('stderr', line));
     this.proc.stderr.on('data', (chunk) => {
       this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-2000);
+      splitStderr(chunk);
     });
 
     this.proc.on('error', (err) => {
@@ -207,7 +211,7 @@ export class AgyStreamWorker extends BaseStreamWorker {
 }
 
 export class CcStreamWorker extends BaseStreamWorker {
-  constructor({ peerId, claudeBin, model, effort = null, permissionMode, noMcp = false, settingsPath = null, cwd, env }) {
+  constructor({ peerId, claudeBin, model, effort = null, permissionMode, noMcp = false, settingsPath = null, allowedTools = null, cwd, env }) {
     const args = [
       '-p',
       '--input-format',
@@ -220,6 +224,8 @@ export class CcStreamWorker extends BaseStreamWorker {
     if (effort) args.push('--effort', effort);
     if (permissionMode) args.push('--permission-mode', permissionMode);
     if (settingsPath) args.push('--settings', settingsPath);
+    // Each value goes to claude as one argument; claude splits comma or space separated lists itself.
+    if (allowedTools?.length) args.push('--allowedTools', ...allowedTools);
     if (noMcp) {
       args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}');
     }
@@ -425,9 +431,11 @@ export class CodexExecWorker extends EventEmitter {
         });
 
         proc.stdout.on('data', splitStdout);
+        const splitStderr = createLineSplitter((line) => this.emit('stderr', line));
         proc.stderr.on('data', (chunk) => {
           stderr = (stderr + chunk.toString('utf8')).slice(-2000);
           this.stderrTail = stderr;
+          splitStderr(chunk);
         });
 
         proc.on('error', (err) => finish(err));
@@ -598,9 +606,11 @@ export class GeminiCliWorker extends EventEmitter {
         });
 
         proc.stdout.on('data', splitStdout);
+        const splitStderr = createLineSplitter((line) => this.emit('stderr', line));
         proc.stderr.on('data', (chunk) => {
           stderr = (stderr + chunk.toString('utf8')).slice(-2000);
           this.stderrTail = stderr;
+          splitStderr(chunk);
         });
 
         proc.on('error', (err) => finish(err));
@@ -702,6 +712,7 @@ export function createHeadlessWorker({
   effort = null,
   modelProvider = null,
   settingsPath = null,
+  allowedTools = null,
   permissionMode,
   noMcp = false,
   sandboxMode,
@@ -721,6 +732,7 @@ export function createHeadlessWorker({
       permissionMode,
       noMcp,
       settingsPath,
+      allowedTools,
       cwd,
       env,
     });

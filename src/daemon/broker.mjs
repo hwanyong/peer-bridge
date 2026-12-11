@@ -70,6 +70,34 @@ function readClaudeSettingsPath(value, runtime) {
   return value;
 }
 
+// peer.spawn 의 allowed_tools: cc 를 띄울 때 `claude --allowedTools` 로 넘기는 값의 배열.
+// 값마다 claude 의 인자 하나가 되고, 그 안의 쉼표 · 공백 목록은 claude 가 나눈다.
+// "-" 로 시작하는 값은 claude 가 옵션으로 읽으므로 거절한다.
+function readClaudeAllowedTools(value, runtime) {
+  if (value === undefined || value === null) return null;
+  if (runtime !== 'cc') {
+    throw new RpcError('INVALID_PARAMS', `"allowed_tools" is only for runtime "cc", got "${runtime}"`);
+  }
+  if (!Array.isArray(value)) {
+    throw new RpcError('INVALID_PARAMS', `"allowed_tools" must be an array of Claude Code permission rules, got ${JSON.stringify(value)}`);
+  }
+  const rules = value.map((rule) => (typeof rule === 'string' ? rule.trim() : rule));
+  for (const rule of rules) {
+    if (typeof rule !== 'string' || !rule || rule.startsWith('-') || /[\u0000-\u001f\u007f]/.test(rule)) {
+      throw new RpcError(
+        'INVALID_PARAMS',
+        `"allowed_tools" entries must be non-empty permission rules that do not start with "-" and hold no control characters, got ${JSON.stringify(rule)}`,
+      );
+    }
+  }
+  return rules.length ? rules : null;
+}
+
+// A headless worker's stderr lines kept in peer metadata.stderr_lines: the last STDERR_LINES
+// distinct lines, each cut to STDERR_LINE_CHARS.
+const STDERR_LINES = 5;
+const STDERR_LINE_CHARS = 500;
+
 function buildEnvelope(row, contract = null) {
   const env = {
     msg_id: row.msg_id,
@@ -150,6 +178,21 @@ export class PeerBroker extends EventEmitter {
         metadata: { summary: 'worker ended with the previous pbridged', needs_input: false },
       });
     }
+  }
+
+  // Warnings some CLIs write only to stderr (claude ignoring an untrusted folder's permissions,
+  // gemini overriding --approval-mode) reach `pbridge peers --json` and the TUI through here.
+  // A line already kept is not written again, so a warning each codex/gemini turn repeats costs one write.
+  _recordWorkerStderr(peerId, line) {
+    const cur = this.db.getPeer(peerId);
+    if (!cur) return;
+    const text = line.slice(0, STDERR_LINE_CHARS);
+    const kept = Array.isArray(cur.metadata?.stderr_lines) ? cur.metadata.stderr_lines : [];
+    if (kept.includes(text)) return;
+    this.db.updatePeerState(peerId, cur.state, {
+      metadata: { stderr_lines: [...kept, text].slice(-STDERR_LINES) },
+    });
+    this._emitMonitorEvent('peer.updated', { peer_id: peerId });
   }
 
   _emitMonitorEvent(event, data = {}) {
@@ -904,6 +947,7 @@ export class PeerBroker extends EventEmitter {
     }
 
     const claudeSettings = readClaudeSettingsPath(params.settings, runtime);
+    const claudeAllowedTools = readClaudeAllowedTools(params.allowed_tools, runtime);
     const codexProvider = readCodexModelProvider(params.provider, runtime);
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
@@ -960,6 +1004,7 @@ export class PeerBroker extends EventEmitter {
         auto_close_on_finish: Boolean(params.auto_close_on_finish),
         tmux_socket: params.tmux_socket || null,
         claude_settings: claudeSettings,
+        claude_allowed_tools: claudeAllowedTools,
         provider: codexProvider,
       },
     });
@@ -979,6 +1024,7 @@ export class PeerBroker extends EventEmitter {
           model,
           modelProvider: codexProvider,
           settingsPath: claudeSettings,
+          allowedTools: claudeAllowedTools,
           permissionMode: params.permission_mode,
           noMcp: Boolean(params.no_mcp),
           sandboxMode: params.sandbox_mode || params.sandbox,
@@ -1004,6 +1050,10 @@ export class PeerBroker extends EventEmitter {
           });
           this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id });
         }
+      });
+      worker.on('stderr', (line) => {
+        if (this.closed) return;
+        this._recordWorkerStderr(peer.peer_id, line);
       });
       worker.on('session_id', (sid) => {
         if (this.closed) return;
@@ -1062,7 +1112,12 @@ export class PeerBroker extends EventEmitter {
       args = sessionId ? ['--conversation', sessionId] : [];
     } else if (runtime === 'cc') {
       bin = this.config.claudeBin;
-      args = ['--name', name, ...(claudeSettings ? ['--settings', claudeSettings] : [])];
+      args = [
+        '--name',
+        name,
+        ...(claudeSettings ? ['--settings', claudeSettings] : []),
+        ...(claudeAllowedTools ? ['--allowedTools', ...claudeAllowedTools] : []),
+      ];
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
       args = ['-C', cwd, ...(model ? ['-m', model] : []), ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : [])];

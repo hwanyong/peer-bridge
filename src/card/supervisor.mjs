@@ -170,6 +170,7 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     cwd: state.cwd,
   })
   worker.on('progress', (text) => log(text))
+  worker.on('stderr', (line) => log(`[stderr] ${line}`))
   worker.on('error', (err) => log(`[error] ${err.message}`))
   worker.on('session_id', (id) => {
     if (state.serviceSessionId == id) return

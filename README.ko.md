@@ -187,6 +187,7 @@ pbridge tui --once | --json  # 1회 스냅샷 / JSON 출력 (open_command 포함
 pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
 pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <파일>
+pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <규칙>(CLI · RPC 만, MCP 는 받지 않음)
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge send cc:code-reviewer "src/engine.mjs 엣지 케이스 점검" --wait-reply
 pbridge send cc:other-project/code-reviewer "API 스키마 변경 공유"

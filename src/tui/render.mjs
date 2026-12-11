@@ -409,6 +409,16 @@ export function renderFrame(
         peerIndex: idx,
         text: isSelected ? S.bgSelected(S.white(modelLine)) : S.dim(modelLine),
       });
+      // Third line: the last stderr line the worker wrote (warnings the CLI writes nowhere else).
+      const stderrLast = peer.stderr_lines?.at(-1);
+      if (stderrLast) {
+        const stderrLine = padEndVisual(`    ${truncateVisual(`stderr ${stderrLast}`, cols - 4)}`, cols);
+        displayItems.push({
+          kind: 'peer-stderr',
+          peerIndex: idx,
+          text: isSelected ? S.bgSelected(S.yellow(stderrLine)) : S.yellow(stderrLine),
+        });
+      }
     }
   }
 
@@ -469,9 +479,12 @@ export function renderFrame(
         selectedLineIdx > 0 && displayItems[selectedLineIdx - 1]?.kind === 'group'
           ? selectedLineIdx - 1
           : selectedLineIdx;
-      // The selected peer takes two lines. When more lines follow it, the last body line shows
-      // "↓ N more", so the peer's two lines must end one line above it.
-      const blockEnd = selectedLineIdx + 1;
+      // The selected peer takes two lines, three with a stderr line. When more lines follow it,
+      // the last body line shows "↓ N more", so the peer's lines must end one line above it.
+      let blockEnd = selectedLineIdx;
+      while (displayItems[blockEnd + 1]?.kind.startsWith('peer-') && displayItems[blockEnd + 1].peerIndex === selectedIndex) {
+        blockEnd += 1;
+      }
       const bottomRoom = bodyBudget - (blockEnd < displayItems.length - 1 ? 1 : 0);
       if (desiredTop < scrollOffset) {
         scrollOffset = desiredTop;
