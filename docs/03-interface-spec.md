@@ -108,7 +108,6 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
     "name": "e2e-verifier",
     "cwd": "/path/to/workspace",
     "model": "flash",
-    "settings": "/Users/me/.claude/profiles/local.json",
     "initial_prompt": "로그인 플로우 E2E 검증 후 결과를 회신해 주세요.",
     "mode": "headless | pane",
     "auto_close_on_finish": false
@@ -118,7 +117,7 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
 - **동작**:
   - `runtime="agy"`: `ConversationService/CreateConversation`으로 제목(`name`)·모델·초기 프롬프트가 지정된 독립 대화를 생성하고, `mode`에 따라 헤드리스 워커(`agy --conversation <id> -p` / SDK) 또는 분할 패인(`tmux`/`pane-grid`) TUI를 연결합니다.
   - `runtime="cc"`: 헤드리스(`claude -p --output-format json`) 또는 분할 패인(`claude --name <name>`)으로 기동해 `pbridged`에 즉시 등록합니다.
-  - `settings`(`runtime="cc"` 전용): Claude Code 설정 JSON 파일의 절대 경로입니다. 헤드리스 · 분할 패인 모두 `claude --settings <경로>` 로 넘기고, TUI 의 세션 열기 명령(`claude --settings <경로> --resume <id>`)에도 넣습니다. 파일을 읽을 수 없거나 JSON 객체가 아니거나 `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 파일 안의 키는 읽지 않습니다(다른 엔드포인트를 가리키는 프로필의 키가 RPC · 상태 DB 에 실리지 않게 경로만 넘깁니다).
+  - `settings`(`runtime="cc"` 전용, CLI `--settings` 와 RPC `peer.spawn` 만 받음): Claude Code 설정 JSON 파일의 절대 경로입니다. MCP 도구 `spawn_peer` 는 이 인자를 받지 않습니다. 설정 파일은 띄울 Claude Code 의 `permissions` · `hooks` 를 바꿀 수 있어서, MCP 로 부르는 agent 가 자기 권한보다 넓은 세션을 띄울 수 있기 때문입니다. RPC 소켓은 같은 OS 사용자만 열 수 있고(`broker.sock` 0600) 그 경로는 이미 `permission_mode` · `env` 를 받으므로 이 인자로 넓어지는 권한이 없습니다. 헤드리스 · 분할 패인 모두 `claude --settings <경로>` 로 넘기고, TUI 의 세션 열기 명령(`claude --settings <경로> --resume <id>`)에도 넣습니다. 파일을 읽을 수 없거나 JSON 객체가 아니거나 `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 오류 메시지에는 경로와 오류 코드만 넣고 파일 내용은 넣지 않습니다. 파일 안의 키는 읽지 않습니다(다른 엔드포인트를 가리키는 프로필의 키가 RPC · 상태 DB 에 실리지 않게 경로만 넘깁니다).
   - `provider`(`runtime="codex"` 전용): `~/.codex/config.toml` 의 `[model_providers.<id>]` 표 이름 또는 Codex 내장 provider id(`openai` · `lmstudio` 등)입니다. 첫 턴(`codex exec`)과 이어지는 턴(`codex exec resume`), 분할 패인 모두 `-c model_provider=<id>` 로 넘깁니다. Codex 는 대화를 시작한 provider 와 다른 provider 로 이어 가는 요청을 `Cannot change this thread's model provider` 로 거절하므로, TUI 의 세션 열기 명령도 세션 기록의 provider 로 `codex resume -c model_provider=<id> <session id>` 를 만듭니다. 영문자 · 숫자 · `_` · `-` 밖의 글자가 있거나 `codex` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다.
 
 ### 5.2 MCP 도구: `ClosePeer`

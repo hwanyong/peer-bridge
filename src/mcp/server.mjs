@@ -96,10 +96,6 @@ const MCP_TOOLS = [
           type: 'string',
           description: 'Model alias or full model ID.',
         },
-        settings: {
-          type: 'string',
-          description: 'runtime "cc" only: absolute path to a Claude Code settings JSON file, passed as `claude --settings <path>` (for example a profile that points Claude Code at another Anthropic-compatible endpoint).',
-        },
         provider: {
           type: 'string',
           description: 'runtime "codex" only: id of a model provider defined in ~/.codex/config.toml ([model_providers.<id>]) or built into Codex, passed as `codex exec -c model_provider=<id>` on every turn.',
@@ -439,7 +435,6 @@ export function startMcpServer(options = {}) {
             name: args.name,
             cwd: args.cwd || cwd,
             model: args.model || undefined,
-            settings: args.settings || undefined,
             provider: args.provider || undefined,
             initial_prompt: args.initial_prompt || undefined,
             mode: args.mode || 'headless',

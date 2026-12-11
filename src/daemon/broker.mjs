@@ -59,17 +59,18 @@ function readClaudeSettingsPath(value, runtime) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
     throw new RpcError('INVALID_PARAMS', `"settings" must be an absolute path to a Claude Code settings JSON file, got ${JSON.stringify(value)}`);
   }
+  // Errors name the path and an error code only: JSON.parse messages quote the start of the file.
   let text;
   try {
     text = fs.readFileSync(value, 'utf8');
   } catch (err) {
-    throw new RpcError('INVALID_PARAMS', `Cannot read "settings" file ${value}: ${err.code || err.message}`);
+    throw new RpcError('INVALID_PARAMS', `Cannot read "settings" file ${value}: ${err.code || 'read error'}`);
   }
   let parsed;
   try {
     parsed = JSON.parse(text);
-  } catch (err) {
-    throw new RpcError('INVALID_PARAMS', `"settings" file ${value} is not JSON: ${err.message}`);
+  } catch {
+    throw new RpcError('INVALID_PARAMS', `"settings" file ${value} is not valid JSON`);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new RpcError('INVALID_PARAMS', `"settings" file ${value} must hold a JSON object`);
