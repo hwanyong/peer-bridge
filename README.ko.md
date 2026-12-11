@@ -173,6 +173,9 @@ npm --prefix examples/ansi-snake test
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · provider 도달)
+pbridge card launch --service agy|codex|gemini --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
+pbridge card stop <id> | tail <id> [--follow]
+pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계약 v1)
 
 # 독립 TUI 뷰어 (별칭: pbridge-tui)
 pbridge tui                  # 현재 프로젝트 활성 피어 기준 ([p] 전체/프로젝트, [a] 활성/히스토리)

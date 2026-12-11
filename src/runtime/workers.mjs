@@ -154,13 +154,15 @@ class BaseStreamWorker extends EventEmitter {
 }
 
 export class AgyStreamWorker extends BaseStreamWorker {
-  constructor({ peerId, agyBin, conversationId, model, cwd, env }) {
+  constructor({ peerId, agyBin, conversationId, model, effort = null, cwd, env }) {
     const { cliModel } = resolveAgyModels(model);
     const args = [];
     if (conversationId) {
       args.push('--conversation', conversationId);
     }
     args.push('--input-format', 'stream-json', '--output-format', 'stream-json', '--model', cliModel);
+    // agy 1.5.29 --help: "--effort  Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)"
+    if (effort) args.push('--effort', effort);
     super({ peerId, runtime: 'agy', bin: agyBin, args, cwd, env });
     this.sessionId = conversationId || null;
   }
@@ -205,7 +207,7 @@ export class AgyStreamWorker extends BaseStreamWorker {
 }
 
 export class CcStreamWorker extends BaseStreamWorker {
-  constructor({ peerId, claudeBin, model, permissionMode, noMcp = false, settingsPath = null, cwd, env }) {
+  constructor({ peerId, claudeBin, model, effort = null, permissionMode, noMcp = false, settingsPath = null, cwd, env }) {
     const args = [
       '-p',
       '--input-format',
@@ -215,6 +217,7 @@ export class CcStreamWorker extends BaseStreamWorker {
       '--verbose',
     ];
     if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     if (permissionMode) args.push('--permission-mode', permissionMode);
     if (settingsPath) args.push('--settings', settingsPath);
     if (noMcp) {
@@ -272,13 +275,15 @@ export class CcStreamWorker extends BaseStreamWorker {
 }
 
 export class CodexExecWorker extends EventEmitter {
-  constructor({ peerId, codexBin, sessionId, model, modelProvider, sandboxMode, cwd, env }) {
+  constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, sandboxMode, cwd, env }) {
     super();
     this.peerId = peerId;
     this.runtime = 'codex';
     this.bin = codexBin;
     this.sessionId = sessionId || null;
     this.model = model || null;
+    // codex has no --effort flag; its config key is model_reasoning_effort (codex exec --help names it)
+    this.effort = effort || null;
     // id of a [model_providers.<id>] table in ~/.codex/config.toml; resume takes -c but not --profile
     this.modelProvider = modelProvider || null;
     this.sandboxMode = sandboxMode || 'workspace-write';
@@ -319,6 +324,7 @@ export class CodexExecWorker extends EventEmitter {
         args.push('-s', this.sandboxMode);
       }
       if (this.model) args.push('-m', this.model);
+      if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
       if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
       args.push('-');
       return args;
@@ -328,6 +334,7 @@ export class CodexExecWorker extends EventEmitter {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
     if (this.model) args.push('-m', this.model);
+    if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
     if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
     args.push(this.sessionId, '-');
     return args;
@@ -681,6 +688,61 @@ export class MockStreamWorker extends EventEmitter {
     this.closed = true;
     this.emit('exit', { code: 0, signal: null, stderr: '' });
   }
+}
+
+// The headless worker of a runtime, as both the broker (peer.spawn) and `pbridge card` start one.
+// sessionId continues an earlier service session (agy conversation, codex thread, gemini session);
+// cc headless workers always start a new Claude Code session.
+export function createHeadlessWorker({
+  runtime,
+  config,
+  peerId,
+  sessionId = null,
+  model = null,
+  effort = null,
+  modelProvider = null,
+  settingsPath = null,
+  permissionMode,
+  noMcp = false,
+  sandboxMode,
+  approvalMode,
+  cwd,
+  env,
+}) {
+  if (runtime === 'agy') {
+    return new AgyStreamWorker({ peerId, agyBin: config.agyBin, conversationId: sessionId, model, effort, cwd, env });
+  }
+  if (runtime === 'cc') {
+    return new CcStreamWorker({
+      peerId,
+      claudeBin: config.claudeBin,
+      model,
+      effort,
+      permissionMode,
+      noMcp,
+      settingsPath,
+      cwd,
+      env,
+    });
+  }
+  if (runtime === 'codex') {
+    return new CodexExecWorker({
+      peerId,
+      codexBin: config.codexBin,
+      sessionId,
+      model,
+      effort,
+      modelProvider,
+      sandboxMode,
+      cwd,
+      env,
+    });
+  }
+  if (runtime === 'gemini') {
+    // gemini 0.46.0 has no effort or reasoning flag (gemini --help), so effort is not passed
+    return new GeminiCliWorker({ peerId, geminiBin: config.geminiBin, sessionId, model, approvalMode, cwd, env });
+  }
+  throw new Error(`No headless worker for runtime "${runtime}"`);
 }
 
 function shellQuote(arg) {

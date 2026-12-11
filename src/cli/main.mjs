@@ -27,6 +27,7 @@ import {
 } from '../skills.mjs';
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
+import { runCardCommand } from '../card/cli.mjs';
 
 function parseArgs(argv) {
   const positionals = [];
@@ -102,6 +103,9 @@ Usage:
   pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-model-provider>] [--json]
+  pbridge card launch --service agy|codex|gemini --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
+  pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
+  pbridge cards [--all] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
 `;
   process.stdout.write(help);
@@ -683,6 +687,10 @@ export async function runCli(argv = process.argv.slice(2)) {
         }
       }
       return 0;
+    }
+
+    if (cmd === 'card' || cmd === 'cards') {
+      return await runCardCommand({ cmd, positionals, flags, config: getConfig() });
     }
 
     if (cmd === 'doctor') {

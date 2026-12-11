@@ -208,6 +208,9 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, `
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, provider reachability)
+pbridge card launch --service agy|codex|gemini --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
+pbridge card stop <id> | tail <id> [--follow]
+pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
 
 # Standalone TUI monitor (alias: pbridge-tui)
 pbridge tui                  # Active peers in current project ([p] Project/All, [a] Active/History)

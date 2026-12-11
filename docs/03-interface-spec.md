@@ -212,6 +212,35 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 ---
 
+### 5.6 카드 실행기 (`pbridge card`, 실행기 계약 2)
+
+`pbridge card launch` 는 작업 하나(카드 세션)를 감독 프로세스 하나로 띄웁니다. 감독 프로세스는 detached 로 돌고 pbridged 데몬을 쓰지 않습니다. 상태 · 대화 기록 형식은 skill-kanban 저장소의 `docs/executor-contract.md`(실행기 상태 계약 v1)를 따르고, uhd-kanban 은 `pbridge cards --json --all` 출력과 그 항목의 `transcriptPath` 만 읽습니다. 아래 인자와 종료 코드는 이 절이 원본입니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `pbridge card launch …` | 감독 프로세스를 띄우고, 그 프로세스가 상태 파일에 pid 를 적으면(최대 10초) 반환합니다. `--json` 이면 stdout 한 줄 `{"sessionId","shortId","statePath","transcriptPath"}`, 아니면 `<sessionId> <shortId>` |
+| `pbridge card stop <sessionId\|shortId> [--json]` | 감독 프로세스에 SIGTERM. 감독 프로세스가 between-turns 명령 그룹(SIGTERM, 5초 뒤 SIGKILL)과 서비스 프로세스를 멈추고 state `stopped` 를 적습니다. 15초 안에 끝나지 않으면 그 프로세스 그룹에 SIGKILL 을 보내고 `stopped` 를 적습니다 |
+| `pbridge card tail <sessionId\|shortId> [--follow]` | 감독 프로세스의 로그(서비스의 진행 줄). `--follow` 면 세션이 끝날 때까지 이어서 냅니다 |
+| `pbridge cards [--all] [--json]` | 계약 2절의 필드 21개를 그 차례로 낸 항목 배열. `--all` 이 없으면 state `working` · `idle` 만 냅니다 |
+
+| `launch` 인자 | 뜻 |
+|---|---|
+| `--service agy\|codex\|gemini` | 필수(`--resume` 이면 이전 세션의 값). cc 카드는 uhd-kanban 이 `claude --bg` 로 띄우므로 받지 않습니다 |
+| `--name <이름>` · `--prompt-file <경로>` · `--cwd <디렉터리>` | 프롬프트 파일은 launch 가 반환하기 전에 읽으므로 반환 뒤 지워도 됩니다. `--cwd` 기본값은 현재 디렉터리 |
+| `--model <값>` · `--effort <값>` | 값 그대로 서비스에 넘깁니다. effort 는 agy `--effort`, codex `-c model_reasoning_effort=<값>` 이고, gemini 에 주면 거절합니다(gemini 0.46.0 에 effort 옵션이 없음). effort 는 영문자 · 숫자 · `_` · `-` 만 받습니다 |
+| `--provider <id>` | codex 전용. `peer.spawn` 의 provider 와 같은 규칙(TOML bare key 글자)이고 `-c model_provider=<id>` 로 넘깁니다 |
+| `--resume <sessionId\|shortId>` | 새 sessionId 로 이전 세션의 서비스 세션(codex thread · gemini session · agy conversation)을 이어 갑니다. `resumedFrom` 에 이전 id 를 적습니다. service · provider 는 이전 세션의 값이고, model · effort 는 주지 않으면 이전 값입니다. between-turns 는 물려받지 않습니다. `--prompt-file` 이 없으면 프롬프트는 `Continue the task from where it stopped.` 입니다 |
+| `--env-json <경로>` | JSON 객체 하나, 값은 문자열(넣음) 또는 null(지움). 파일에 그룹 · 다른 사용자 권한 비트가 있으면 거절합니다(win32 는 보지 않음). 값은 감독 프로세스의 stdin 으로 넘기고 상태 파일에 적지 않습니다 |
+| `--between-turns '<JSON 배열 argv>'` | 턴이 끝날 때마다 `--cwd` 에서, 서비스와 같은 env 로, 셸 없이 실행합니다. 결과 처리는 계약 6절 표와 같습니다(0 · stdout 있음: 다음 턴 / 0 · 빈 stdout: idle / 4: `done` · `finished` / 그 밖: `failed` · `error` · `between_turns_exit_<코드\|시그널\|ENOENT>`) |
+| `--idle-poll` · `--idle-timeout` · `--between-turns-timeout` | 1 이상 2147483 이하의 정수 초. 기본값 15 · 1800 · 120 |
+
+- **종료 코드.** 0 성공 · 2 인자 오류 · 1 그 밖(감독 프로세스가 시작하지 못함, `stop` 의 없는 id · 다른 host 의 세션). 인자 오류에는 위 규칙 위반과 서비스 실행 파일이 없는 경우, `--resume` 의 세션이 없거나 · 다른 host 의 것이거나 · 아직 실행 중이거나 · 서비스 세션 id 가 없는 경우, `--resume` 과 `--provider` 를 함께 준 경우, 모르는 인자가 들어갑니다.
+- **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID`(그 세션의 sessionId) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절).
+- **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓰기 때문입니다(gemini 0.46.0 은 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 씁니다).
+- **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
+- **파일.** `$PBRIDGE_HOME/cards/`(기본 `~/.peer-bridge/cards/`, 모드 0700)에 `<sessionId>.json`(상태) · `<sessionId>.jsonl`(대화 기록) · `<sessionId>.log`(로그)를 0600 으로 둡니다. 끝난 세션의 파일은 지우지 않습니다.
+- **한계.** 턴 한 번의 시간 제한은 없습니다. 감독 프로세스가 SIGKILL 로 끝나면 그 프로세스가 띄운 서비스 프로세스와 between-turns 명령이 남을 수 있고, `pbridge cards` 는 그 세션을 `failed` · `error` · `process_gone` 으로 냅니다.
+
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
 ### MCP 도구 (9종 — Claude Code / Antigravity / Codex / Gemini CLI 공용)

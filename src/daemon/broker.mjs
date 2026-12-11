@@ -26,15 +26,7 @@ import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
 import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
-import {
-  AgyStreamWorker,
-  CcStreamWorker,
-  CodexExecWorker,
-  GeminiCliWorker,
-  MockStreamWorker,
-  killTmuxPane,
-  spawnTmuxPane,
-} from '../runtime/workers.mjs';
+import { MockStreamWorker, createHeadlessWorker, killTmuxPane, spawnTmuxPane } from '../runtime/workers.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { resolveTarget } from './resolver.mjs';
 
@@ -978,43 +970,18 @@ export class PeerBroker extends EventEmitter {
         worker = this.workerFactory({ peer, params, config: this.config });
       } else if (params.mock) {
         worker = new MockStreamWorker({ peerId: peer.peer_id, runtime });
-      } else if (runtime === 'agy') {
-        worker = new AgyStreamWorker({
+      } else {
+        worker = createHeadlessWorker({
+          runtime,
+          config: this.config,
           peerId: peer.peer_id,
-          agyBin: this.config.agyBin,
-          conversationId: sessionId,
-          model,
-          cwd,
-          env: params.env,
-        });
-      } else if (runtime === 'cc') {
-        worker = new CcStreamWorker({
-          peerId: peer.peer_id,
-          claudeBin: this.config.claudeBin,
-          model,
-          permissionMode: params.permission_mode,
-          noMcp: Boolean(params.no_mcp),
-          settingsPath: claudeSettings,
-          cwd,
-          env: params.env,
-        });
-      } else if (runtime === 'codex') {
-        worker = new CodexExecWorker({
-          peerId: peer.peer_id,
-          codexBin: this.config.codexBin,
           sessionId,
           model,
           modelProvider: codexProvider,
+          settingsPath: claudeSettings,
+          permissionMode: params.permission_mode,
+          noMcp: Boolean(params.no_mcp),
           sandboxMode: params.sandbox_mode || params.sandbox,
-          cwd,
-          env: params.env,
-        });
-      } else if (runtime === 'gemini') {
-        worker = new GeminiCliWorker({
-          peerId: peer.peer_id,
-          geminiBin: this.config.geminiBin,
-          sessionId,
-          model,
           approvalMode: params.approval_mode,
           cwd,
           env: params.env,
