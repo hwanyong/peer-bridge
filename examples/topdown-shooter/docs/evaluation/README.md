@@ -46,6 +46,32 @@
 | claude-peer | 메인 · 검토 피어의 agent loop(serve), 카드 세션의 실행기(card), 비용 집계(`claude-peer cards --json --all`) |
 | uhd-kanban | 작업 단위(카드)와 상태, 카드 세션과 메인 사이의 질문 · 결과(코멘트), 카드 세션 실행 · 이어 가기(`uk run` · `uk recover`) |
 
+### 세션 종류별 송수신 인터페이스
+
+peer-bridge 는 세션 종류마다 보내고 받는 인터페이스가 다르다. 보내는 쪽은 종류가 달라도 broker 의 JSON-RPC 메서드 `message.send` 로 모이고, broker 는 받는 쪽에 네 가지 분기 중 처음 맞는 하나로 배달한다(`src/daemon/broker.mjs` 579 · 672 · 714 · 757행). 그림과 표의 인터페이스 이름은 peer-bridge dd0b729 의 코드에서, 건수는 broker 의 `~/.peer-bridge/state.db` 를 읽기 전용으로 조회해 옮겼다(조회 명령은 12절).
+
+![peer-bridge 의 세션 종류별 송수신 인터페이스와 게임 시험의 메시지 건수](figures/interfaces.png)
+
+> 그림 설명(alt): 왼쪽에 보내는 쪽 상자 5개, 가운데에 broker, 오른쪽에 받는 쪽 상자 5개가 있는 구성도. 초록 실선은 게임 시험에서 기록이 있는 인터페이스이고 회색 점선은 0건이다. 보내는 쪽: Claude Code 대화형 세션(PreToolUse(SendMessage) 훅이 peer.resolve 뒤 message.send, 또는 MCP 도구 send_peer_message, 0건), Codex CLI · Gemini CLI · Antigravity 대화형 세션(SessionStart 훅이 peer.register, MCP 도구 send_peer_message, 0건), custom 인 claude-peer serve(peer_send 도구가 message.send, 작업 결과는 task.complete 또는 kind reply, 38건), pbridge spawn 이 띄운 워커(broker 가 송신 도구를 넣지 않는다, cc:shooter-sound 가 Bash 도구의 pbridge send --from cc:shooter-sound 로 4건), cli 인 pbridge send 와 pbridge spawn(--from cli:<이름>, monitor 20 · kanban 36 · spawner 2 로 58건). 다섯 상자 모두 broker 안의 message.send(_resolveSender, resolveTarget, messages 행 기록, 100건)로 들어간다. 그다음 루프 가드가 hop_count 가 max_hops 6 을 넘으면 LOOP_GUARD_MAX_HOPS 로, no-reply 표시가 있는 thread 에 상대가 보내면 LOOP_GUARD_NO_REPLY 로 막는다(이 시험 1건 차단). 그다음 배달 분기 네 가지를 위에서부터 보고 처음 맞는 하나로 보낸다: ① 워커가 있으면 worker.sendTurn(deliveries.channel stream-json, 6건), ② channel 구독이 있으면 channel.push(channel, 93건), ③ message.wait 대기자가 있으면 대기자에 넘긴다(wait, 0건), ④ 그 밖에는 state.db 에 둔다(queue, 0건). queue 에 둔 것은 message.poll 과 message.wait 가 꺼낸다. 받는 쪽: ① 워커의 stdin 에 stream-json turn(claude -p --input-format stream-json, agy --input-format stream-json, codex exec --json 과 exec resume --json, gemini -p "" -o stream-json, cc:shooter-sound 6건), ② custom 인 claude-peer serve 가 channel.subscribe 로 연 연결에 channel.push(shooter-main 76 · shooter-review 17), ② Claude Code 대화형 세션은 bin/pbridge-mcp.mjs 가 channel.subscribe 로 받아 notifications/claude/channel 로 세션에 넣는다(0건), ③ pbridge wait 와 MCP 도구 wait_peer_messages 로 기다리는 세션(0건), ④ 다음 훅이 message.poll 로 꺼낸다: Codex 는 SessionStart · UserPromptSubmit · PostToolUse 가 additionalContext 로, Stop 이 decision block 으로, Gemini 는 SessionStart · BeforeAgent · AfterTool 이 additionalContext 로, AfterAgent 가 decision block 으로, Antigravity 는 SessionStart · PostInvocation 이 injectSteps 로, Stop 이 decision continue 로 넣는다(0건). 아래 두 줄: 막힌 1건은 cc:shooter-sound 가 reply_expected 0 으로 답해 thread 에 no-reply 표시가 남은 뒤 메인이 같은 thread 로 보낸 메시지였다. 이 시험의 Claude Code 세션 두 개(모니터, cc:shooter-sound)는 peer-bridge 훅 · MCP 없이 Bash 도구의 pbridge send 로 보냈고, 모니터는 peer 로 등록되지 않아 받지 않았다.
+
+| 세션 종류 | 등록 | 보내기 | 받기 | 이 시험 |
+|---|---|---|---|---|
+| Claude Code 대화형 | `SessionStart` 훅 · `bin/pbridge-mcp.mjs` 가 `peer.register` | `PreToolUse(SendMessage)` 훅이 `peer.resolve` 뒤 `message.send` 로 보내고 네이티브 SendMessage 를 막는다. MCP 도구 `send_peer_message` | `bin/pbridge-mcp.mjs` 가 `channel.subscribe` 로 받은 것을 `notifications/claude/channel` 로 넣는다. `Stop` 훅은 `peer.heartbeat`(idle) | 0건. 사용자 `~/.claude` 에 훅 · MCP 서버가 설치되지 않았다 |
+| Codex CLI 대화형 | `SessionStart` 훅 | MCP 도구 `send_peer_message` | `SessionStart` · `UserPromptSubmit` · `PostToolUse` 훅이 `message.poll` 로 꺼내 `additionalContext` 로 넣는다. `Stop` 훅은 꺼낸 것이 있으면 `decision: block` | 0건 |
+| Gemini CLI 대화형 | `SessionStart` 훅 | MCP 도구 `send_peer_message` | `SessionStart` · `BeforeAgent` · `AfterTool` → `additionalContext`, `AfterAgent` → `decision: block` | 0건 |
+| Antigravity 대화형 | `SessionStart` 훅 | MCP 도구 `send_peer_message` | `SessionStart` · `PostInvocation` → `injectSteps`, `Stop` → `decision: continue` | 0건 |
+| `pbridge spawn` 이 띄운 워커(cc · agy · codex · gemini) | broker 가 띄울 때 등록한다(`exec_mode` headless, `origin` spawned) | broker 가 넣는 송신 도구가 없다. 그 CLI 의 설정에 있는 도구를 쓴다 | broker 가 `worker.sendTurn` 으로 stdin 에 stream-json turn 을 쓴다(`src/runtime/workers.mjs`) | cc:shooter-sound 가 받은 6건 · 보낸 4건. 보내기는 Bash 도구의 `pbridge send --from cc:shooter-sound` |
+| custom(claude-peer serve) | `peer.register`(runtime custom) | `peer_send` 도구 → `message.send`. 작업 결과는 `task.complete` 또는 kind reply | `channel.subscribe` 로 연 연결에 `channel.push` | shooter-main 받은 76건 · 보낸 22건, shooter-review 받은 17건 · 보낸 16건 |
+| cli(`pbridge send`) | 등록하지 않는다 | `pbridge send --from cli:<이름>` | 없다 | monitor 20건 · kanban 36건 · spawner 2건 |
+
+이 시험에서 기록이 있는 배달은 ① stream-json 과 ② channel.push 두 가지였다. `deliveries` 의 `created_at` 과 `delivered_at` 차이는 99건 모두 0초였고 queue(④)에 둔 메시지는 0건이었다. 그래서 카드 결과가 늦게 전달된 문제(O-25)는 broker 의 배달 단계가 아니라 보내기 전 단계에서 생겼다. 카드 세션 24개 가운데 `pbridge send` 를 실행한 것은 8개였고, 나머지 결과는 watch-cards 가 「답 없는 result 10분」 기준과 60초 주기로 보냈다(observations.md 의 O-25).
+
+### 게임 시험의 메시지 100건
+
+![게임 시험의 peer-bridge 송수신: 메시지 100건](figures/traffic.png)
+
+> 그림 설명(alt): 왼쪽에 보내기만 한 상자 4개, 가운데 broker, 오른쪽에 주고받은 피어 3개가 있는 구성도. 보내기만 한 쪽: 모니터 세션(Claude Code 의 Bash 도구, pbridge send --from cli:monitor, 20건), 카드 세션 k1 · k2 · k5 · k6 · k8(claude-peer card 의 run_command, pbridge send --from cli:kanban, 8건), tools/watch-cards.mjs(메인이 만든 감시 프로세스, D-32, pbridge send --from cli:kanban, 28건), pbridge spawn(cc:shooter-sound 를 띄운 명령의 첫 prompt, from cli:spawner, 2건). 가운데 broker 상자: pbridged, ~/.peer-bridge/broker.sock, JSON-RPC message.send, state.db, messages 100 · deliveries 99, 배달 지연 기록상 0초, 결과 대기는 보내기 전(O-25). 오른쪽 피어: custom:shooter-main(claude-peer serve 메인, channel.push 로 76건 받고 message.send 로 22건 보냄, 1건 차단), custom:shooter-review(claude-peer serve 검토, channel.push 로 17건 받고 message.send 로 16건 보냄: 답 10건, prompt 6건), cc:shooter-sound(pbridge spawn 이 띄운 Claude Code headless, stdin 의 stream-json turn 으로 6건 받고 Bash 도구의 pbridge send 로 4건 보냄). 아래 줄: 메인이 보낸 22건은 검토 피어 17건과 효과음 피어 5건이고 그중 1건은 broker 의 루프 가드가 LOOP_GUARD_NO_REPLY 로 막았다. 검토 피어의 답 10건은 thread 의 reply(kind reply)로 메인에 돌아왔다.
+
 ## 4. 진행
 
 ![카드 세션 시간표](figures/card-timeline.png)
@@ -285,7 +311,7 @@ claude-peer 는 Claude Agent SDK 로 만든 것이 아니다. 의존성 0개의 
 | `screens/*.ansi` | 게임 화면 캡처(`tmux capture-pane -e`) |
 | `src/build-data.mjs` | 원시 기록 · `data/cards.json` → `data/series.json` |
 | `src/charts.mjs` | `data/series.json` → `figures/card-timeline.svg` · `figures/cost.svg` |
-| `src/diagrams.mjs` | `figures/architecture.svg` · `figures/card-cycle.svg` |
+| `src/diagrams.mjs` | `figures/architecture.svg` · `figures/card-cycle.svg` · `figures/interfaces.svg` · `figures/traffic.svg`. 3절 두 그림의 건수는 아래 `sqlite3` 조회 결과를 옮겨 적은 값이다 |
 | `src/ansi.mjs` | `screens/*.ansi` → 칸 격자 SVG |
 | `src/render.mjs` | SVG → PNG(Chrome headless, 2배 해상도) |
 
@@ -303,4 +329,11 @@ node ansi.mjs ../screens/final-sandbox-explosion.ansi ../figures/game-sandbox-ex
 node render.mjs ../figures/*.svg
 rm ../figures/game-*.svg
 # 원시 기록이 있을 때만: node build-data.mjs <snapshots.jsonl>
+```
+
+3절 두 그림의 건수는 시험을 돌린 컴퓨터의 broker 데이터베이스에서 다음 조회로 얻었다. 데이터베이스는 이 저장소에 넣지 않았다.
+
+```sh
+sqlite3 -readonly -header -column ~/.peer-bridge/state.db "select from_runtime||':'||from_name as sender, to_raw, kind, status, count(*) n from messages where created_at between '2026-12-11T09:00' and '2026-12-11T18:30' group by 1,2,3,4 order by n desc;"
+sqlite3 -readonly -header -column ~/.peer-bridge/state.db "select p.runtime||':'||p.name as receiver, d.channel, count(*) n from deliveries d join messages m on m.msg_id=d.msg_id join peers p on p.peer_id=d.peer_id where m.created_at between '2026-12-11T09:00' and '2026-12-11T18:30' group by 1,2 order by n desc;"
 ```

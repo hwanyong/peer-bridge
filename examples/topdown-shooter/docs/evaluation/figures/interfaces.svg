@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1350" height="720" viewBox="0 0 1350 720" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/></marker><marker id="head-dead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc3c3d"/></marker><marker id="head-used" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00b894"/></marker></defs>
+<rect width="1350" height="720" fill="#ffffff"/>
+<text x="20" y="28" font-size="16" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge 의 세션 종류별 송수신 인터페이스와 게임 시험의 메시지 건수</text>
+<text x="20" y="47" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">초록 실선과 건수 = 게임 시험(2026-12-11)의 state.db 에 기록이 있는 인터페이스. 회색 점선 = 코드에 있으나 이 시험에서 0건. 모든 송신은 broker 의 message.send 로 모인다</text>
+<text x="20" y="74" font-size="12" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">보내는 쪽: 세션 종류와 송신 인터페이스</text>
+<text x="1000" y="74" font-size="12" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받는 쪽: 배달 분기별 수신 인터페이스</text>
+<rect x="410" y="84" width="500" height="488" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="410" y="84" width="500" height="5" rx="2" fill="#6a4ce2"/>
+<text x="420" y="107" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif"></text>
+<text x="575" y="107" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge broker(pbridged)</text>
+<text x="575" y="125" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">~/.peer-bridge/broker.sock · NDJSON JSON-RPC 2.0</text>
+<rect x="425" y="96" width="120" height="460" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="425" y="96" width="120" height="5" rx="2" fill="#6a4ce2"/>
+<text x="435" y="119" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">message.send</text>
+<text x="435" y="137" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">_resolveSender</text>
+<text x="435" y="153" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">resolveTarget</text>
+<text x="435" y="169" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">messages 행 기록</text>
+<text x="435" y="185" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 100건</text>
+<rect x="575" y="140" width="320" height="82" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="575" y="140" width="320" height="5" rx="2" fill="#dc3c3d"/>
+<text x="585" y="163" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">루프 가드</text>
+<text x="585" y="181" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">hop_count &gt; max_hops 6 → LOOP_GUARD_MAX_HOPS</text>
+<text x="585" y="197" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">no-reply thread 에 상대가 보냄 → LOOP_GUARD_NO_REPLY</text>
+<text x="585" y="213" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: 1건 차단(LOOP_GUARD_NO_REPLY)</text>
+<polyline points="545,181 573,181" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<polyline points="735,222 735,252" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="743" y="241" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">처음 맞는 분기 하나로 배달</text>
+<text x="575" y="556" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">queue 에 둔 것은 message.poll · message.wait 가 꺼낸다</text>
+<rect x="20" y="84" width="330" height="88" rx="6" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="30" y="107" font-size="13" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Claude Code 대화형 세션</text>
+<text x="30" y="125" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">PreToolUse(SendMessage) 훅 → peer.resolve</text>
+<text x="30" y="141" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">→ message.send. 또는 MCP 도구 send_peer_message</text>
+<text x="30" y="157" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 0건: ~/.claude 에 훅 · MCP 미설치</text>
+<polyline points="350,128 423,128" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="387.5" y="121" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">0건</text>
+<rect x="20" y="184" width="330" height="88" rx="6" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="30" y="207" font-size="13" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Codex CLI · Gemini CLI · Antigravity 대화형</text>
+<text x="30" y="225" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">등록: SessionStart 훅 → peer.register</text>
+<text x="30" y="241" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">보내기: MCP 도구 send_peer_message</text>
+<text x="30" y="257" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 0건</text>
+<polyline points="350,228 423,228" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="387.5" y="221" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">0건</text>
+<rect x="20" y="284" width="330" height="88" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="284" width="330" height="5" rx="2" fill="#00b894"/>
+<text x="30" y="307" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">custom: claude-peer serve</text>
+<text x="30" y="325" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer_send 도구 → message.send</text>
+<text x="30" y="341" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">작업 결과: task.complete 또는 kind reply</text>
+<text x="30" y="357" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: shooter-main 22 · shooter-review 16</text>
+<polyline points="350,328 423,328" fill="none" stroke="#00b894" stroke-width="2.5"  marker-end="url(#head-used)" />
+<text x="387.5" y="321" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">38건</text>
+<rect x="20" y="384" width="330" height="88" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="384" width="330" height="5" rx="2" fill="#00b894"/>
+<text x="30" y="407" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge spawn 이 띄운 워커</text>
+<text x="30" y="425" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">broker 는 송신 도구를 넣지 않는다</text>
+<text x="30" y="441" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: cc:shooter-sound 가 Bash 도구로</text>
+<text x="30" y="457" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge send --from cc:shooter-sound</text>
+<polyline points="350,428 423,428" fill="none" stroke="#00b894" stroke-width="2.5"  marker-end="url(#head-used)" />
+<text x="387.5" y="421" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">4건</text>
+<rect x="20" y="484" width="330" height="88" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="484" width="330" height="5" rx="2" fill="#00b894"/>
+<text x="30" y="507" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">cli: pbridge send · pbridge spawn</text>
+<text x="30" y="525" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">--from cli:&lt;이름&gt;, 등록하지 않은 이름</text>
+<text x="30" y="541" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: monitor 20 · kanban 36 · spawner 2</text>
+<text x="30" y="557" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받는 인터페이스 없음(peer 가 아니다)</text>
+<polyline points="350,528 423,528" fill="none" stroke="#00b894" stroke-width="2.5"  marker-end="url(#head-used)" />
+<text x="387.5" y="521" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">58건</text>
+<rect x="575" y="254" width="320" height="56" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="575" y="254" width="320" height="5" rx="2" fill="#6a4ce2"/>
+<text x="585" y="277" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">① 워커 있음 → worker.sendTurn</text>
+<text x="585" y="295" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">deliveries.channel = stream-json · 6건</text>
+<polyline points="605,310 605,326" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="613" y="323" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">없으면</text>
+<rect x="575" y="328" width="320" height="56" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="575" y="328" width="320" height="5" rx="2" fill="#6a4ce2"/>
+<text x="585" y="351" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">② channel 구독 있음 → channel.push</text>
+<text x="585" y="369" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">deliveries.channel = channel · 93건</text>
+<polyline points="605,384 605,400" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="613" y="397" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">없으면</text>
+<rect x="575" y="402" width="320" height="56" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="575" y="402" width="320" height="5" rx="2" fill="#6a4ce2"/>
+<text x="585" y="425" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">③ message.wait 대기 있음 → 대기자</text>
+<text x="585" y="443" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">deliveries.channel = wait · 0건</text>
+<polyline points="605,458 605,474" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="613" y="471" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">없으면</text>
+<rect x="575" y="476" width="320" height="56" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="575" y="476" width="320" height="5" rx="2" fill="#6a4ce2"/>
+<text x="585" y="499" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">④ 그 밖 → state.db 에 둔다</text>
+<text x="585" y="517" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">deliveries.channel = queue · 0건</text>
+<rect x="1000" y="84" width="330" height="122" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="1000" y="84" width="330" height="5" rx="2" fill="#00b894"/>
+<text x="1010" y="107" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">① 워커의 stdin 에 turn</text>
+<text x="1010" y="125" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">cc: claude -p --input-format stream-json</text>
+<text x="1010" y="141" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">agy: agy --input-format stream-json</text>
+<text x="1010" y="157" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">codex: codex exec --json · exec resume --json</text>
+<text x="1010" y="173" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">gemini: gemini -p "" -o stream-json</text>
+<text x="1010" y="189" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: cc:shooter-sound 6건</text>
+<rect x="1000" y="218" width="330" height="80" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="1000" y="218" width="330" height="5" rx="2" fill="#00b894"/>
+<text x="1010" y="241" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">② custom: claude-peer serve</text>
+<text x="1010" y="259" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">channel.subscribe 로 연 연결에 channel.push</text>
+<text x="1010" y="275" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험: shooter-main 76 · shooter-review 17</text>
+<rect x="1000" y="310" width="330" height="90" rx="6" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="1010" y="333" font-size="13" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">② Claude Code 대화형 세션</text>
+<text x="1010" y="351" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">bin/pbridge-mcp.mjs 가 channel.subscribe</text>
+<text x="1010" y="367" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">→ notifications/claude/channel 로 세션에 넣음</text>
+<text x="1010" y="383" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 0건</text>
+<rect x="1000" y="412" width="330" height="72" rx="6" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="1010" y="435" font-size="13" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">③ 기다리는 세션</text>
+<text x="1010" y="453" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge wait · MCP 도구 wait_peer_messages</text>
+<text x="1010" y="469" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 0건</text>
+<rect x="1000" y="496" width="330" height="152" rx="6" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="1010" y="519" font-size="13" fill="#666666" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">④ 다음 훅이 message.poll</text>
+<text x="1010" y="537" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Codex: SessionStart · UserPromptSubmit · PostToolUse</text>
+<text x="1010" y="553" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">→ additionalContext, Stop → decision block</text>
+<text x="1010" y="569" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Gemini: SessionStart · BeforeAgent · AfterTool</text>
+<text x="1010" y="585" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">→ additionalContext, AfterAgent → decision block</text>
+<text x="1010" y="601" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Antigravity: SessionStart · PostInvocation</text>
+<text x="1010" y="617" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">→ injectSteps, Stop → decision continue</text>
+<text x="1010" y="633" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험 0건</text>
+<polyline points="895,282 920,282 920,145 998,145" fill="none" stroke="#00b894" stroke-width="2.5"  marker-end="url(#head-used)" />
+<text x="958" y="138" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">6건</text>
+<polyline points="895,350 945,350 945,258 998,258" fill="none" stroke="#00b894" stroke-width="2.5"  marker-end="url(#head-used)" />
+<text x="958" y="251" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">93건</text>
+<polyline points="895,362 998,362" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="947.5" y="377" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">0건</text>
+<polyline points="895,430 998,430" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="947.5" y="423" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">0건</text>
+<polyline points="895,504 998,504" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="947.5" y="497" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">0건</text>
+<text x="20" y="684" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">루프 가드에 막힌 1건: cc:shooter-sound 가 답을 기다리지 않는 메시지(reply_expected 0)로 답해 thread 에 no-reply 표시가 남았고, 메인이 같은 thread 로 다시 보낸 메시지가 막혔다</text>
+<text x="20" y="702" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">이 시험의 Claude Code 세션 두 개(모니터 · cc:shooter-sound)는 peer-bridge 훅 · MCP 없이 Bash 도구의 pbridge send 로 보냈다. 모니터는 peer 로 등록되지 않아 받지 않았다</text>
+</svg>

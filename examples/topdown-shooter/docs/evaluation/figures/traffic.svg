@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="640" viewBox="0 0 1160 640" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/></marker><marker id="head-dead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc3c3d"/></marker><marker id="head-used" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00b894"/></marker></defs>
+<rect width="1160" height="640" fill="#ffffff"/>
+<text x="20" y="28" font-size="16" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">게임 시험의 peer-bridge 송수신: 메시지 100건(2026-12-11 09:16 ~ 18:02 UTC)</text>
+<text x="20" y="47" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">숫자는 broker 의 state.db 에 남은 messages 건수다. 받는 쪽 배달 방식(deliveries.channel)은 channel 93건 · stream-json 6건이었다.</text>
+<rect x="410" y="80" width="230" height="500" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="410" y="80" width="230" height="5" rx="2" fill="#6a4ce2"/>
+<text x="420" y="103" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge broker</text>
+<text x="420" y="121" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridged(로컬 데몬)</text>
+<text x="420" y="137" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">~/.peer-bridge/broker.sock</text>
+<text x="420" y="153" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">JSON-RPC: message.send</text>
+<text x="420" y="169" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">state.db</text>
+<text x="420" y="185" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">messages 100 · deliveries 99</text>
+<text x="420" y="201" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">배달 지연: 기록상 0초</text>
+<text x="420" y="217" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">(결과 대기는 보내기 전, O-25)</text>
+<rect x="20" y="80" width="270" height="70" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="80" width="270" height="5" rx="2" fill="#257de0"/>
+<text x="30" y="103" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">모니터 세션</text>
+<text x="30" y="121" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Claude Code(이 대화)의 Bash 도구</text>
+<text x="30" y="137" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge send --from cli:monitor</text>
+<polyline points="290,115 408,115" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="350" y="108" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">20건</text>
+<rect x="20" y="200" width="270" height="70" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="200" width="270" height="5" rx="2" fill="#f47230"/>
+<text x="30" y="223" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 세션 k1 · k2 · k5 · k6 · k8</text>
+<text x="30" y="241" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer card 의 run_command</text>
+<text x="30" y="257" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge send --from cli:kanban</text>
+<polyline points="290,235 408,235" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="350" y="228" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">8건</text>
+<rect x="20" y="320" width="270" height="70" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="320" width="270" height="5" rx="2" fill="#f47230"/>
+<text x="30" y="343" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">tools/watch-cards.mjs</text>
+<text x="30" y="361" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인이 만든 감시 프로세스(D-32)</text>
+<text x="30" y="377" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge send --from cli:kanban</text>
+<polyline points="290,355 408,355" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="350" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">28건</text>
+<rect x="20" y="440" width="270" height="70" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="440" width="270" height="5" rx="2" fill="#257de0"/>
+<text x="30" y="463" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridge spawn</text>
+<text x="30" y="481" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">cc:shooter-sound 를 띄운 명령의 첫 prompt</text>
+<text x="30" y="497" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">from cli:spawner</text>
+<polyline points="290,475 408,475" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="350" y="468" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">2건</text>
+<rect x="790" y="80" width="350" height="130" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="790" y="80" width="350" height="5" rx="2" fill="#00b894"/>
+<text x="800" y="103" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">custom:shooter-main</text>
+<text x="800" y="121" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer serve(메인)</text>
+<text x="800" y="137" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받기: channel.subscribe 로 연 연결에 channel.push</text>
+<text x="800" y="153" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">보내기: peer_send 도구 → message.send</text>
+<text x="800" y="169" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받은 76건 · 보낸 22건(1건 차단)</text>
+<rect x="790" y="270" width="350" height="130" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="790" y="270" width="350" height="5" rx="2" fill="#00b894"/>
+<text x="800" y="293" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">custom:shooter-review</text>
+<text x="800" y="311" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer serve(검토)</text>
+<text x="800" y="327" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받기: channel.push</text>
+<text x="800" y="343" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">보내기: 답(reply) 10건 · prompt 6건</text>
+<text x="800" y="359" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받은 17건</text>
+<rect x="790" y="450" width="350" height="130" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="790" y="450" width="350" height="5" rx="2" fill="#00b894"/>
+<text x="800" y="473" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">cc:shooter-sound</text>
+<text x="800" y="491" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Claude Code headless(pbridge spawn 이 띄움)</text>
+<text x="800" y="507" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받기: stdin 의 stream-json turn</text>
+<text x="800" y="523" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">보내기: Bash 도구의 pbridge send</text>
+<text x="800" y="539" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">받은 6건 · 보낸 4건</text>
+<polyline points="640,115 788,115" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="108" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">channel.push 76건</text>
+<polyline points="790,165 642,165" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="158" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">message.send 22건</text>
+<polyline points="640,305 788,305" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="298" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">channel.push 17건</text>
+<polyline points="790,355 642,355" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">message.send 16건</text>
+<polyline points="640,485 788,485" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="478" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">stream-json 6건</text>
+<polyline points="790,535 642,535" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="715" y="528" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">pbridge send 4건</text>
+<text x="20" y="620" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인이 보낸 22건: 검토 피어 17 · 효과음 피어 5(그중 1건은 broker 의 루프 가드가 LOOP_GUARD_NO_REPLY 로 막았다). 검토 피어의 답 10건은 thread 의 reply(kind reply)로 메인에 돌아왔다</text>
+</svg>
