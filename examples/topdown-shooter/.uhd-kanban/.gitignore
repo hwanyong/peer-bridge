@@ -1,0 +1,9 @@
+# uhd-kanban 이 관리하는 파일이다. 실행 중에 만드는 파일이라 추적하지 않는다. 내용이 다르면 uk 가 다시 쓴다.
+lock/
+lock.new-*
+lock.old-*
+lock.break-*
+main.json
+outbox/
+message-log/
+turns/

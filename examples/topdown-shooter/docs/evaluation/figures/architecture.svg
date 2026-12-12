@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/></marker><marker id="head-dead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc3c3d"/></marker></defs>
+<rect width="1160" height="720" fill="#ffffff"/>
+<text x="20" y="28" font-size="16" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">게임 시험의 구성 요소와 연결 통로</text>
+<text x="20" y="47" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">상자 윗변의 색 = 역할(파랑 모니터 · 보라 메시지 중계 · 초록 claude-peer/Claude Code 피어 · 주황 uhd-kanban). 빨간 점선 = 이 시험에서 쓰이지 않은 배달 통로</text>
+<rect x="20" y="70" width="220" height="50" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="70" width="220" height="5" rx="2" fill="#257de0"/>
+<text x="30" y="93" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">사용자</text>
+<text x="30" y="111" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">요청 · 결정 · 게임 시험</text>
+<rect x="20" y="160" width="220" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="160" width="220" height="5" rx="2" fill="#257de0"/>
+<text x="30" y="183" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">모니터 세션</text>
+<text x="30" y="201" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Claude Code (이 대화)</text>
+<text x="30" y="217" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인을 띄우고 지켜봄 · 전달만</text>
+<rect x="20" y="262" width="220" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="262" width="220" height="5" rx="2" fill="#00b894"/>
+<text x="30" y="285" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">검토 피어</text>
+<text x="30" y="303" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">custom:shooter-review</text>
+<text x="30" y="319" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer serve</text>
+<rect x="20" y="364" width="220" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="20" y="364" width="220" height="5" rx="2" fill="#00b894"/>
+<text x="30" y="387" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">효과음 피어</text>
+<text x="30" y="405" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">cc:shooter-sound</text>
+<text x="30" y="421" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">Claude Code · ElevenLabs 커넥터</text>
+<rect x="330" y="160" width="170" height="270" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="330" y="160" width="170" height="5" rx="2" fill="#6a4ce2"/>
+<text x="340" y="183" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge broker</text>
+<text x="340" y="201" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">pbridged (로컬 데몬)</text>
+<text x="340" y="217" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">피어 등록 · thread</text>
+<text x="340" y="233" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">한 thread 최대 6 hop</text>
+<text x="340" y="249" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메시지 로그</text>
+<rect x="590" y="200" width="250" height="98" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="590" y="200" width="250" height="5" rx="2" fill="#00b894"/>
+<text x="600" y="223" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인</text>
+<text x="600" y="241" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">custom:shooter-main</text>
+<text x="600" y="257" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer serve · Opus 5.5</text>
+<text x="600" y="273" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">기획 · 설계 · 카드 · 검토 · 커밋</text>
+<rect x="940" y="70" width="200" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="940" y="70" width="200" height="5" rx="2" fill="#c2c2c2"/>
+<text x="950" y="93" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">git 저장소</text>
+<text x="950" y="111" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge-demo-shooter</text>
+<text x="950" y="127" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">커밋은 메인만(D-03)</text>
+<rect x="330" y="520" width="200" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="330" y="520" width="200" height="5" rx="2" fill="#f47230"/>
+<text x="340" y="543" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">tools/watch-cards.mjs</text>
+<text x="340" y="561" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인이 만든 감시 프로세스</text>
+<text x="340" y="577" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">60초마다 읽기(D-32)</text>
+<rect x="590" y="520" width="250" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="590" y="520" width="250" height="5" rx="2" fill="#f47230"/>
+<text x="600" y="543" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">uhd-kanban 보드</text>
+<text x="600" y="561" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">kanban/*.md · uk 명령</text>
+<text x="600" y="577" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 · 코멘트(question · result)</text>
+<rect x="940" y="520" width="200" height="66" rx="6" fill="#f4f6f8" stroke="#c2c2c2" stroke-width="1" />
+<rect x="940" y="520" width="200" height="5" rx="2" fill="#00b894"/>
+<text x="950" y="543" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 세션</text>
+<text x="950" y="561" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">claude-peer card</text>
+<text x="950" y="577" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">동시 최대 3개 · 카드 한도 $8</text>
+<rect x="940" y="640" width="200" height="56" rx="6" fill="#f4f6f8" stroke="#dc3c3d" stroke-width="1" stroke-dasharray="5 4"/>
+
+<text x="950" y="663" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">.uhd-kanban/outbox</text>
+<text x="950" y="681" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">꺼내 보낼 mod 가 없음(O-25)</text>
+<polyline points="130,120 130,158" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="138" y="143" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">채팅</text>
+<polyline points="240,193 328,193" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="284" y="186" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">pbridge send</text>
+<polyline points="240,295 328,295" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" marker-start="url(#head)"/>
+<text x="284" y="288" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer_send</text>
+<polyline points="240,397 328,397" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" marker-start="url(#head)"/>
+<text x="284" y="390" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer_send</text>
+<polyline points="500,249 588,249" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" marker-start="url(#head)"/>
+<text x="544" y="242" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">task · reply</text>
+<polyline points="800,200 800,103 938,103" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="806" y="160" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 단위 커밋</text>
+<polyline points="715,298 715,518" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="722" y="400" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk add · uk comment</text>
+<text x="722" y="415" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk run · uk move</text>
+<polyline points="840,540 938,540" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="889" y="533" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk run</text>
+<polyline points="938,570 842,570" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="889" y="584" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk comment</text>
+<polyline points="1060,518 1060,138" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="1066" y="330" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">파일 쓰기</text>
+<text x="1066" y="345" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">(커밋 안 함)</text>
+<polyline points="588,553 532,553" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="560" y="546" font-size="11" fill="#666666" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">읽기</text>
+<polyline points="430,518 430,432" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="437" y="470" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">pbridge send</text>
+<text x="437" y="485" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">--from cli:kanban</text>
+<polyline points="1040,588 1040,638" fill="none" stroke="#dc3c3d" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head-dead)" />
+<text x="1047" y="618" font-size="11" fill="#dc3c3d" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">알림 적음</text>
+</svg>

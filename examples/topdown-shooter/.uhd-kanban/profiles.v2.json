@@ -1,0 +1,19 @@
+{
+  "models": {
+    "top": { "cli": "fable", "agent": "fable", "ultracode": true },
+    "deep": { "cli": "opus", "agent": "opus", "ultracode": true },
+    "standard": { "cli": "sonnet", "agent": "sonnet", "ultracode": true },
+    "fast": { "cli": "haiku", "agent": "haiku", "ultracode": true },
+    "user": { "cli": null, "agent": null, "ultracode": null }
+  },
+  "effort": {
+    "cli": ["low", "medium", "high", "xhigh", "max"],
+    "agent": ["low", "medium", "high", "xhigh", "max"]
+  },
+  "services": {
+    "claude-peer": { "models": { "sonnet": { "model": "sonnet" }, "opus": { "model": "opus" }, "fable": { "model": "fable" }, "haiku": { "model": "haiku" } }, "effort": ["low", "medium", "high", "xhigh", "max"] },
+    "agy": { "models": {}, "effort": ["none", "low", "medium", "high", "xhigh", "max"] },
+    "codex": { "models": {}, "effort": [] },
+    "gemini": { "models": {}, "effort": [] }
+  }
+}

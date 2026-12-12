@@ -1,0 +1,33 @@
+{
+  "format": 2,
+  "locale": "ko",
+  "columns": [
+    { "dir": "1-to-do", "status": "to-do", "types": ["task", "bug", "decision"] },
+    { "dir": "2-in-progress", "status": "in-progress", "types": ["task", "bug", "decision"] },
+    { "dir": "3-in-review", "status": "in-review", "types": ["task", "bug"] },
+    { "dir": "4-done", "status": "done", "types": ["task", "bug", "decision", "milestone"] },
+    { "dir": "5-decided", "status": "decided", "types": ["decision"] },
+    { "dir": "6-planned", "status": "planned", "types": ["milestone"] },
+    { "dir": "7-implemented", "status": "implemented", "types": ["decision"] },
+    { "dir": "8-cancelled", "status": "cancelled", "types": ["task", "bug", "decision"] },
+    { "dir": "9-active", "status": "active", "types": ["milestone"] }
+  ],
+  "initial": { "task": "to-do", "bug": "to-do", "decision": "to-do", "milestone": "planned" },
+  "ids": { "start": 1 },
+  "order": { "width": 4, "step": 10 },
+  "dependencies": { "gate": ["in-progress", "in-review", "done"], "resolved": ["done", "decided", "implemented"], "abandoned": ["cancelled"] },
+  "comments": { "kinds": ["question", "answer", "decision", "result", "progress", "report", "correction", "assign", "handoff", "pause", "done-evidence", "user-answer", "user-decision"] },
+  "archive": { "columns": ["done"], "after_days": 7, "dir": "archived" },
+  "run": {
+    "status": "in-progress",
+    "finish": { "task": "in-review", "bug": "in-review", "decision": "decided" },
+    "max_parallel": 3,
+    "env": {
+      "CLAUDE_PEER_CARD_MAX_BUDGET_USD": "8",
+      "CLAUDE_PEER_CARD_MAX_TURNS": "200",
+      "CLAUDE_PEER_MAX_TOKENS": "32000",
+      "DOGHOODIE_AGENT_SHELL": "off"
+    }
+  },
+  "monitor": { "interval_seconds": 60 }
+}

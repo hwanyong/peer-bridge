@@ -1,0 +1,13 @@
+{
+  "name": "peer-bridge-demo-shooter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "터미널 탑다운 슈팅 게임",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

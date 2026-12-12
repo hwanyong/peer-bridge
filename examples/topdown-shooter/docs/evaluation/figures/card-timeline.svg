@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">
+<rect width="900" height="560" fill="#ffffff"/>
+<text x="16.0" y="24.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">카드 세션 실행 구간(UTC, 2026-12-11)</text>
+<text x="16.0" y="42.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">막대 하나 = claude-peer card 세션 하나, 색 = 끝난 이유. 오른쪽 수 = 카드별 비용 합(claude-peer 값)</text>
+<rect x="16" y="54" width="10" height="10" rx="2" fill="#0aac23"/>
+<text x="30.0" y="63.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">정상 종료</text>
+<rect x="101" y="54" width="10" height="10" rx="2" fill="#fbb315"/>
+<text x="115.0" y="63.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">대기 시간 초과</text>
+<rect x="213" y="54" width="10" height="10" rx="2" fill="#f18a59"/>
+<text x="227.0" y="63.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">카드 한도 $8</text>
+<rect x="325" y="54" width="10" height="10" rx="2" fill="#dc3c3d"/>
+<text x="339.0" y="63.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">네트워크 오류</text>
+<line x1="276.42857142857144" x2="276.42857142857144" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="276.4" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">11:00</text>
+<line x1="365" x2="365" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="365.0" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">12:00</text>
+<line x1="453.57142857142856" x2="453.57142857142856" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="453.6" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">13:00</text>
+<line x1="542.1428571428571" x2="542.1428571428571" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="542.1" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">14:00</text>
+<line x1="630.7142857142858" x2="630.7142857142858" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="630.7" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">15:00</text>
+<line x1="719.2857142857142" x2="719.2857142857142" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="719.3" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">16:00</text>
+<line x1="807.8571428571429" x2="807.8571428571429" y1="128" y2="508" stroke="#e7e7e7" stroke-width="1"/>
+<text x="807.9" y="524.0" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">17:00</text>
+<line x1="210" x2="830" y1="508" y2="508" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="320.7142857142857" x2="320.7142857142857" y1="95" y2="508" stroke="#666666" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="323.7" y="92.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">11:30 API 사용 한도</text>
+<line x1="416.42063492063494" x2="416.42063492063494" y1="109" y2="508" stroke="#666666" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="419.4" y="106.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">12:34 사용자 요청(게임 시험 뒤)</text>
+<line x1="508.6579365079365" x2="508.6579365079365" y1="123" y2="508" stroke="#666666" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="511.7" y="120.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">13:37 멀티플레이 지시</text>
+<text x="16.0" y="142.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k1</text>
+<text x="50.0" y="142.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">기반(터미널 · 셀 버퍼 · 루프)</text>
+<text x="884.0" y="142.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$7.31</text>
+<rect x="225.5" y="132" width="31.3" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="162.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k2</text>
+<text x="50.0" y="162.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">입력과 조작 값</text>
+<text x="884.0" y="162.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$1.11</text>
+<rect x="276.2" y="152" width="9.8" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="182.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k3</text>
+<text x="50.0" y="182.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">맵 · 충돌 · 카메라</text>
+<text x="884.0" y="182.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$0.96</text>
+<rect x="276.2" y="172" width="7.8" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="202.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k4</text>
+<text x="50.0" y="202.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">효과 엔진</text>
+<text x="884.0" y="202.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$1.20</text>
+<rect x="298.4" y="192" width="10.5" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="222.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k5</text>
+<text x="50.0" y="222.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">플레이어 · 무기 · 탄환</text>
+<text x="884.0" y="222.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$4.29</text>
+<rect x="298.4" y="212" width="17.2" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="242.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k6</text>
+<text x="50.0" y="242.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">HUD · 미니맵</text>
+<text x="884.0" y="242.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$1.26</text>
+<rect x="298.5" y="232" width="9.9" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="262.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k7</text>
+<text x="50.0" y="262.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">효과 레시피</text>
+<text x="884.0" y="262.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$0.87</text>
+<rect x="366.5" y="252" width="7.6" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="282.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k8</text>
+<text x="50.0" y="282.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">적 · AI · 스폰</text>
+<text x="884.0" y="282.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$1.22</text>
+<rect x="366.5" y="272" width="8.6" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="302.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k9</text>
+<text x="50.0" y="302.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">폭발 · 수류탄 · 로켓 · 조준</text>
+<text x="884.0" y="302.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$3.44</text>
+<rect x="366.6" y="292" width="15.9" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="322.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k10</text>
+<text x="50.0" y="322.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">무기 출현과 픽업</text>
+<text x="884.0" y="322.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$0.72</text>
+<rect x="393.2" y="312" width="46.7" height="12" rx="3" fill="#fbb315" stroke="#ffffff" stroke-width="1"/>
+<rect x="454.1" y="312" width="3.0" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="460.7" y="322.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">대기 시간 초과 · 세션 2개</text>
+<text x="16.0" y="342.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k11</text>
+<text x="50.0" y="342.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">통합 · 밸런스 · 성능</text>
+<text x="884.0" y="342.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$17.00</text>
+<rect x="687.2" y="332" width="38.6" height="12" rx="3" fill="#f18a59" stroke="#ffffff" stroke-width="1"/>
+<rect x="728.4" y="332" width="3.8" height="12" rx="3" fill="#dc3c3d" stroke="#ffffff" stroke-width="1"/>
+<rect x="734.6" y="332" width="18.5" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<rect x="771.0" y="332" width="17.7" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="681.2" y="342.0" font-size="11" fill="#666666" text-anchor="end" font-weight="400">카드 한도 $8 · 네트워크 오류 · 세션 4개</text>
+<text x="16.0" y="362.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k12</text>
+<text x="50.0" y="362.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">README · 문서</text>
+<text x="884.0" y="362.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$1.05</text>
+<rect x="810.1" y="352" width="5.6" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<line x1="16" x2="884" y1="368" y2="368" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="2 2"/>
+<text x="16.0" y="382.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k13</text>
+<text x="50.0" y="382.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">연사 무기 표시</text>
+<text x="884.0" y="382.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$0.33</text>
+<rect x="472.0" y="372" width="3.0" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="402.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k14</text>
+<text x="50.0" y="402.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">소리</text>
+<text x="884.0" y="402.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$6.08</text>
+<rect x="505.8" y="392" width="17.0" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<rect x="545.4" y="392" width="4.4" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="422.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k15</text>
+<text x="50.0" y="422.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">모래주머니</text>
+<text x="884.0" y="422.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$0.88</text>
+<rect x="472.0" y="412" width="8.8" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="442.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k16</text>
+<text x="50.0" y="442.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">편 구분</text>
+<text x="884.0" y="442.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$3.60</text>
+<rect x="567.0" y="432" width="13.4" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="462.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k17</text>
+<text x="50.0" y="462.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">플레이어 목록</text>
+<text x="884.0" y="462.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$6.28</text>
+<rect x="597.5" y="452" width="22.4" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="482.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k18</text>
+<text x="50.0" y="482.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">서버 · 프로토콜 · 보안</text>
+<text x="884.0" y="482.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$2.94</text>
+<rect x="534.6" y="472" width="16.2" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="502.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">k19</text>
+<text x="50.0" y="502.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">클라이언트 · 로비</text>
+<text x="884.0" y="502.0" font-size="11" fill="#191919" text-anchor="end" font-weight="400">$6.93</text>
+<rect x="639.1" y="492" width="30.4" height="12" rx="3" fill="#0aac23" stroke="#ffffff" stroke-width="1"/>
+<text x="16.0" y="544.0" font-size="11" fill="#666666" text-anchor="start" font-weight="400">k13 아래 = 사용자 요청으로 더한 카드. 세션이 여럿인 카드는 멈추거나 실패한 뒤 메인이 uk recover 로 이어 간 것이다</text>
+</svg>

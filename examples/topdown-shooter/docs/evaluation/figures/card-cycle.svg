@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="660" viewBox="0 0 1060 660" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/></marker><marker id="head-dead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc3c3d"/></marker></defs>
+<rect width="1060" height="660" fill="#ffffff"/>
+<text x="20" y="28" font-size="16" fill="#191919" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 한 바퀴의 메시지 순서: k17 플레이어 목록(UTC, 2026-12-11)</text>
+<text x="20" y="47" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">시각은 카드 파일 코멘트 머리 줄(at=)과 pbridge logs, git 커밋 시각이다. 세로 간격은 시간에 비례하지 않는다</text>
+<rect x="35" y="62" width="170" height="40" rx="6" fill="#f4f6f8" stroke="#c2c2c2"/>
+<text x="120" y="80" font-size="12" fill="#191919" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인</text>
+<text x="120" y="95" font-size="10" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">custom:shooter-main</text>
+<line x1="120" x2="120" y1="102" y2="620" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="245" y="62" width="170" height="40" rx="6" fill="#f4f6f8" stroke="#c2c2c2"/>
+<text x="330" y="80" font-size="12" fill="#191919" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">uhd-kanban 보드</text>
+<text x="330" y="95" font-size="10" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">kanban/*.md</text>
+<line x1="330" x2="330" y1="102" y2="620" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="455" y="62" width="170" height="40" rx="6" fill="#f4f6f8" stroke="#c2c2c2"/>
+<text x="540" y="80" font-size="12" fill="#191919" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">카드 세션 k17</text>
+<text x="540" y="95" font-size="10" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">461b10b9</text>
+<line x1="540" x2="540" y1="102" y2="620" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="665" y="62" width="170" height="40" rx="6" fill="#f4f6f8" stroke="#c2c2c2"/>
+<text x="750" y="80" font-size="12" fill="#191919" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">watch-cards</text>
+<text x="750" y="95" font-size="10" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">tools/watch-cards.mjs</text>
+<line x1="750" x2="750" y1="102" y2="620" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="865" y="62" width="170" height="40" rx="6" fill="#f4f6f8" stroke="#c2c2c2"/>
+<text x="950" y="80" font-size="12" fill="#191919" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">peer-bridge</text>
+<text x="950" y="95" font-size="10" fill="#666666" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">pbridged</text>
+<line x1="950" x2="950" y1="102" y2="620" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="20" y="134" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">14:37:30</text>
+<polyline points="120,130 328,130" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="225" y="124" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk run k17 (c1 assign)</text>
+<text x="20" y="174" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">14:37</text>
+<polyline points="330,170 538,170" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="435" y="164" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">claude-peer card 시작</text>
+<text x="20" y="214" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">14:40:24</text>
+<polyline points="540,210 332,210" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="435" y="204" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">c2 progress</text>
+<text x="20" y="254" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">14:46:33</text>
+<polyline points="540,250 332,250" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="435" y="244" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">c3 progress</text>
+<text x="20" y="294" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">14:52:24</text>
+<polyline points="540,290 332,290" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="435" y="284" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">c4 result · 세션 끝 $6.28</text>
+<rect x="60" y="314" width="950" height="26" rx="4" fill="#fdecea"/>
+<text x="535" y="332" font-size="12" fill="#dc3c3d" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">메인은 알림이 올 때까지 결과를 모른다: 11분 01초</text>
+<text x="20" y="374" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:03:25</text>
+<polyline points="750,370 332,370" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)" />
+<text x="540" y="364" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">읽기: 답 없는 result 10분</text>
+<text x="20" y="414" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:03:25</text>
+<polyline points="750,410 948,410" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="850" y="404" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">pbridge send --from cli:kanban</text>
+<text x="20" y="454" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:03</text>
+<polyline points="950,450 122,450" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="535" y="444" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">task: 「k17 c4 result 가 11분째」</text>
+<text x="20" y="494" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:04:01</text>
+<rect x="114" y="478" width="12" height="24" fill="#00b894" opacity="0.5"/>
+<text x="134" y="494" font-size="11" fill="#191919" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">시나리오 다시 실행 · 커밋 2af26b5</text>
+<text x="20" y="534" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:05:25</text>
+<polyline points="120,530 328,530" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="225" y="524" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">c5 done-evidence · done 으로</text>
+<text x="20" y="574" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="ui-monospace, Menlo, monospace">15:05</text>
+<polyline points="120,570 328,570" fill="none" stroke="#8a8a8a" stroke-width="1.5"  marker-end="url(#head)" />
+<text x="225" y="564" font-size="11" fill="#191919" text-anchor="middle" font-weight="400" font-family="ui-monospace, Menlo, monospace">uk run k19</text>
+<text x="20" y="646" font-size="11" fill="#666666" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif">k17 카드 세션은 카드 지시문(「메인 세션에 따로 메시지를 보내지 않는다」)을 따라 직접 알리지 않았다. 카드 결과 22건의 대기: 중앙값 12.2분, 최소 2.1분, 최대 39.0분(O-25)</text>
+</svg>
