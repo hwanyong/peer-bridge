@@ -254,7 +254,7 @@ claude-peer 는 Claude Agent SDK 로 만든 것이 아니다. 의존성 0개의 
 
 이 보고서는 B 를 권했다. 이 시험에서 가장 비싼 몫이 메인(긴 thread)이었고, SDK 가 바로 해결하는 것(O-16 · compact)이 그 자리에 있기 때문이다.
 
-**사용자 결정(2026-12-11): A. 엔진을 두 개 두지 않고 SDK 로 교체한다.** 교체 전략은 claude-peer 저장소의 [`docs/03-agent-sdk-migration.md`](https://github.com/hwanyong/claude-peer/blob/main/docs/03-agent-sdk-migration.md) 에 있다. 그 문서를 쓰면서 SDK 0.3.341 을 실행해 위 A 행의 미확인 항목 가운데 세 가지를 쟀다: 재시도(기본값에서 연결 거부를 183초 동안 다시 시도), Bash 자식 환경(`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` 이면 API 키가 빠지고 `CLAUDE_*` 변수 13개는 남는다), 대화 기록(SDK 세션 파일이 uhd-kanban 실행기 계약 4절 형식과 같다). 설치 크기는 372 MB 였다.
+**사용자 결정(2026-12-11): A. 엔진을 두 개 두지 않고 SDK 로 교체한다.** 교체 전략은 claude-peer 저장소의 [`docs/03-agent-sdk-migration.md`](https://github.com/hwanyong/claude-peer/blob/main/docs/03-agent-sdk-migration.md) 에 있다. 그 문서를 쓰면서 SDK 0.3.341 을 실행해 위 A 행의 미확인 항목 가운데 세 가지를 쟀다: 재시도(기본값에서 연결 거부를 183초 동안 다시 시도), Bash 자식 환경(`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` 이면 API 키가 빠지고 `CLAUDE_*` 변수 13개는 남는다), 대화 기록(SDK 세션 파일이 uhd-kanban 실행기 계약 4절 형식과 같다). 설치 크기는 372 MB 였다. 또 SDK 세션에는 Claude Code 의 `ListAgents` · `SendMessage` 도구가 있어서, 사용자의 설정 폴더(`~/.claude`)로 띄우면 이 Mac 의 Claude Code 세션 8개를 보고 그중 한 세션에 메시지를 보냈다.
 
 ## 11. 결정
 
