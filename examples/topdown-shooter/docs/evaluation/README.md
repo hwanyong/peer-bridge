@@ -155,7 +155,7 @@
 | O-11 | 메인은 메시지 하나를 task 하나로 처리하고 다음 단계를 스스로 시작할 수단이 없다 | 미해결. 메인이 만든 watch-cards 가 이 시험에서 대신했다(B-05) |
 | O-12 | peer-bridge 는 한 thread 의 모든 메시지를 hop 으로 세어 일곱 번째 메시지를 `LOOP_GUARD_MAX_HOPS` 로 막는다 | 미해결. 모니터가 thread 이름을 바꿔 피했다(`orchestration` ~ `orchestration-6`) |
 | O-15 · O-17 | 받은 `thread_id` 를 그대로 다시 쓰면 상대의 reply 가 붙어 막히거나, 상대의 prompt 가 부른 쪽 히스토리에서 실행될 수 있었다 | 0.2.1 이 고쳤다(claude-peer 검토 카드 k57) |
-| O-25 | 카드 결과가 메인에 직접 전달되지 않았다. uhd-kanban 카드 지시문(`lib/messages/ko.mjs:188` `prompt.deliveryTurn`)이 「메인 세션에 따로 메시지를 보내지 않는다」고 적어 프로젝트 규약 D-11 의 `pbridge send` 를 24개 세션 중 8개만 실행했고, uhd-kanban 이 알림을 적는 `.uhd-kanban/outbox/` 는 메인 Claude Code 세션의 mod 가 꺼내는데 이 시험의 메인은 claude-peer 였다(보내지 못한 파일 10개) | 미해결 |
+| O-25 | 카드 결과가 메인에 직접 전달되지 않았다. uhd-kanban 카드 지시문(`lib/messages/ko.mjs:188` `prompt.deliveryTurn`)이 「메인 세션에 따로 메시지를 보내지 않는다」고 적어 프로젝트 규약 D-11 의 `pbridge send` 를 24개 세션 중 8개만 실행했고, uhd-kanban 이 알림을 적는 `.uhd-kanban/outbox/` 는 메인 Claude Code 세션의 mod 가 꺼내는데 이 시험의 메인은 claude-peer 였다(보내지 못한 파일 10개) | uhd-kanban 0.28.0(3664bd8, 2026-12-12)이 고쳤다. 메인을 `uk main --set <handle> --peer-bridge` 로 등록하면 `uk comment` 가 `pbridge send` 로 바로 알린다. 이 데모 프로젝트에는 적용하지 않았다 |
 
 ### 8.2 프로세스 · 환경
 
@@ -262,7 +262,7 @@ claude-peer 는 Claude Agent SDK 로 만든 것이 아니다. 의존성 0개의 
 |---|---|---|
 | 이 보고서를 둘 곳 | `examples/topdown-shooter/docs/evaluation/`(이 폴더) | 근거 파일과 함께 옮겼다 |
 | Agent SDK | A. SDK 로 교체 | 교체 전략: claude-peer `docs/03-agent-sdk-migration.md` |
-| uhd-kanban 카드 지시문 · outbox(O-25) | uhd-kanban 세션에 맡긴다 | 맡겼다. 배포 전 사용자 검토 |
+| uhd-kanban 카드 지시문 · outbox(O-25) | uhd-kanban 세션에 맡긴다 | uhd-kanban 0.28.0(3664bd8)으로 배포했다. 데모 프로젝트에는 적용하지 않았다(게임 시험의 기록을 그대로 둔다) |
 | peer-bridge push · 릴리스 | 미정 | `examples/topdown-shooter/` 와 f663225 가 push 되지 않았다 |
 | 30 FPS(D-96) | 미정 | 권장: 실제 터미널에서 다시 잰다. tmux 의 값은 tmux 의 출력 처리를 함께 잰 것이다 |
 
