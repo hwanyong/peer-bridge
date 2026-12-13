@@ -10,6 +10,10 @@ export function isNamedPipePath(sockPath) {
   );
 }
 
+// platform 이 가리키는 OS 의 경로 규칙. 설정의 경로 문자열은 실행 중인 OS 가 아니라 이 규칙으로 만든다.
+// platform 이 실행 중인 OS 와 같으면 node:path 와 같은 객체다(Windows 에서 path === path.win32, 그 밖에서 path === path.posix)
+const pathFor = (platform) => (platform == 'win32' ? path.win32 : path.posix)
+
 export function defaultSockPath(homeDir, platform = process.platform) {
   if (platform === 'win32') {
     const hash = crypto
@@ -19,7 +23,7 @@ export function defaultSockPath(homeDir, platform = process.platform) {
       .slice(0, 12);
     return `\\\\.\\pipe\\peer-bridge-${hash}`;
   }
-  return path.join(homeDir, 'broker.sock');
+  return pathFor(platform).join(homeDir, 'broker.sock');
 }
 
 export function resolveRuntimeBin(
@@ -71,46 +75,41 @@ export function resolveRuntimeBin(
 
 export function getConfig(overrides = {}) {
   const platform = overrides.platform || process.platform;
+  const p = pathFor(platform);
   const envPath = overrides.envPath !== undefined ? overrides.envPath : process.env.PATH || '';
-  const homeDir =
-    platform === 'win32' && overrides.homeDir
-      ? String(overrides.homeDir)
-      : path.resolve(
-          overrides.homeDir ||
-            process.env.PBRIDGE_HOME ||
-            path.join(os.homedir(), '.peer-bridge'),
-        );
-  const claudeDir = path.resolve(
+  const homeDir = p.resolve(
+    overrides.homeDir ||
+      process.env.PBRIDGE_HOME ||
+      p.join(os.homedir(), '.peer-bridge'),
+  );
+  const claudeDir = p.resolve(
     overrides.claudeDir ||
       process.env.PBRIDGE_CLAUDE_DIR ||
-      path.join(os.homedir(), '.claude'),
+      p.join(os.homedir(), '.claude'),
   );
-  const codexDir = path.resolve(
+  const codexDir = p.resolve(
     overrides.codexDir ||
       process.env.PBRIDGE_CODEX_DIR ||
-      path.join(os.homedir(), '.codex'),
+      p.join(os.homedir(), '.codex'),
   );
   const defaultUserHome =
     overrides.homeDir && (overrides.claudeDir || overrides.codexDir)
-      ? path.dirname(path.resolve(String(overrides.claudeDir || overrides.codexDir)))
+      ? p.dirname(p.resolve(String(overrides.claudeDir || overrides.codexDir)))
       : os.homedir();
-  const geminiDir =
-    platform === 'win32' && overrides.geminiDir
-      ? String(overrides.geminiDir)
-      : path.resolve(
-          overrides.geminiDir ||
-            process.env.PBRIDGE_GEMINI_DIR ||
-            path.join(defaultUserHome, '.gemini'),
-        );
+  const geminiDir = p.resolve(
+    overrides.geminiDir ||
+      process.env.PBRIDGE_GEMINI_DIR ||
+      p.join(defaultUserHome, '.gemini'),
+  );
 
   const binOpts = { platform, envPath };
 
   return {
     homeDir,
-    dbPath: path.join(homeDir, 'state.db'),
+    dbPath: p.join(homeDir, 'state.db'),
     sockPath: overrides.sockPath || defaultSockPath(homeDir, platform),
-    pidPath: path.join(homeDir, 'pbridged.pid'),
-    logPath: path.join(homeDir, 'pbridged.log'),
+    pidPath: p.join(homeDir, 'pbridged.pid'),
+    logPath: p.join(homeDir, 'pbridged.log'),
     claudeDir,
     codexDir,
     geminiDir,

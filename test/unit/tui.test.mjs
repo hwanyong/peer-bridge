@@ -283,6 +283,9 @@ test('Host discovery + Broker merge + Live monitor.subscribe push', async (t) =>
 
 test('CJK East Asian Width alignment & renderFrame layout', () => {
   const now = Date.now();
+  // 홈 · 작업 폴더는 이 시험을 돌리는 OS 의 경로로 만든다. renderFrame 은 그 OS 의 path 로 홈을 줄인다
+  const homeDir = path.resolve('/home/alice');
+  const apiServer = path.join(homeDir, 'projects', 'api-server');
   const peers = [
     {
       id: 'p1',
@@ -290,7 +293,7 @@ test('CJK East Asian Width alignment & renderFrame layout', () => {
       handle: 'cc:api-server',
       runtime: 'cc',
       name: 'api-server',
-      cwd: '/home/alice/projects/api-server',
+      cwd: apiServer,
       origin: 'host',
       display_state: 'needs_input',
       can_close: false,
@@ -303,7 +306,7 @@ test('CJK East Asian Width alignment & renderFrame layout', () => {
       handle: 'codex:sec-audit',
       runtime: 'codex',
       name: 'sec-audit',
-      cwd: '/home/alice/projects/api-server',
+      cwd: apiServer,
       origin: 'spawned',
       display_state: 'working',
       can_close: true,
@@ -316,7 +319,7 @@ test('CJK East Asian Width alignment & renderFrame layout', () => {
       handle: 'agy:k1527',
       runtime: 'agy',
       name: 'k1527',
-      cwd: '/home/alice/projects/api-server',
+      cwd: apiServer,
       origin: 'attached',
       display_state: 'done',
       can_close: false,
@@ -335,12 +338,12 @@ test('CJK East Asian Width alignment & renderFrame layout', () => {
       selectedIndex: 1,
       runtimeFilter: 'all',
     },
-    { width, height: 24, color: true, nowMs: now, homeDir: '/home/alice' },
+    { width, height: 24, color: true, nowMs: now, homeDir },
   );
 
   assert.equal(frame.flatRows.length, 3);
   const plainLines = frame.lines.map(stripAnsi);
-  assert.ok(plainLines.some((l) => l.includes('~/projects/api-server')));
+  assert.ok(plainLines.some((l) => l.includes(path.join('~', 'projects', 'api-server'))));
   assert.ok(plainLines.some((l) => l.includes('[codex+]')));
 
   // Every peer row (starting with '> ' or '  ') must align exactly at width 90 with age flush-right
@@ -951,12 +954,14 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
   assert.ok(!ccFiltered.some((p) => p.name === 'gone-dir-job'), 'stopped job with deleted cwd must be omitted');
 
   // 3. Verify buildOpenSessionCommand across runtimes, paths with spaces, tmux pane, and Windows
+  // darwin 용 명령은 POSIX 경로로 확인한다. projA 는 이 시험을 돌리는 OS 의 임시 폴더라, Windows 에서는 `\` · `~` 가 들어가 POSIX 규칙대로 따옴표가 붙는다
+  const macCwd = '/Users/dev/proj-alpha';
   assert.equal(
     buildOpenSessionCommand(
-      { runtime: 'cc', source: 'claude-job', exec_mode: 'background', job_id: '00ff5a00', cwd: projA },
+      { runtime: 'cc', source: 'claude-job', exec_mode: 'background', job_id: '00ff5a00', cwd: macCwd },
       { platform: 'darwin' },
     ),
-    `cd ${projA} && claude attach 00ff5a00`,
+    `cd ${macCwd} && claude attach 00ff5a00`,
   );
   assert.equal(
     buildOpenSessionCommand(
@@ -972,22 +977,22 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
     `cd '/Users/u/Library/Application Support/vmq' && claude --resume dead9999-0000-4000-8000-000000000099`,
   );
   assert.equal(
-    buildOpenSessionCommand(agyWorking, { platform: 'darwin' }),
-    `cd ${projA} && agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633`,
+    buildOpenSessionCommand({ ...agyWorking, cwd: macCwd }, { platform: 'darwin' }),
+    `cd ${macCwd} && agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633`,
   );
   assert.equal(
     buildOpenSessionCommand(
-      { runtime: 'codex', session_id: 'cdx99999-1111', cwd: projA },
+      { runtime: 'codex', session_id: 'cdx99999-1111', cwd: macCwd },
       { platform: 'darwin' },
     ),
-    `cd ${projA} && codex resume cdx99999-1111`,
+    `cd ${macCwd} && codex resume cdx99999-1111`,
   );
   assert.equal(
     buildOpenSessionCommand(
-      { runtime: 'gemini', session_id: 'gem-1234', cwd: projA },
+      { runtime: 'gemini', session_id: 'gem-1234', cwd: macCwd },
       { platform: 'darwin' },
     ),
-    `cd ${projA} && gemini --resume gem-1234`,
+    `cd ${macCwd} && gemini --resume gem-1234`,
   );
   assert.equal(
     buildOpenSessionCommand(
@@ -1033,7 +1038,9 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
   });
   const snapAgy = snap.peers.find((p) => p.session_id === '7f4bac68-a5c8-4cca-88ed-66ace988d633');
   assert.ok(snapAgy, 'collectMonitorSnapshot must include discovered agy host peer');
-  assert.equal(snapAgy.open_command, `cd ${projA} && agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633`);
+  // 스냅숏은 이 시험을 돌리는 OS 의 규칙으로 명령을 만든다(viewer.mjs 의 buildOpenSessionCommand 기본값). 따옴표 규칙 자체는 위 3번에서 확인했다
+  assert.equal(snapAgy.open_command, buildOpenSessionCommand(agyWorking));
+  assert.match(snapAgy.open_command, /&& agy --resume 7f4bac68-a5c8-4cca-88ed-66ace988d633$/);
 
   // 5. Verify sentinel "0001-01-01" / peer-bridge:worker filtering & renderFrame no-overflow guarantee
   assert.equal(formatRelativeAge(0, now), '-');
