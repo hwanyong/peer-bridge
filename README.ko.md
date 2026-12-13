@@ -107,6 +107,24 @@ node examples/ansi-snake/bin/ansi-snake.mjs --demo 400
 npm --prefix examples/ansi-snake test
 ```
 
+### 5. claude-peer · `peer-bridge` · uhd-kanban 으로 만든 터미널 탑뷰 슈팅 게임 (`examples/topdown-shooter`)
+
+[`examples/topdown-shooter/`](examples/topdown-shooter/)는 터미널의 글자와 색만으로 그리는 탑뷰(위에서 내려다보는 시점) 슈팅 게임입니다. 키보드로 `@` 를 움직이고 마우스로 조준해 끝없이 나오는 적을 쏩니다. 무기 8종과 무작위 무기 출현, 수류탄 · 로켓의 궤적과 폭발 반경 미리 보기, 출혈 · 피격 · 파티클 효과, 효과음 17개, TCP 협동 멀티 플레이(2 ~ 4명)가 있고, 의존성이 없는 Node.js ESM 코드입니다. claude-peer 메인 세션이 설계를 먼저 끝낸 뒤 `peer-bridge` 로 다른 claude-peer 세션들과 메시지를 주고받으며 uhd-kanban 카드 19장을 처리해 만들었습니다(8시간 53분, 커밋 86개). 이 과정의 평가는 [`examples/topdown-shooter/docs/evaluation/`](examples/topdown-shooter/docs/evaluation/README.md) 에 있습니다.
+
+![examples/topdown-shooter 에서 오른쪽 단추로 수류탄을 조준하는 화면. 점선 궤적, 떨어질 자리 x, 붉은 폭발 반경, 남은 시간 2.0s 가 보인다. 위에는 HP · 웨이브 · 점수 HUD, 오른쪽 위에는 미니맵, 아래에는 F3 디버그 줄과 무기 줄이 있다](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/examples/topdown-shooter/docs/evaluation/figures/game-grenade-preview.png)
+
+Node.js 22 이상과, 마우스 보고(SGR 1006)를 지원하며 100 × 30 칸 이상(권장 140 × 45 칸)인 터미널이 필요합니다.
+
+```bash
+git clone https://github.com/hwanyong/peer-bridge.git
+cd peer-bridge/examples/topdown-shooter
+npm start            # node src/main.mjs 와 같습니다
+```
+
+제목 화면에서 Enter 를 누르거나 클릭하면 시작합니다. W A S D 로 이동하고 마우스로 조준하며 왼쪽 단추로 사격합니다. 오른쪽 단추를 누르고 있으면 수류탄 궤적을 미리 보여 주고, 놓으면 던집니다. Space 는 구르기, 1 ~ 9 와 휠은 무기 바꾸기, H 는 도움말, Ctrl+C 는 끝내기입니다. 효과 시험장(`--sandbox`) · 멀티 플레이(`--connect`) 같은 인자는 [`examples/topdown-shooter/README.md`](examples/topdown-shooter/README.md) 에 있습니다.
+
+키 놓음: [kitty 키보드 프로토콜](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)의 flag 1 · 2 · 8 을 지원하는 터미널에서는 게임이 키를 뗀 순간을 받으므로 이동이 정확합니다. 그 밖의 터미널과 tmux 안에서는 키 반복 간격으로 뗀 때를 추정합니다. 키 반복은 마지막에 누른 키에만 걸리므로 두 키를 함께 누르거나 이동 중 다른 키를 누르면 이동이 끊길 수 있고, 키를 뗀 뒤에도 잠깐 더 움직일 수 있습니다. 제목 화면의 `키 놓음 감지` 줄에 어느 쪽인지 나옵니다(`kitty 지원` · `근사`).
+
 ---
 
 ## 왜 `peer-bridge`인가? (생태계 포지셔닝 및 장점 비교)

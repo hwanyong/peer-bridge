@@ -107,6 +107,24 @@ node examples/ansi-snake/bin/ansi-snake.mjs --demo 400
 npm --prefix examples/ansi-snake test
 ```
 
+### 5. Terminal Topdown Shooter Built with claude-peer, `peer-bridge` and uhd-kanban (`examples/topdown-shooter`)
+
+[`examples/topdown-shooter/`](examples/topdown-shooter/) is a top-down shooter drawn only with terminal text and colors. You move `@` with the keyboard and aim with the mouse against endless enemy waves. It has 8 weapons with random pickups, a trajectory and blast-radius preview for grenades and rockets, blood, hit and particle effects, 17 sound effects, and 2 to 4 player co-op over TCP. It is zero-dependency Node.js ESM. A claude-peer main session finished the design first, then worked through 19 uhd-kanban cards with other claude-peer sessions that exchanged messages over `peer-bridge` (8 h 53 min, 86 commits). The evaluation of that run is in [`examples/topdown-shooter/docs/evaluation/`](examples/topdown-shooter/docs/evaluation/README.md) (Korean).
+
+![examples/topdown-shooter while aiming a grenade with the right mouse button: a dotted trajectory, the landing mark x, a red blast radius and the fuse time 2.0s. The HUD with HP, wave and score is at the top, a minimap at the top right, and the F3 debug lines and the weapon bar at the bottom](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/examples/topdown-shooter/docs/evaluation/figures/game-grenade-preview.png)
+
+It needs Node.js 22 or later and a terminal with mouse reporting (SGR 1006) of at least 100 × 30 cells (140 × 45 recommended). The in-game text is Korean.
+
+```bash
+git clone https://github.com/hwanyong/peer-bridge.git
+cd peer-bridge/examples/topdown-shooter
+npm start            # same as: node src/main.mjs
+```
+
+Press Enter or click on the title screen to start. W A S D move, the mouse aims and the left button fires. Hold the right button to preview a grenade throw and release it to throw. Space rolls, 1 to 9 or the wheel switch weapons, H shows help, and Ctrl+C quits. Options such as the effects playground (`--sandbox`) and co-op (`--connect`) are listed in [`examples/topdown-shooter/README.md`](examples/topdown-shooter/README.md).
+
+Key releases: in a terminal that implements flags 1, 2 and 8 of the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/), the game receives the moment a key is released and movement is exact. In other terminals, and inside tmux, it estimates releases from key repeat. Key repeat applies only to the most recently pressed key, so holding two keys or pressing another key while moving can stop movement, and movement can continue briefly after a release. The `키 놓음 감지` line on the title screen shows which mode is active (`kitty 지원` or `근사`).
+
 ---
 
 ## System Architecture
