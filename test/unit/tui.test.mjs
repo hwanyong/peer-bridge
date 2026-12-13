@@ -661,12 +661,16 @@ test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and 
   });
   assert.equal(resolvedWin, fakeClaudeCmd);
 
-  const resolvedLinux = resolveRuntimeBin('codex', {
-    platform: 'linux',
-    envPath: linuxBinDir,
-    homeDir: tmpDir,
-  });
-  assert.equal(resolvedLinux, fakeCodexBin);
+  // linux 의 PATH 구분자는 `:` 다. Windows 의 임시 폴더(C:\...)는 드라이브 문자의 `:` 때문에 linux PATH 에
+  // 한 항목으로 적을 수 없으므로, 이 단언은 Windows 가 아닌 OS 에서만 확인한다
+  if (process.platform != 'win32') {
+    const resolvedLinux = resolveRuntimeBin('codex', {
+      platform: 'linux',
+      envPath: linuxBinDir,
+      homeDir: tmpDir,
+    });
+    assert.equal(resolvedLinux, fakeCodexBin);
+  }
 
   // Missing binary falls back to bare command name (never hardcoded user home paths)
   const fallbackBin = resolveRuntimeBin('nonexistent-tool-xyz', {
