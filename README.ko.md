@@ -111,7 +111,7 @@ npm --prefix examples/ansi-snake test
 
 [`examples/topdown-shooter/`](examples/topdown-shooter/)는 터미널의 글자와 색만으로 그리는 탑뷰(위에서 내려다보는 시점) 슈팅 게임입니다. 키보드로 `@` 를 움직이고 마우스로 조준해 끝없이 나오는 적을 쏩니다. 무기 8종과 무작위 무기 출현, 수류탄 · 로켓의 궤적과 폭발 반경 미리 보기, 출혈 · 피격 · 파티클 효과, 효과음 17개, TCP 협동 멀티 플레이(2 ~ 4명)가 있고, 의존성이 없는 Node.js ESM 코드입니다. claude-peer 메인 세션이 설계를 먼저 끝낸 뒤 `peer-bridge` 로 다른 claude-peer 세션들과 메시지를 주고받으며 uhd-kanban 카드 19장을 처리해 만들었습니다(8시간 53분, 커밋 86개). 이 과정의 평가는 [`examples/topdown-shooter/docs/evaluation/`](examples/topdown-shooter/docs/evaluation/README.md) 에 있습니다.
 
-![examples/topdown-shooter 에서 오른쪽 단추로 수류탄을 조준하는 화면. 점선 궤적, 떨어질 자리 x, 붉은 폭발 반경, 남은 시간 2.0s 가 보인다. 위에는 HP · 웨이브 · 점수 HUD, 오른쪽 위에는 미니맵, 아래에는 F3 디버그 줄과 무기 줄이 있다](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/examples/topdown-shooter/docs/evaluation/figures/game-grenade-preview.png)
+![examples/topdown-shooter 에서 오른쪽 단추로 수류탄을 조준하는 화면(시험용 인자 없이 시작한 판의 웨이브 1, 00:09). 점선 궤적, 떨어질 자리 x, 붉은 폭발 반경, 터질 때까지의 시간 2.0s 가 보이고 그 둘레에 돌격병 r 3명이 있다. 플레이어 @ 는 돌격소총 픽업이 있는 방 안에 있다. 위에는 HP · 웨이브 · 점수 HUD, 오른쪽 위에는 미니맵, 아래에는 무기 줄과 수류탄 수가 있다](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/examples/topdown-shooter/docs/screenshots/play-1-grenade-aim.png)
 
 Node.js 22 이상과, 마우스 보고(SGR 1006)를 지원하며 100 × 30 칸 이상(권장 140 × 45 칸)인 터미널이 필요합니다.
 
