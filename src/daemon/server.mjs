@@ -150,7 +150,7 @@ export class BrokerServer {
       case 'peer.close':
         return this.broker.closePeer(params);
       case 'message.send':
-        return this.broker.sendMessage(params);
+        return this.broker.sendMessage(params, { signal: ctx.signal });
       case 'message.poll':
         return this.broker.pollMessages(params);
       case 'message.wait':

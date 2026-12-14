@@ -124,6 +124,9 @@ function buildEnvelope(row, contract = null) {
   return env;
 }
 
+// wait_reply 가 기다리는 최대 시간. 워커 분기의 sendTurn 기본값(180초)과 같다
+const REPLY_WAIT_DEFAULT_MS = 180_000
+
 function taskToContract(task) {
   if (!task) return null;
   return {
@@ -156,6 +159,9 @@ export class PeerBroker extends EventEmitter {
     this.waiters = new Map();
     /** @type {Map<string, Set<(event: any) => void>>} */
     this.channelSubscribers = new Map();
+    // wait_reply 로 워커가 아닌 peer 의 답을 기다리는 send. 키는 답을 받을 peer_id 다
+    /** @type {Map<string, Set<{ threadId: string, anyThread: boolean, settle: Function, timer: any }>>} */
+    this.replyWaiters = new Map()
     /** @type {Set<(event: any) => void>} */
     this.monitorSubscribers = new Set();
     /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
@@ -423,7 +429,8 @@ export class PeerBroker extends EventEmitter {
   // guard 는 broker 내부 호출만 넘긴다. RPC(message.send)는 params 하나만 넘기므로 클라이언트가 루프 가드를 끌 수 없다.
   //   skipNoReplyGuard: reply_expected=false 로 닫힌 스레드에 보내도 막지 않는다
   //   skipHopGuard: max_hops 를 넘어도 막지 않는다
-  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false } = {}) {
+  // signal 은 RPC 서버가 연결이 끊기면 abort 하는 신호다. wait_reply 의 답 대기를 그때 끝낸다
+  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null } = {}) {
     const toRaw = String(params.to || '').trim();
     const body = String(params.body ?? params.message ?? '');
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
@@ -434,7 +441,7 @@ export class PeerBroker extends EventEmitter {
       throw new RpcError('INVALID_PARAMS', `Invalid message kind "${kind}"`);
     }
 
-    const sender = this._resolveSender(params.from, params.cwd || null);
+    let sender = this._resolveSender(params.from, params.cwd || null);
     const effectiveCwd =
       params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
 
@@ -547,6 +554,13 @@ export class PeerBroker extends EventEmitter {
       }
     }
 
+    // wait_reply: 워커는 그 턴의 결과가 답이다(아래 워커 분기). 그 밖의 peer 는 보낸 쪽에게 오는 다음 메시지가 답이므로
+    // 그것을 기다린다(등록된 보낸 쪽은 같은 thread 로 온 것만). 등록되지 않은 보낸 쪽은 받을 주소가 없어 기다리는 동안만 쓰는 cli peer 를 연다
+    const worker = this.workers.get(target.peer_id);
+    const waitsForReplyMessage = Boolean(params.wait_reply) && !(worker && !worker.closed)
+    const mailbox = waitsForReplyMessage && !sender.id ? this._openReplyMailbox(effectiveCwd, sender.name) : null
+    if (mailbox) sender = { id: mailbox.peer_id, runtime: mailbox.runtime, name: mailbox.name, cwd: mailbox.cwd }
+
     const senderKey = sender.id || `${sender.runtime}:${sender.name}`;
     this.db.upsertThreadState({
       thread_id: threadId,
@@ -575,9 +589,19 @@ export class PeerBroker extends EventEmitter {
     const envelope = buildEnvelope(msgRow, params.contract || null);
     const formattedXml = formatPeerMessageXml(envelope);
     const payload = { envelope, formatted_xml: formattedXml };
+    const base = {
+      msg_id: msgRow.msg_id,
+      thread_id: threadId,
+      resolved_to: makeHandle(target),
+      to_peer_id: target.peer_id,
+      hop_count: hopCount,
+      max_hops: maxHops,
+    }
 
-    const worker = this.workers.get(target.peer_id);
-    if (worker && !worker.closed) {
+    // 받는 쪽이 wait_reply 로 답을 기다리는 중이면 이 메시지가 그 답이다. 워커 턴 · channel · 큐 대신 그 대기에 넘긴다(아래 deliver)
+    const replyWaiter = this._firstReplyWaiter(target.peer_id, threadId)
+
+    if (!replyWaiter && worker && !worker.closed) {
       const deliveryPromise = this._enqueueForPeer(target.peer_id, async () => {
         try {
           this.db.updatePeerState(target.peer_id, 'busy', {
@@ -668,118 +692,147 @@ export class PeerBroker extends EventEmitter {
       };
     }
 
-    // Try live channel subscribers (MCP claude/channel push)
-    const subs = this.channelSubscribers.get(target.peer_id);
+    const delivery = {
+      summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
+      replyExpected,
+      base,
+    }
+    const deliver = () =>
+      replyWaiter
+        ? this._deliverToReplyWaiter(target, msgRow, replyWaiter, base)
+        : this._deliverWithoutWorker(target, msgRow, payload, delivery)
+    if (!waitsForReplyMessage) return deliver()
+
+    // 대기를 먼저 걸고 보낸다. 받는 쪽은 이 메시지를 받은 뒤에야 답할 수 있다
+    // mailbox 는 이 send 하나를 위해 연 peer 라 그 peer 에게 오는 메시지는 thread 와 상관없이 이 send 의 답이다.
+    // pushed XML 의 reply-to 로 답하는 agent 는 thread_id 를 넘기지 않을 수 있다
+    const replyWait = this._waitReplyMessage(sender.id, threadId, {
+      timeoutMs: Number(params.timeout_ms) || REPLY_WAIT_DEFAULT_MS,
+      signal,
+      anyThread: Boolean(mailbox),
+    })
+    try {
+      const sent = deliver()
+      return { ...sent, ...(await replyWait) }
+    } finally {
+      if (mailbox) this._closeReplyMailbox(mailbox.peer_id)
+    }
+  }
+
+  // 답을 기다리는 send(wait_reply)에게 이 메시지를 답으로 넘긴다. 큐 · channel 에는 넣지 않는다
+  _deliverToReplyWaiter(target, msgRow, replyWaiter, base) {
+    this.db.updateMessageStatus(msgRow.msg_id, 'delivered')
+    this.db.insertDelivery({ msg_id: msgRow.msg_id, peer_id: target.peer_id, channel: 'reply-wait', status: 'delivered' })
+    replyWaiter.settle({ reply_status: 'replied', reply: buildEnvelope({ ...msgRow, status: 'delivered' }) })
+    return { ok: true, ...base, target_state: target.state, delivery_status: 'delivered', channel: 'reply-wait' }
+  }
+
+  // 워커가 아닌 peer 에게 보낸다. channel 구독자(MCP push) · pbridge wait 대기자 · 큐(다음 poll · wait · hook) 순서다
+  _deliverWithoutWorker(target, msgRow, payload, { summary, replyExpected, base }) {
+    const markPeer = (state) => {
+      this.db.updatePeerState(target.peer_id, state, {
+        metadata: { summary, needs_input: Boolean(replyExpected) },
+      })
+      this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id })
+    }
+
+    const subs = this.channelSubscribers.get(target.peer_id)
     if (subs && subs.size > 0) {
-      let pushed = 0;
+      let pushed = 0
       for (const pushFn of subs) {
         try {
-          pushFn({ event: 'message', ...payload });
-          pushed++;
+          pushFn({ event: 'message', ...payload })
+          pushed++
         } catch {
           // ignore broken subscriber; cleanup happens on socket close
         }
       }
       if (pushed > 0) {
-        this.db.updateMessageStatus(msgRow.msg_id, 'delivered');
-        this.db.insertDelivery({
-          msg_id: msgRow.msg_id,
-          peer_id: target.peer_id,
-          channel: 'channel',
-          status: 'delivered',
-        });
-        this.db.updatePeerState(target.peer_id, target.state, {
-          metadata: {
-            summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
-            needs_input: Boolean(replyExpected),
-          },
-        });
-        this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
-        return {
-          ok: true,
-          msg_id: msgRow.msg_id,
-          thread_id: threadId,
-          resolved_to: makeHandle(target),
-          to_peer_id: target.peer_id,
-          target_state: target.state,
-          hop_count: hopCount,
-          max_hops: maxHops,
-          delivery_status: 'delivered',
-          channel: 'channel',
-        };
+        this.db.updateMessageStatus(msgRow.msg_id, 'delivered')
+        this.db.insertDelivery({ msg_id: msgRow.msg_id, peer_id: target.peer_id, channel: 'channel', status: 'delivered' })
+        markPeer(target.state)
+        return { ok: true, ...base, target_state: target.state, delivery_status: 'delivered', channel: 'channel' }
       }
     }
 
-    // Try active reactive wakeup waiters (pbridge wait)
-    const waiterSet = this.waiters.get(target.peer_id);
+    const waiterSet = this.waiters.get(target.peer_id)
     if (waiterSet && waiterSet.size > 0) {
-      const [firstWaiter] = waiterSet;
-      waiterSet.delete(firstWaiter);
-      if (waiterSet.size === 0) this.waiters.delete(target.peer_id);
-      clearTimeout(firstWaiter.timer);
-
-      this.db.updateMessageStatus(msgRow.msg_id, 'delivered');
-      this.db.insertDelivery({
-        msg_id: msgRow.msg_id,
-        peer_id: target.peer_id,
-        channel: 'wait',
-        status: 'delivered',
-      });
-      this.db.updatePeerState(target.peer_id, 'idle', {
-        metadata: {
-          summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
-          needs_input: Boolean(replyExpected),
-        },
-      });
-      this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
-
-      firstWaiter.resolve({
-        woke: true,
-        reason: 'message',
-        messages: [payload],
-      });
-
-      return {
-        ok: true,
-        msg_id: msgRow.msg_id,
-        thread_id: threadId,
-        resolved_to: makeHandle(target),
-        to_peer_id: target.peer_id,
-        target_state: 'idle',
-        hop_count: hopCount,
-        max_hops: maxHops,
-        delivery_status: 'delivered',
-        channel: 'wait',
-      };
+      const [firstWaiter] = waiterSet
+      waiterSet.delete(firstWaiter)
+      if (waiterSet.size == 0) this.waiters.delete(target.peer_id)
+      clearTimeout(firstWaiter.timer)
+      this.db.updateMessageStatus(msgRow.msg_id, 'delivered')
+      this.db.insertDelivery({ msg_id: msgRow.msg_id, peer_id: target.peer_id, channel: 'wait', status: 'delivered' })
+      markPeer('idle')
+      firstWaiter.resolve({ woke: true, reason: 'message', messages: [payload] })
+      return { ok: true, ...base, target_state: 'idle', delivery_status: 'delivered', channel: 'wait' }
     }
 
-    // Otherwise leave queued in SQLite WAL for next poll/wait/hook
-    this.db.insertDelivery({
-      msg_id: msgRow.msg_id,
-      peer_id: target.peer_id,
-      channel: 'queue',
-      status: 'queued',
-    });
-    this.db.updatePeerState(target.peer_id, target.state, {
-      metadata: {
-        summary: cleanSummary(`[from ${sender.runtime}:${sender.name}] ${body}`),
-        needs_input: Boolean(replyExpected),
-      },
-    });
-    this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
+    this.db.insertDelivery({ msg_id: msgRow.msg_id, peer_id: target.peer_id, channel: 'queue', status: 'queued' })
+    markPeer(target.state)
+    return { ok: true, ...base, target_state: target.state, delivery_status: 'queued', channel: 'queue' }
+  }
 
-    return {
-      ok: true,
-      msg_id: msgRow.msg_id,
-      thread_id: threadId,
-      resolved_to: makeHandle(target),
-      to_peer_id: target.peer_id,
-      target_state: target.state,
-      hop_count: hopCount,
-      max_hops: maxHops,
-      delivery_status: 'queued',
-      channel: 'queue',
-    };
+  // 등록되지 않은 보낸 쪽(pbridge send 의 기본 cli:user, MCP 의 cc:mcp)이 wait_reply 로 답을 기다리는 동안만 쓰는 cli peer.
+  // envelope.from.id 가 없으면 받는 쪽이 답을 보낼 곳이 없다(claude-peer 의 resolveReplyTarget 은 id 없는 cli 에게 답하지 않는다).
+  // 이름은 원래 보낸 쪽 이름 뒤에 6자를 붙인다. 받는 쪽이 cli:<이름> 핸들로 답할 수 있게 ':' · '/' 같은 구분 문자는 '-' 로 바꾼다
+  _openReplyMailbox(cwd, senderName) {
+    const peer = this.db.upsertPeer({
+      runtime: 'cli',
+      name: `${String(senderName || 'user').replace(/[^A-Za-z0-9._-]+/g, '-')}-${makeId('w').slice(-6)}`,
+      origin: 'attached',
+      exec_mode: 'external',
+      state: 'waiting',
+      cwd: cwd || null,
+      metadata: { summary: 'pbridge send --wait-reply: waiting for a reply', needs_input: false },
+    })
+    this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id })
+    return peer
+  }
+
+  // 대기가 끝나면 닫는다. 닫힌 peer 는 resolveTarget 이 찾지 않으므로 늦게 온 답은 보낸 쪽에 NOT_FOUND 로 돌아간다
+  _closeReplyMailbox(peerId) {
+    if (this.closed) return
+    this.db.updatePeerState(peerId, 'closed', { metadata: { summary: 'pbridge send --wait-reply ended', needs_input: false } })
+    this._emitMonitorEvent('peer.updated', { peer_id: peerId })
+  }
+
+  // peerId 에게 threadId 로(anyThread 면 어느 thread 로든) 오는 다음 메시지를 기다린다.
+  // 그 메시지는 sendMessage 가 _firstReplyWaiter 로 찾아 넘긴다
+  _waitReplyMessage(peerId, threadId, { timeoutMs, signal, anyThread }) {
+    return new Promise((resolve) => {
+      let set = this.replyWaiters.get(peerId)
+      if (!set) {
+        set = new Set()
+        this.replyWaiters.set(peerId, set)
+      }
+      const onAbort = () => entry.settle({ reply_status: 'aborted', reply: null })
+      const entry = {
+        threadId,
+        anyThread,
+        settle: (value) => {
+          clearTimeout(entry.timer)
+          signal?.removeEventListener('abort', onAbort)
+          set.delete(entry)
+          if (set.size == 0) this.replyWaiters.delete(peerId)
+          resolve(value)
+        },
+        timer: setTimeout(() => entry.settle({ reply_status: 'timeout', reply: null }), timeoutMs),
+      }
+      set.add(entry)
+      if (!signal) return
+      if (signal.aborted) return onAbort()
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
+  _firstReplyWaiter(peerId, threadId) {
+    const set = this.replyWaiters.get(peerId)
+    if (!set) return null
+    for (const entry of set) {
+      if (entry.anyThread || entry.threadId == threadId) return entry
+    }
+    return null
   }
 
   pollMessages(params = {}) {
@@ -1773,6 +1826,9 @@ export class PeerBroker extends EventEmitter {
       }
     }
     this.waiters.clear();
+    for (const [, waiterSet] of this.replyWaiters) {
+      for (const entry of [...waiterSet]) entry.settle({ reply_status: 'daemon_shutdown', reply: null })
+    }
     for (const [, waiterSet] of this.taskWaiters) {
       for (const entry of waiterSet) {
         clearTimeout(entry.timer);

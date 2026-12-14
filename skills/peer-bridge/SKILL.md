@@ -39,6 +39,8 @@ pbridge spawn gemini --name researcher --mode headless --json
   ```bash
   pbridge send cc:reviewer "Review src/auth.mjs for edge cases" --wait-reply --json
   ```
+  `--wait-reply` returns the reply: a headless worker's turn result (`worker_result`), or for any other peer the next message it sends back (`reply`), for up to 180 s (`--timeout <sec>`, then `reply_status: "timeout"`).
+  When you answer a `<peer-message>`, send to its `reply-to` handle and pass its `thread-id` as `thread_id`, so a sender waiting with `--wait-reply` receives your answer.
 - **Structured task delegation with disk artifact verification**:
   ```bash
   pbridge task delegate agy:author "Implement src/auth.mjs" \

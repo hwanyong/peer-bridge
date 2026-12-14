@@ -88,7 +88,7 @@ Usage:
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
   pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
-  pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply] [--json]
+  pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
   pbridge wait (--session <id> | --target <handle>) [--runtime <r>] [--name <n>] [--timeout <sec>] [--json]
   pbridge task delegate <to> "<prompt>" [--title <t>] [--artifact <p1,p2>] [--require-artifacts] [--callback <peer>] [--no-notify] [--wait] [--json]
@@ -311,6 +311,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       const to = positionals[1];
       const message = positionals.slice(2).join(' ') || flags.message;
       const waitReply = Boolean(flags['wait-reply'] || flags.await);
+      // --timeout: 답을 기다리는 초. 없으면 broker 의 기본값(180초)이다
+      const replyTimeoutMs = waitReply && flags.timeout ? Math.max(100, Number(flags.timeout) * 1000) : undefined;
       const res = await callRpc(
         'message.send',
         {
@@ -323,8 +325,9 @@ export async function runCli(argv = process.argv.slice(2)) {
           max_hops: flags['max-hops'] ? Number(flags['max-hops']) : undefined,
           delivery_mode: flags.mode || 'immediate',
           wait_reply: waitReply,
+          timeout_ms: replyTimeoutMs,
         },
-        { timeoutMs: waitReply ? 240_000 : 30_000 },
+        { timeoutMs: waitReply ? Math.max(240_000, (replyTimeoutMs ?? 0) + 5000) : 30_000 },
       );
       if (asJson) {
         printJson(res);
@@ -338,6 +341,9 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (res.worker_result?.response) {
           process.stdout.write(`Reply: ${res.worker_result.response}\n`);
         }
+        // 워커가 아닌 peer 의 답: 같은 thread 로 온 메시지(reply_status replied) 또는 기다림이 끝난 까닭
+        if (res.reply) process.stdout.write(`Reply from ${res.reply.from.runtime}:${res.reply.from.name}: ${res.reply.body}\n`);
+        else if (res.reply_status) process.stdout.write(`No reply (${res.reply_status})\n`);
       }
       return res.blocked ? 2 : 0;
     }

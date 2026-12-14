@@ -43,6 +43,12 @@ export function callRpc(method, params = {}, options = {}) {
       );
     });
 
+    // 응답 전에 연결이 닫히면(pbridged 가 멈췄거나 죽었다) 응답은 오지 않는다. timeoutMs 까지 기다리지 않고 실패한다.
+    // 응답을 받은 뒤의 close 는 finish 가 이미 끝냈으므로 아무 일도 하지 않는다
+    socket.on('close', () => {
+      finish(new RpcError('DAEMON_UNREACHABLE', `pbridged closed the connection before answering "${method}"`))
+    })
+
     socket.on('connect', () => {
       socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }));
     });

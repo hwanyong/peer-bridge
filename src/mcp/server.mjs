@@ -54,7 +54,7 @@ const MCP_TOOLS = [
         },
         thread_id: {
           type: 'string',
-          description: 'Existing thread ID to continue a conversation.',
+          description: 'Existing thread ID to continue a conversation. When you answer a <peer-message>, pass its thread-id here so a sender waiting with wait_reply receives your answer.',
         },
         reply_expected: {
           type: 'boolean',
@@ -66,7 +66,7 @@ const MCP_TOOLS = [
         },
         wait_reply: {
           type: 'boolean',
-          description: 'Wait for a synchronous response from managed headless workers.',
+          description: 'Wait for the reply: a managed headless worker returns its turn result; any other peer\'s next message to you on this thread is returned as reply (up to 180 s, reply_status timeout otherwise).',
         },
       },
       required: ['to', 'message'],
@@ -424,7 +424,8 @@ export function startMcpServer(options = {}) {
             max_hops: args.max_hops !== undefined ? Number(args.max_hops) : undefined,
             wait_reply: Boolean(args.wait_reply),
           },
-          { config },
+          // wait_reply 는 broker 가 최대 180초 기다린다. 기본 60초로는 그 전에 이 호출이 끊기므로 CLI 의 send 와 같은 240초를 쓴다
+          { config, timeoutMs: args.wait_reply ? 240_000 : undefined },
         );
       }
       case 'spawn_peer': {

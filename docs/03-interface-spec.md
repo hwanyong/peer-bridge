@@ -250,6 +250,9 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 ### MCP 도구 (9종 — Claude Code / Antigravity / Codex / Gemini CLI 공용)
 - **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "gemini" | "custom", include_offline?: boolean }` → 활성 피어 목록 반환
 - **`send_peer_message`**: `{ to: string, message: string, thread_id?: string, reply_expected?: boolean, wait_reply?: boolean }` → `{ msg_id, resolved_to, target_state, delivery_status }` 반환
+  - `wait_reply` 가 참이면 답을 받은 뒤 반환합니다. 대상이 headless 워커면 그 턴의 결과가 `worker_result` 로 옵니다. 그 밖의 피어(channel 구독 · `pbridge wait` · 큐)면 대상이 보낸 다음 메시지가 `reply`(envelope)로 오고 `reply_status` 는 `"replied"` 입니다.
+  - 보낸 쪽이 등록된 피어면 같은 `thread_id` 로 온 메시지만 답으로 받습니다. 등록되지 않은 보낸 쪽(`cli:user`, `cc:mcp`)은 broker 가 기다리는 동안만 쓰는 `cli` 피어(`cli:<보낸 쪽 이름>-<6자>`)를 열어 `from.id` 로 내보내고, 그 피어에게 온 메시지를 thread 와 상관없이 답으로 받습니다. 대기가 끝나면 그 피어는 `closed` 가 됩니다.
+  - 답이 180초(`timeout_ms`) 안에 오지 않으면 `reply: null`, `reply_status: "timeout"` 입니다. 호출한 연결이 끊기면 `"aborted"`, broker 가 멈추면 `"daemon_shutdown"` 입니다.
 - **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`, `gemini`), 소유권 보호 종료, 이벤트 기반 대기
 - **`delegate_task` / `complete_task` / `get_task_status`**: Phase 4 작업 위임 계약(`request_id`, `expected_artifacts`, `require_artifacts`, `notify_on_finish`, `callback_to`) 발신·완료 보고·상태 조회
 - **`run_workflow`**: Phase 4 멀티 AI 협업 템플릿(`cross-review`, `fanout-join`) 실행·상태 조회·대기
@@ -259,7 +262,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge peers [--runtime cc|agy|codex|gemini|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
 - `pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
-- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply]` — 터미널·스크립트·훅에서 직접 발신
+- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
 - `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
