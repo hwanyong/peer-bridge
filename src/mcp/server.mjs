@@ -9,6 +9,9 @@ import { getConfig } from '../config.mjs';
 
 const SERVER_VERSION = '0.4.0';
 
+// channel 구독이 끊긴 뒤 pbridged 가 다시 떴는지 보는 간격. pbridge tui 가 monitor 구독을 다시 붙이는 간격(src/tui/viewer.mjs)과 같다
+const CHANNEL_RETRY_MS = 2500
+
 const MCP_TOOLS = [
   {
     name: 'list_peers',
@@ -307,6 +310,7 @@ export function startMcpServer(options = {}) {
 
   let registeredPeer = null;
   let channelSub = null;
+  let channelRetryTimer = null;
   let closed = false;
 
   const sendJsonRpc = (obj) => {
@@ -321,9 +325,8 @@ export function startMcpServer(options = {}) {
     }
   };
 
-  const setupChannelIfEnabled = async () => {
-    if (!enableChannel || channelSub || closed) return;
-    await ensureDaemon();
+  // 이 세션을 cc 피어로 등록하고 channel 을 구독한다. 구독이 끊기면 scheduleChannelRetry 가 다시 부른다
+  const subscribePeerChannel = async () => {
     const resolvedSessionId =
       sessionId || process.env.CLAUDE_SESSION_ID || `cc-mcp-${process.ppid}`;
     const resolvedName =
@@ -345,6 +348,7 @@ export function startMcpServer(options = {}) {
       },
       { config },
     );
+    if (closed) return
     registeredPeer = reg.peer;
 
     const sub = subscribeChannel(
@@ -385,11 +389,47 @@ export function startMcpServer(options = {}) {
           });
         }
       },
-      { config },
-    );
-    channelSub = sub;
-    await sub.ready;
-  };
+      {
+        config,
+        onDisconnect: () => {
+          if (channelSub === sub) channelSub = null
+          scheduleChannelRetry()
+        },
+      },
+    )
+    channelSub = sub
+    try {
+      await sub.ready
+    } catch (err) {
+      if (channelSub === sub) channelSub = null
+      throw err
+    }
+  }
+
+  // pbridged 가 멈추거나 다시 시작하면 channel 구독 연결이 닫힌다. CHANNEL_RETRY_MS 마다 pbridged 가 떠 있는지 보고,
+  // 떠 있으면 다시 등록 · 구독한다. 이때는 pbridged 를 띄우지 않는다. 사용자가 일부러 멈춘 pbridged 를
+  // 연결된 세션마다 다시 띄우게 되기 때문이다
+  const scheduleChannelRetry = () => {
+    if (closed || channelSub || channelRetryTimer) return
+    channelRetryTimer = setTimeout(async () => {
+      channelRetryTimer = null
+      if (closed || channelSub) return
+      if (!(await isDaemonRunning({ config }))) return scheduleChannelRetry()
+      try {
+        await subscribePeerChannel()
+      } catch (err) {
+        process.stderr.write(`peer-bridge MCP channel reconnect warning: ${err.message}\n`)
+        scheduleChannelRetry()
+      }
+    }, CHANNEL_RETRY_MS)
+    channelRetryTimer.unref?.()
+  }
+
+  const setupChannelIfEnabled = async () => {
+    if (!enableChannel || channelSub || closed) return
+    await ensureDaemon()
+    await subscribePeerChannel()
+  }
 
   const handleToolCall = async (name, args = {}) => {
     await ensureDaemon();
@@ -559,6 +599,8 @@ export function startMcpServer(options = {}) {
       // ignore
     }
     channelSub = null;
+    clearTimeout(channelRetryTimer)
+    channelRetryTimer = null
     try {
       rl.close();
     } catch {
@@ -602,6 +644,8 @@ export function startMcpServer(options = {}) {
         await setupChannelIfEnabled();
       } catch (err) {
         process.stderr.write(`peer-bridge MCP channel init warning: ${err.message}\n`);
+        // 처음 구독에 실패해도(pbridged 가 아직 없다) 뜨는 대로 붙는다
+        if (enableChannel) scheduleChannelRetry()
       }
       return;
     }

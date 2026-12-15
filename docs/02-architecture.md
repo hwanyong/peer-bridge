@@ -64,6 +64,7 @@ flowchart LR
   - `SessionStart` / `Stop` 훅으로 세션 등록 및 상태(`idle`/`busy`) 갱신
   - `PreToolUse(SendMessage)` 및 `PostToolUse(ListAgents)` 훅으로 네이티브 인터페이스 브리지
   - stdio MCP 서버로 `claude/channel` 실시간 Push 수신 및 보조 도구 제공
+  - `pbridged` 가 멈추거나 다시 시작해 channel 구독 연결이 닫히면, MCP 서버가 2.5초마다 `pbridged` 가 떠 있는지 확인하고 떠 있으면 다시 등록 · 구독합니다. 끊긴 동안 큐에 쌓인 메시지는 다시 구독할 때 전달됩니다. 이때 `pbridged` 를 직접 띄우지는 않습니다(`src/mcp/server.mjs` `scheduleChannelRetry`)
 - **`adapter-antigravity`**:
   - Antigravity Plugin 번들(`hooks.json` + `mcp_config.json`)로 배포
   - `SendMessage` / `ListAgents` MCP 도구로 발신 통일

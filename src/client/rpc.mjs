@@ -73,109 +73,72 @@ export function callRpc(method, params = {}, options = {}) {
   });
 }
 
-export function subscribeChannel(params = {}, onPush, options = {}) {
-  const config = getConfig(options.config || {});
-  const id = Math.floor(Math.random() * 1e9);
-  const socket = net.createConnection(config.sockPath);
+// channel.subscribe · monitor.subscribe 의 연결 하나. 구독 응답을 받으면 ready 가 풀리고, 그 뒤의 channel.push 는 onPush 로 넘긴다.
+// 구독 응답 전에 연결이 닫히면 ready 가 DAEMON_UNREACHABLE 로 실패한다. 응답 뒤에 닫히면(pbridged 가 멈췄거나 다시 시작했다)
+// options.onDisconnect 를 한 번 부른다. close() 로 닫은 연결에서는 부르지 않는다
+const subscribeStream = (method, params, onPush, options) => {
+  const config = getConfig(options.config || {})
+  const onDisconnect = typeof options.onDisconnect == 'function' ? options.onDisconnect : null
+  const id = Math.floor(Math.random() * 1e9)
+  const socket = net.createConnection(config.sockPath)
+
+  let settled = false
+  let closed = false
 
   const ready = new Promise((resolve, reject) => {
-    let settled = false;
+    // net.Socket 은 error 뒤에 close 를 낸다. 구독이 선 뒤의 끊김은 close 처리에서 한 번만 알린다
     socket.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        reject(new RpcError('DAEMON_UNREACHABLE', err.message));
-      }
-    });
-    socket.on('connect', () => {
-      socket.write(encodeFrame({ jsonrpc: '2.0', id, method: 'channel.subscribe', params }));
-    });
-    socket.on(
-      'data',
-      createLineSplitter((line) => {
-        let msg;
-        try {
-          msg = JSON.parse(line);
-        } catch {
-          return;
-        }
-        if (!settled && msg.id === id) {
-          settled = true;
-          if (msg.error) reject(new RpcError(msg.error.code, msg.error.message, msg.error.data));
-          else resolve(msg.result);
-          return;
-        }
-        if (msg.method === 'channel.push' && typeof onPush === 'function') {
-          onPush(msg.params);
-        }
-      }),
-    );
-  });
-
-  return {
-    ready,
-    close: () => socket.destroy(),
-  };
-}
-
-export function subscribeMonitor(params = {}, onPush, options = {}) {
-  const config = getConfig(options.config || {});
-  const onDisconnect = typeof options.onDisconnect === 'function' ? options.onDisconnect : null;
-  const id = Math.floor(Math.random() * 1e9);
-  const socket = net.createConnection(config.sockPath);
-
-  let settled = false;
-  let closed = false;
-  const notifyDisconnect = () => {
-    if (!settled || closed) return;
-    closed = true;
-    if (onDisconnect) onDisconnect();
-  };
-
-  const ready = new Promise((resolve, reject) => {
-    socket.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        reject(new RpcError('DAEMON_UNREACHABLE', err.message));
-      } else {
-        notifyDisconnect();
-      }
-    });
+      if (settled) return
+      settled = true
+      reject(new RpcError('DAEMON_UNREACHABLE', err.message))
+    })
     socket.on('close', () => {
-      notifyDisconnect();
-    });
+      if (!settled) {
+        settled = true
+        reject(new RpcError('DAEMON_UNREACHABLE', `pbridged closed the connection before answering "${method}"`))
+        return
+      }
+      if (closed) return
+      closed = true
+      onDisconnect?.()
+    })
     socket.on('connect', () => {
-      socket.write(encodeFrame({ jsonrpc: '2.0', id, method: 'monitor.subscribe', params }));
-    });
+      socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }))
+    })
     socket.on(
       'data',
       createLineSplitter((line) => {
-        let msg;
+        let msg
         try {
-          msg = JSON.parse(line);
+          msg = JSON.parse(line)
         } catch {
-          return;
+          return
         }
-        if (!settled && msg.id === id) {
-          settled = true;
-          if (msg.error) reject(new RpcError(msg.error.code, msg.error.message, msg.error.data));
-          else resolve(msg.result);
-          return;
+        if (!settled && msg.id == id) {
+          settled = true
+          if (msg.error) reject(new RpcError(msg.error.code, msg.error.message, msg.error.data))
+          else resolve(msg.result)
+          return
         }
-        if (msg.method === 'channel.push' && typeof onPush === 'function') {
-          onPush(msg.params);
-        }
+        if (msg.method == 'channel.push' && typeof onPush == 'function') onPush(msg.params)
       }),
-    );
-  });
+    )
+  })
 
   return {
     ready,
     close: () => {
-      closed = true;
-      socket.destroy();
+      closed = true
+      socket.destroy()
     },
-  };
+  }
 }
+
+export const subscribeChannel = (params = {}, onPush, options = {}) =>
+  subscribeStream('channel.subscribe', params, onPush, options)
+
+export const subscribeMonitor = (params = {}, onPush, options = {}) =>
+  subscribeStream('monitor.subscribe', params, onPush, options)
 
 export async function isDaemonRunning(options = {}) {
   try {
