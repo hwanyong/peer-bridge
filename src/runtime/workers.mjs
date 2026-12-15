@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs'
+import path from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
@@ -282,8 +284,11 @@ export class CcStreamWorker extends BaseStreamWorker {
 
 // codex 의 workspace-write sandbox 는 .git 을 읽기 전용으로 둔다. 그래서 git worktree add · git commit 이
 // `.git/...lock: Operation not permitted` 로 실패한다(codex-cli 0.177.4, 2026-12-15 실측).
-// 작업 폴더가 git 저장소면 그 공통 폴더(linked worktree 면 원 저장소의 .git)를 돌려준다. 저장소가 아니면 null.
-const gitCommonDir = (cwd) => {
+// 작업 폴더가 속한 저장소의 .git 디렉터리(linked worktree 면 원 저장소의 .git)를 돌려준다. 아니면 null.
+// git 의 --git-common-dir 은 gitfile(.git 파일)과 .git/commondir 에 적힌 경로를 따라가므로, 그 답을 그대로 쓰면
+// 한 턴이 .git/commondir 를 고쳐 다음 워커가 .git 이 아닌 폴더에 쓰기를 받게 할 수 있다. 그래서 작업 폴더의
+// 실제 경로에서 위로 올라가며 처음 만나는 .git 디렉터리(심볼릭 링크 아님)를 직접 찾고, git 의 답이 그것과 같을 때만 쓴다
+const writableGitDir = (cwd) => {
   try {
     const out = execFileSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
       encoding: 'utf8',
@@ -291,9 +296,18 @@ const gitCommonDir = (cwd) => {
       timeout: 5000,
       windowsHide: true,
     })
-    return out.trim() || null
+    const common = out.trim()
+    if (!common) return null
+    let dir = fs.realpathSync(cwd)
+    while (!fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })?.isDirectory()) {
+      const parent = path.dirname(dir)
+      if (parent == dir) return null
+      dir = parent
+    }
+    const enclosing = path.join(dir, '.git')
+    return fs.realpathSync(common) == enclosing ? enclosing : null
   } catch {
-    // git 이 없거나 저장소가 아니다
+    // git 이 없거나 저장소가 아니거나 경로를 읽을 수 없다
     return null
   }
 }
@@ -313,7 +327,7 @@ export class CodexExecWorker extends EventEmitter {
     this.sandboxMode = sandboxMode || 'workspace-write';
     this.cwd = cwd || process.cwd();
     // workspace-write 일 때 sandbox 가 쓰기를 허용할 .git. 2026-12-15 사용자 결정으로 .git 전체(hooks · config 포함)다
-    this.gitDir = this.sandboxMode == 'workspace-write' ? gitCommonDir(this.cwd) : null
+    this.gitDir = this.sandboxMode == 'workspace-write' ? writableGitDir(this.cwd) : null
     this.env = { ...process.env, ...(env || {}) };
     this.closed = false;
     this.activeProc = null;
