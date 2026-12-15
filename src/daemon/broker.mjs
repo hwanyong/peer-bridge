@@ -140,7 +140,7 @@ function taskToContract(task) {
   };
 }
 
-const SPAWNABLE_RUNTIMES = new Set(['agy', 'cc', 'codex', 'gemini']);
+const SPAWNABLE_RUNTIMES = new Set(['agy', 'cc', 'codex']);
 
 export class PeerBroker extends EventEmitter {
   constructor(options = {}) {
@@ -202,9 +202,9 @@ export class PeerBroker extends EventEmitter {
     }
   }
 
-  // Warnings some CLIs write only to stderr (claude ignoring an untrusted folder's permissions,
-  // gemini overriding --approval-mode) reach `pbridge peers --json` and the TUI through here.
-  // A line already kept is not written again, so a warning each codex/gemini turn repeats costs one write.
+  // Warnings some CLIs write only to stderr (claude ignoring an untrusted folder's permissions)
+  // reach `pbridge peers --json` and the TUI through here.
+  // A line already kept is not written again, so a warning each codex turn repeats costs one write.
   _recordWorkerStderr(peerId, line) {
     const cur = this.db.getPeer(peerId);
     if (!cur) return;
@@ -1000,7 +1000,7 @@ export class PeerBroker extends EventEmitter {
     if (!SPAWNABLE_RUNTIMES.has(runtime)) {
       throw new RpcError(
         'INVALID_PARAMS',
-        `spawn supports runtime "agy", "cc", "codex", or "gemini", got "${params.runtime}"`,
+        `spawn supports runtime "agy", "cc", or "codex", got "${params.runtime}"`,
       );
     }
     const name = String(params.name || '').trim();
@@ -1097,7 +1097,6 @@ export class PeerBroker extends EventEmitter {
           permissionMode: params.permission_mode,
           noMcp: Boolean(params.no_mcp),
           sandboxMode: params.sandbox_mode || params.sandbox,
-          approvalMode: params.approval_mode,
           cwd,
           env: params.env,
         });
@@ -1190,9 +1189,6 @@ export class PeerBroker extends EventEmitter {
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
       args = ['-C', cwd, ...(model ? ['-m', model] : []), ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : [])];
-    } else if (runtime === 'gemini') {
-      bin = this.config.geminiBin;
-      args = model ? ['-m', model] : [];
     }
     const pane = await spawnTmuxPane({
       tmuxBin: this.config.tmuxBin,

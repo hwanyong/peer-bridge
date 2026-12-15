@@ -240,8 +240,6 @@ function formatBadge(peer, S, width) {
       return S.cyan(padded);
     case 'codex':
       return S.green(padded);
-    case 'gemini':
-      return S.blue(padded);
     case 'custom':
       return S.magenta(padded);
     default:

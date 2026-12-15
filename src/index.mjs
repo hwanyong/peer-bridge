@@ -16,7 +16,6 @@ export {
   AgyStreamWorker,
   CcStreamWorker,
   CodexExecWorker,
-  GeminiCliWorker,
   MockStreamWorker,
   spawnTmuxPane,
   killTmuxPane,
@@ -45,7 +44,6 @@ export { startMcpServer } from './mcp/server.mjs';
 export { runClaudeHook } from './adapters/claude/hooks.mjs';
 export { runAntigravityHook } from './adapters/antigravity/hooks.mjs';
 export { runCodexHook } from './adapters/codex/hooks.mjs';
-export { runGeminiHook } from './adapters/gemini/hooks.mjs';
 export { installAdapter } from './adapters/installer.mjs';
 export {
   MANAGED_SKILL_MARKER,

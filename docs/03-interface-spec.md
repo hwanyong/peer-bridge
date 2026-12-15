@@ -119,7 +119,7 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
   - `runtime="cc"`: 헤드리스(`claude -p --output-format json`) 또는 분할 패인(`claude --name <name>`)으로 기동해 `pbridged`에 즉시 등록합니다.
   - `settings`(`runtime="cc"` 전용, CLI `--settings` 와 RPC `peer.spawn` 만 받음): Claude Code 설정 JSON 파일의 절대 경로입니다. MCP 도구 `spawn_peer` 는 이 인자를 받지 않습니다. 설정 파일은 띄울 Claude Code 의 `permissions` · `hooks` 를 바꿀 수 있어서, MCP 로 부르는 agent 가 자기 권한보다 넓은 세션을 띄울 수 있기 때문입니다. RPC 소켓은 같은 OS 사용자만 열 수 있고(`broker.sock` 0600) 그 경로는 이미 `permission_mode` · `env` 를 받으므로 이 인자로 넓어지는 권한이 없습니다. 헤드리스 · 분할 패인 모두 `claude --settings <경로>` 로 넘기고, TUI 의 세션 열기 명령(`claude --settings <경로> --resume <id>`)에도 넣습니다. 파일을 읽을 수 없거나 JSON 객체가 아니거나 `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 오류 메시지에는 경로와 오류 코드만 넣고 파일 내용은 넣지 않습니다. 파일 안의 키는 읽지 않습니다(다른 엔드포인트를 가리키는 프로필의 키가 RPC · 상태 DB 에 실리지 않게 경로만 넘깁니다).
   - `allowed_tools`(`runtime="cc"` 전용, CLI `--allowed-tools` 와 RPC `peer.spawn` 만 받음): `claude --allowedTools` 로 넘길 값의 배열입니다. 값 하나가 claude 의 인자 하나가 되고, 그 안의 쉼표 · 공백 목록(`"Bash(git log *) Edit"`)은 claude 가 나눕니다. CLI 의 `--allowed-tools "<값>"` 은 값 하나짜리 배열로 보냅니다. 헤드리스 · 분할 패인 모두 넘기고, 받은 값을 peer metadata `claude_allowed_tools` 에 둡니다. MCP 도구 `spawn_peer` 는 이 인자를 받지 않습니다. `settings` 와 같은 이유로, MCP 로 부르는 agent 가 자기가 띄울 세션에 도구 권한을 줄 수 있기 때문입니다. 배열이 아니거나, 빈 값 · `-` 로 시작하는 값(claude 가 옵션으로 읽음) · 제어 문자가 든 값이 있거나, `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 이 인자가 필요한 경우: Claude Code 2.1.341 은 신뢰 대화상자를 받지 않은 폴더의 `.claude/settings.json` 의 `permissions.allow` 를 쓰지 않고 stderr 에 `Ignoring N permissions.allow entry from .claude/settings.json: this workspace has not been trusted.` 를 씁니다. 그래서 권한 모드가 `bypassPermissions` 가 아닌 cc 워커에 그 폴더의 도구를 허용하려면 이 인자로 넘깁니다. CLI `pbridge spawn` 은 `permission_mode` 를 넘기지 않으므로, CLI 로 띄운 cc 워커의 권한 모드는 사용자 설정의 `permissions.defaultMode` 입니다.
-  - 헤드리스 워커의 stderr: 워커가 stderr 에 쓴 줄 가운데 서로 다른 마지막 5줄(줄마다 500자까지)을 peer metadata `stderr_lines` 에 둡니다. `pbridge peers --json` 에 나오고, TUI 는 그 마지막 줄을 피어의 셋째 줄 `stderr <줄>` 로 표시합니다. 이미 있는 줄은 다시 적지 않으므로 codex · gemini 가 턴마다 쓰는 같은 경고는 한 번만 남습니다. 여기 남는 예는 위 claude 의 경고와 gemini 0.46.0 의 `Approval mode overridden to "default" because the current folder is not trusted.` 입니다. 카드 실행기(§5.6)는 같은 줄을 로그에 `[stderr] <줄>` 로 적습니다.
+  - 헤드리스 워커의 stderr: 워커가 stderr 에 쓴 줄 가운데 서로 다른 마지막 5줄(줄마다 500자까지)을 peer metadata `stderr_lines` 에 둡니다. `pbridge peers --json` 에 나오고, TUI 는 그 마지막 줄을 피어의 셋째 줄 `stderr <줄>` 로 표시합니다. 이미 있는 줄은 다시 적지 않으므로 codex 가 턴마다 쓰는 같은 경고는 한 번만 남습니다. 여기 남는 예는 위 claude 의 경고입니다. 카드 실행기(§5.6)는 같은 줄을 로그에 `[stderr] <줄>` 로 적습니다.
   - `provider`(`runtime="codex"` 전용): `~/.codex/config.toml` 의 `[model_providers.<id>]` 표 이름 또는 Codex 내장 provider id(`openai` · `lmstudio` 등)입니다. 첫 턴(`codex exec`)과 이어지는 턴(`codex exec resume`), 분할 패인 모두 `-c model_provider=<id>` 로 넘깁니다. Codex 는 대화를 시작한 provider 와 다른 provider 로 이어 가는 요청을 `Cannot change this thread's model provider` 로 거절하므로, TUI 의 세션 열기 명령도 세션 기록의 provider 로 `codex resume -c model_provider=<id> <session id>` 를 만듭니다. 영문자 · 숫자 · `_` · `-` 밖의 글자가 있거나 `codex` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다.
 
 ### 5.2 MCP 도구: `ClosePeer`
@@ -178,7 +178,7 @@ TUI 와 `pbridge tui --json` 은 peer 마다 `provider` · `model` · `effort` �
 형이 맞지 않으면 `INVALID_PARAMS` 로 거절하고 아무 값도 바꾸지 않습니다.
 
 ### 5.5 외부 도구 연동 API (`runtime: "custom"`)
-peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `agy` · `codex` · `gemini` 네 가지입니다. 그 밖의 에이전트 도구(예: paseo · T3 · herdr · hermes)는 공식 지원 대상이 아닙니다. 그런 도구는 아래 JSON-RPC 메서드로 자기 세션을 `runtime: "custom"` peer 로 등록하고 메시지를 주고받습니다. peer-bridge 는 그 도구의 CLI 를 실행하거나 그 도구의 파일을 읽지 않으므로 등록 · 상태 갱신 · 해제는 그 도구가 보냅니다.
+peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `agy` · `codex` 세 가지입니다. 그 밖의 에이전트 도구(예: paseo · T3 · herdr · hermes)는 공식 지원 대상이 아닙니다. 그런 도구는 아래 JSON-RPC 메서드로 자기 세션을 `runtime: "custom"` peer 로 등록하고 메시지를 주고받습니다. peer-bridge 는 그 도구의 CLI 를 실행하거나 그 도구의 파일을 읽지 않으므로 등록 · 상태 갱신 · 해제는 그 도구가 보냅니다.
 
 **연결**
 
@@ -229,53 +229,52 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 | `launch` 인자 | 뜻 |
 |---|---|
-| `--service agy\|codex\|gemini` | 필수(`--resume` 이면 이전 세션의 값). cc 카드는 uhd-kanban 이 `claude --bg` 로 띄우므로 받지 않습니다 |
+| `--service agy\|codex` | 필수(`--resume` 이면 이전 세션의 값). cc 카드는 uhd-kanban 이 `claude --bg` 로 띄우므로 받지 않습니다 |
 | `--name <이름>` · `--prompt-file <경로>` · `--cwd <디렉터리>` | 프롬프트 파일은 launch 가 반환하기 전에 읽으므로 반환 뒤 지워도 됩니다. `--cwd` 기본값은 현재 디렉터리 |
-| `--model <값>` · `--effort <값>` | 값 그대로 서비스에 넘깁니다. effort 는 agy `--effort`, codex `-c model_reasoning_effort=<값>` 이고, gemini 에 주면 거절합니다(gemini 0.46.0 에 effort 옵션이 없음). effort 는 영문자 · 숫자 · `_` · `-` 만 받습니다 |
+| `--model <값>` · `--effort <값>` | 값 그대로 서비스에 넘깁니다. effort 는 agy `--effort`, codex `-c model_reasoning_effort=<값>` 입니다. effort 는 영문자 · 숫자 · `_` · `-` 만 받습니다 |
 | `--provider <id>` | codex 전용. `peer.spawn` 의 provider 와 같은 규칙(TOML bare key 글자)이고 `-c model_provider=<id>` 로 넘깁니다 |
-| `--resume <sessionId\|shortId>` | 새 sessionId 로 이전 세션의 서비스 세션(codex thread · gemini session · agy conversation)을 이어 갑니다. `resumedFrom` 에 이전 id 를 적습니다. service · provider 는 이전 세션의 값이고, model · effort 는 주지 않으면 이전 값입니다. between-turns 는 물려받지 않습니다. `--prompt-file` 이 없으면 프롬프트는 `Continue the task from where it stopped.` 입니다 |
+| `--resume <sessionId\|shortId>` | 새 sessionId 로 이전 세션의 서비스 세션(codex thread · agy conversation)을 이어 갑니다. `resumedFrom` 에 이전 id 를 적습니다. service · provider 는 이전 세션의 값이고, model · effort 는 주지 않으면 이전 값입니다. between-turns 는 물려받지 않습니다. `--prompt-file` 이 없으면 프롬프트는 `Continue the task from where it stopped.` 입니다 |
 | `--env-json <경로>` | JSON 객체 하나, 값은 문자열(넣음) 또는 null(지움). 파일에 그룹 · 다른 사용자 권한 비트가 있으면 거절합니다(win32 는 보지 않음). 값은 감독 프로세스의 stdin 으로 넘기고 상태 파일에 적지 않습니다 |
 | `--between-turns '<JSON 배열 argv>'` | 턴이 끝날 때마다 `--cwd` 에서, 서비스와 같은 env 로, 셸 없이 실행합니다. 결과 처리는 계약 6절 표와 같습니다(0 · stdout 있음: 다음 턴 / 0 · 빈 stdout: idle / 4: `done` · `finished` / 그 밖: `failed` · `error` · `between_turns_exit_<코드\|시그널\|ENOENT>`) |
 | `--idle-poll` · `--idle-timeout` · `--between-turns-timeout` | 1 이상 2147483 이하의 정수 초. 기본값 15 · 1800 · 120 |
 
 - **종료 코드.** 0 성공 · 2 인자 오류 · 1 그 밖(감독 프로세스가 시작하지 못함, `stop` 의 없는 id · 다른 host 의 세션). 인자 오류에는 위 규칙 위반과 서비스 실행 파일이 없는 경우, `--resume` 의 세션이 없거나 · 다른 host 의 것이거나 · 아직 실행 중이거나 · 서비스 세션 id 가 없는 경우, `--resume` 과 `--provider` 를 함께 준 경우, 모르는 인자가 들어갑니다.
 - **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID`(그 세션의 sessionId) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절).
-- **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓰기 때문입니다(gemini 0.46.0 은 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 씁니다).
+- **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓸 수 있기 때문입니다(2026-12-11 gemini 0.46.0 이 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 썼습니다. Gemini CLI 지원은 2026-12-14 에 뺐습니다).
 - **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
 - **파일.** `$PBRIDGE_HOME/cards/`(기본 `~/.peer-bridge/cards/`, 모드 0700)에 `<sessionId>.json`(상태) · `<sessionId>.jsonl`(대화 기록) · `<sessionId>.log`(로그)를 0600 으로 둡니다. 끝난 세션의 파일은 지우지 않습니다.
 - **한계.** 턴 한 번의 시간 제한은 없습니다. 감독 프로세스가 SIGKILL 로 끝나면 그 프로세스가 띄운 서비스 프로세스와 between-turns 명령이 남을 수 있고, `pbridge cards` 는 그 세션을 `failed` · `error` · `process_gone` 으로 냅니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
-### MCP 도구 (9종 — Claude Code / Antigravity / Codex / Gemini CLI 공용)
-- **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "gemini" | "custom", include_offline?: boolean }` → 활성 피어 목록 반환
+### MCP 도구 9종 (Claude Code · Antigravity · Codex 공용)
+- **`list_peers`**: `{ runtime?: "all" | "cc" | "agy" | "codex" | "custom", include_offline?: boolean }` → 활성 피어 목록 반환
 - **`send_peer_message`**: `{ to: string, message: string, thread_id?: string, reply_expected?: boolean, wait_reply?: boolean }` → `{ msg_id, resolved_to, target_state, delivery_status }` 반환
   - `wait_reply` 가 참이면 답을 받은 뒤 반환합니다. 대상이 headless 워커면 그 턴의 결과가 `worker_result` 로 옵니다. 그 밖의 피어(channel 구독 · `pbridge wait` · 큐)면 대상이 보낸 다음 메시지가 `reply`(envelope)로 오고 `reply_status` 는 `"replied"` 입니다.
   - 보낸 쪽이 등록된 피어면 같은 `thread_id` 로 온 메시지만 답으로 받습니다. 등록되지 않은 보낸 쪽(`cli:user`, `cc:mcp`)은 broker 가 기다리는 동안만 쓰는 `cli` 피어(`cli:<보낸 쪽 이름>-<6자>`)를 열어 `from.id` 로 내보내고, 그 피어에게 온 메시지를 thread 와 상관없이 답으로 받습니다. 대기가 끝나면 그 피어는 `closed` 가 됩니다.
   - 답이 180초(`timeout_ms`) 안에 오지 않으면 `reply: null`, `reply_status: "timeout"` 입니다. 호출한 연결이 끊기면 `"aborted"`, broker 가 멈추면 `"daemon_shutdown"` 입니다.
-- **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`, `gemini`), 소유권 보호 종료, 이벤트 기반 대기
+- **`spawn_peer` / `close_peer` / `wait_peer_messages`**: 동적 세션 생성(`agy`, `cc`, `codex`), 소유권 보호 종료, 이벤트 기반 대기
 - **`delegate_task` / `complete_task` / `get_task_status`**: Phase 4 작업 위임 계약(`request_id`, `expected_artifacts`, `require_artifacts`, `notify_on_finish`, `callback_to`) 발신·완료 보고·상태 조회
 - **`run_workflow`**: Phase 4 멀티 AI 협업 템플릿(`cross-review`, `fanout-join`) 실행·상태 조회·대기
 
 ### 통합 CLI (`pbridge`)
 - `pbridge daemon start|status|stop` — 로컬 브로커 데몬(`pbridged`) 수명 주기 관리
-- `pbridge peers [--runtime cc|agy|codex|gemini|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
-- `pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
+- `pbridge peers [--runtime cc|agy|codex|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
+- `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
 - `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
 - `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
-- `pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global]` — 비파괴 어댑터/플러그인/MCP 설치기
+- `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
-- `pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
+- `pbridge doctor [--runtime cc|agy|codex] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
 
   | runtime | 읽는 것 | `blocked` 가 되는 경우 |
   |---|---|---|
   | `cc` | `claude auth status --json` 의 `loggedIn` · `authMethod`, `~/.claude/profiles/*.json` 의 `env.ANTHROPIC_BASE_URL` 에 보낸 `GET <base>/v1/models`(인증 헤더 없음) | 로그인 안 됨(`auth`). 프로필 엔드포인트가 응답하지 않으면 `warn`(`network`) |
   | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]` | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
   | `codex` | `codex doctor --json`(`--provider` 를 주면 `-c model_provider=<id>` 를 붙인다)의 `status: "fail"` 검사 | 실패한 검사가 있음. 이유는 검사 id 앞부분(`network` · `auth`, 그 밖은 `config`) |
-  | `gemini` | `~/.gemini/settings.json` 의 `security.auth.selectedType`(옛 이름 `selectedAuthType`)과 환경 변수 `GEMINI_API_KEY` · `GOOGLE_GENAI_USE_VERTEXAI` · `GOOGLE_GENAI_USE_GCA` 가 있는지 | 둘 다 없음(`auth`) |
 
   `status` 는 `ok` · `warn` · `blocked` · `missing`(실행 파일 없음) · `error`(판정 명령 실패) 가운데 하나입니다. 종료 코드는 `blocked` · `missing` · `error` 가 하나라도 있으면 1, 아니면 0 입니다. 키 · 토큰 · 계정 값은 출력하지 않습니다.
 

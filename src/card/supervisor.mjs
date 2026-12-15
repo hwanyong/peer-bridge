@@ -4,7 +4,7 @@ import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
 
 // `pbridge card supervise <sessionId>`: `pbridge card launch` 가 카드마다 detached 로 띄우는 감독 프로세스.
-// 서비스(agy · codex · gemini)의 턴을 돌리고, 턴이 끝날 때마다 --between-turns 명령으로 다음 턴을 정한다(계약 6절).
+// 서비스(agy · codex)의 턴을 돌리고, 턴이 끝날 때마다 --between-turns 명령으로 다음 턴을 정한다(계약 6절).
 // launch 가 상태 파일에 적은 값(service · bin · model · effort · provider · betweenTurns …)을 읽고,
 // 프롬프트와 env 값은 stdin 으로 받는다. 둘 다 ps 출력과 상태 파일에 남기지 않기 위해서다.
 
@@ -33,8 +33,8 @@ const log = (text) => {
 
 const firstLine = (text) => String(text || '').trim().split('\n')[0].trim()
 
-// 서비스 CLI 는 알림 줄을 먼저 쓰고 실패 이유를 마지막에 쓴다(gemini 0.46.0: YOLO 알림 · 승인 모드 알림 다음 줄이 인증 오류).
-// 그래서 턴 실패의 detail 은 마지막 줄이다. between-turns 명령의 detail(stderr 첫 줄)은 계약 6절대로 따로 정한다.
+// 서비스 CLI 는 알림 줄을 먼저 쓰고 실패 이유를 마지막에 쓸 수 있다(2026-12-11 gemini 0.46.0 에서 YOLO 알림 · 승인 모드 알림 다음 줄이
+// 인증 오류였다. Gemini CLI 지원은 2026-12-14 에 뺐고 agy · codex 도 같은 규칙으로 읽는다). 그래서 턴 실패의 detail 은 마지막 줄이다. between-turns 명령의 detail(stderr 첫 줄)은 계약 6절대로 따로 정한다.
 const lastLine = (text) => String(text || '').trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) || ''
 
 const failedOf = (message) => ({

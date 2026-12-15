@@ -107,7 +107,6 @@ export function installAdapter({
       agy: installAdapter({ runtime: 'agy', targetDir, scope, nodeBin, dryRun }),
       cc: installAdapter({ runtime: 'cc', targetDir, scope, nodeBin, dryRun }),
       codex: installAdapter({ runtime: 'codex', targetDir, scope, nodeBin, dryRun }),
-      gemini: installAdapter({ runtime: 'gemini', targetDir, scope, nodeBin, dryRun }),
     };
   }
 
@@ -115,7 +114,6 @@ export function installAdapter({
   const absAgyHookBin = path.join(REPO_ROOT, 'adapters', 'antigravity', 'bin', 'agy-hook.mjs');
   const absCcHookBin = path.join(REPO_ROOT, 'adapters', 'claude', 'bin', 'cc-hook.mjs');
   const absCodexHookBin = path.join(REPO_ROOT, 'adapters', 'codex', 'bin', 'codex-hook.mjs');
-  const absGeminiHookBin = path.join(REPO_ROOT, 'adapters', 'gemini', 'bin', 'gemini-hook.mjs');
 
   if (runtime === 'agy') {
     const pluginDir =
@@ -282,47 +280,7 @@ export function installAdapter({
     };
   }
 
-  if (runtime === 'gemini') {
-    const geminiDir =
-      scope === 'global'
-        ? path.join(os.homedir(), '.gemini')
-        : path.join(path.resolve(targetDir), '.gemini');
-    const settingsPath = path.join(geminiDir, 'settings.json');
-
-    const existingSettings = readJsonSafe(settingsPath) || {};
-    const nextHooks = { ...(existingSettings.hooks || {}) };
-    for (const ev of ['SessionStart', 'BeforeAgent', 'AfterTool', 'AfterAgent']) {
-      upsertHookEntry(
-        nextHooks,
-        ev,
-        { hooks: [{ type: 'command', command: `"${nodeBin}" "${absGeminiHookBin}" ${ev}` }] },
-        'gemini-hook.mjs',
-      );
-    }
-    const nextSettings = {
-      ...existingSettings,
-      mcpServers: {
-        ...(existingSettings.mcpServers || {}),
-        'peer-bridge': {
-          command: nodeBin,
-          args: [absMcpBin, '--runtime', 'gemini'],
-          trust: true,
-        },
-      },
-      hooks: nextHooks,
-    };
-    const settingsWrite = writeJsonWithBackup(settingsPath, nextSettings, { dryRun });
-
-    return {
-      runtime: 'gemini',
-      scope,
-      dry_run: dryRun,
-      files: [settingsPath],
-      backups: [settingsWrite.backupPath].filter(Boolean),
-    };
-  }
-
   throw new Error(
-    `Unsupported runtime "${runtime}". Expected "agy", "cc", "codex", "gemini", or "all".`,
+    `Unsupported runtime "${runtime}". Expected "agy", "cc", "codex", or "all".`,
   );
 }

@@ -14,7 +14,7 @@ import { isProcessAlive } from '../config.mjs'
 export const CARD_EXECUTOR = 'peer-bridge'
 export const CARD_SCHEMA_VERSION = 1
 // 계약 머리 표에서 peer-bridge 가 맡는 service 값. cc 카드는 uk 가 `claude --bg` 로 띄운다.
-export const SERVICE_BIN_KEYS = { agy: 'agyBin', codex: 'codexBin', gemini: 'geminiBin' }
+export const SERVICE_BIN_KEYS = { agy: 'agyBin', codex: 'codexBin' }
 export const CARD_SERVICES = Object.keys(SERVICE_BIN_KEYS)
 
 const RUNNING_STATES = ['working', 'idle']

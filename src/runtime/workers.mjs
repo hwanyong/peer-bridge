@@ -486,182 +486,6 @@ export class CodexExecWorker extends EventEmitter {
   }
 }
 
-export class GeminiCliWorker extends EventEmitter {
-  constructor({ peerId, geminiBin, sessionId, model, approvalMode, cwd, env }) {
-    super();
-    this.peerId = peerId;
-    this.runtime = 'gemini';
-    this.bin = geminiBin;
-    this.sessionId = sessionId || null;
-    this.model = model || null;
-    this.approvalMode = approvalMode || 'yolo';
-    this.cwd = cwd || process.cwd();
-    this.env = { ...process.env, ...(env || {}) };
-    this.closed = false;
-    this.activeProc = null;
-    this.turnQueue = Promise.resolve();
-    this.stderrTail = '';
-  }
-
-  get pid() {
-    return this.activeProc?.pid ?? null;
-  }
-
-  start() {
-    if (this.sessionId) {
-      queueMicrotask(() => this.emit('session_id', this.sessionId));
-    }
-    return this;
-  }
-
-  sendTurn(content, { timeoutMs = 180_000 } = {}) {
-    const run = async () => {
-      if (this.closed) {
-        throw new Error('gemini worker is closed');
-      }
-      this.emit('turn_start', { content });
-      const text = String(content ?? '');
-      const args = [];
-      if (this.sessionId) {
-        args.push('-r', this.sessionId);
-      }
-      // The prompt goes on stdin, never in argv: gemini's --help documents -p as "Appended to input on
-      // stdin (if any)", and argv is capped (32,767 chars on Windows) and visible in `ps`.
-      args.push('-p', '', '-o', 'stream-json', '--approval-mode', this.approvalMode);
-      if (this.model) {
-        args.push('-m', this.model);
-      }
-
-      return new Promise((resolve, reject) => {
-        const proc = spawnPortable(this.bin, args, {
-          cwd: this.cwd,
-          env: this.env,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-        this.activeProc = proc;
-        let settled = false;
-        let deltaText = '';
-        let fullMessage = '';
-        let fallbackJsonText = '';
-        let turnError = null;
-        let stderr = '';
-
-        const finish = (err, result) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (this.activeProc === proc) this.activeProc = null;
-          if (err) {
-            reject(err);
-          } else {
-            this.emit('turn_result', result);
-            resolve(result);
-          }
-        };
-
-        const timer = setTimeout(() => {
-          try {
-            proc.kill('SIGTERM');
-          } catch {
-            // ignore
-          }
-          finish(new Error(`gemini worker turn timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-
-        const splitStdout = createLineSplitter((line) => {
-          let ev;
-          try {
-            ev = JSON.parse(line);
-          } catch {
-            return;
-          }
-          if (ev.type === 'init' && ev.session_id && ev.session_id !== this.sessionId) {
-            this.sessionId = ev.session_id;
-            this.emit('session_id', this.sessionId);
-          } else if (ev.type === 'message' && (ev.role === 'assistant' || ev.role === 'model')) {
-            if (typeof ev.content === 'string') {
-              if (ev.delta) {
-                deltaText += ev.content;
-              } else {
-                fullMessage = fullMessage ? `${fullMessage}\n${ev.content}` : ev.content;
-                this.emit('progress', ev.content);
-              }
-            }
-          } else if (ev.type === 'error') {
-            turnError = ev.error?.message || ev.message || 'gemini error';
-          } else if (ev.type === 'result') {
-            if (ev.status === 'error' || ev.error) {
-              turnError = ev.error?.message || String(ev.error || 'gemini turn failed');
-            }
-          } else if (typeof ev.response === 'string') {
-            if (ev.session_id && ev.session_id !== this.sessionId) {
-              this.sessionId = ev.session_id;
-              this.emit('session_id', this.sessionId);
-            }
-            fallbackJsonText = ev.response;
-            if (ev.error) {
-              turnError = ev.error?.message || String(ev.error);
-            }
-          }
-        });
-
-        proc.stdout.on('data', splitStdout);
-        const splitStderr = createLineSplitter((line) => this.emit('stderr', line));
-        proc.stderr.on('data', (chunk) => {
-          stderr = (stderr + chunk.toString('utf8')).slice(-2000);
-          this.stderrTail = stderr;
-          splitStderr(chunk);
-        });
-
-        proc.on('error', (err) => finish(err));
-        proc.on('exit', (code, signal) => {
-          if (this.closed && !settled) {
-            finish(new Error('gemini worker stopped'));
-            return;
-          }
-          const response = (deltaText || fullMessage || fallbackJsonText).trim();
-          const isError = Boolean(turnError) || (code !== null && code !== 0) || Boolean(signal);
-          const errorMsg =
-            turnError || (isError ? stderr.trim() || `gemini exited (code=${code}, signal=${signal})` : null);
-          finish(null, {
-            status: isError ? 'ERROR' : 'DONE',
-            is_error: isError,
-            error: errorMsg,
-            response,
-            session_id: this.sessionId,
-          });
-        });
-
-        try {
-          proc.stdin.write(text);
-          proc.stdin.end();
-        } catch (err) {
-          finish(err);
-        }
-      });
-    };
-
-    const next = this.turnQueue.then(run, run);
-    this.turnQueue = next.catch(() => {});
-    return next;
-  }
-
-  async stop() {
-    if (this.closed) return;
-    this.closed = true;
-    const proc = this.activeProc;
-    this.activeProc = null;
-    if (proc && !proc.killed) {
-      try {
-        proc.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-    }
-    this.emit('exit', { code: 0, signal: null, stderr: this.stderrTail });
-  }
-}
-
 export class MockStreamWorker extends EventEmitter {
   constructor({ peerId, runtime, sessionId, responder }) {
     super();
@@ -701,7 +525,7 @@ export class MockStreamWorker extends EventEmitter {
 }
 
 // The headless worker of a runtime, as both the broker (peer.spawn) and `pbridge card` start one.
-// sessionId continues an earlier service session (agy conversation, codex thread, gemini session);
+// sessionId continues an earlier service session (agy conversation, codex thread);
 // cc headless workers always start a new Claude Code session.
 export function createHeadlessWorker({
   runtime,
@@ -716,7 +540,6 @@ export function createHeadlessWorker({
   permissionMode,
   noMcp = false,
   sandboxMode,
-  approvalMode,
   cwd,
   env,
 }) {
@@ -749,10 +572,6 @@ export function createHeadlessWorker({
       cwd,
       env,
     });
-  }
-  if (runtime === 'gemini') {
-    // gemini 0.46.0 has no effort or reasoning flag (gemini --help), so effort is not passed
-    return new GeminiCliWorker({ peerId, geminiBin: config.geminiBin, sessionId, model, approvalMode, cwd, env });
   }
   throw new Error(`No headless worker for runtime "${runtime}"`);
 }

@@ -96,6 +96,7 @@ export function getConfig(overrides = {}) {
     overrides.homeDir && (overrides.claudeDir || overrides.codexDir)
       ? p.dirname(p.resolve(String(overrides.claudeDir || overrides.codexDir)))
       : os.homedir();
+  // ~/.gemini 는 agy 의 설정 폴더(antigravity-cli · antigravity)를 담는다. Gemini CLI 지원은 2026-12-14 에 뺐다
   const geminiDir = p.resolve(
     overrides.geminiDir ||
       process.env.PBRIDGE_GEMINI_DIR ||
@@ -128,11 +129,6 @@ export function getConfig(overrides = {}) {
       ...binOpts,
       explicit: overrides.codexBin,
       envVal: process.env.PBRIDGE_CODEX_BIN,
-    }),
-    geminiBin: resolveRuntimeBin('gemini', {
-      ...binOpts,
-      explicit: overrides.geminiBin,
-      envVal: process.env.PBRIDGE_GEMINI_BIN,
     }),
     tmuxBin: resolveRuntimeBin('tmux', {
       ...binOpts,

@@ -168,7 +168,6 @@ const launchOptions = (flags, config) => {
   if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw usage(`--cwd ${cwd} is not a directory`)
 
   const effort = textFlag(flags, 'effort') ?? previous?.effort ?? null
-  if (effort && service == 'gemini') throw usage('--effort is not supported for service "gemini" (gemini has no effort option)')
   if (effort && !EFFORT_VALUE.test(effort)) throw usage(`--effort must be letters, digits, "_" or "-", got "${effort}"`)
 
   // provider 는 codex 대화에 묶인 값이다. --resume 은 이전 세션의 값을 다시 쓰고, 새로 받지 않는다.

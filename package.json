@@ -1,7 +1,7 @@
 {
   "name": "peer-bridge",
   "version": "0.9.0",
-  "description": "No-MCP-bloat, zero-config, zero-dependency UNIX message bus, multi-AI workflow orchestrator, and 0-token TUI monitor bridging Claude Code, Antigravity, Codex CLI, and Gemini CLI",
+  "description": "No-MCP-bloat, zero-config, zero-dependency UNIX message bus, multi-AI workflow orchestrator, and 0-token TUI monitor bridging Claude Code, Antigravity, and Codex CLI",
   "type": "module",
   "license": "MIT",
   "author": "Hwanyong Yoo",
@@ -21,7 +21,6 @@
     "claude-code",
     "antigravity",
     "codex-cli",
-    "gemini-cli",
     "multi-agent-orchestration",
     "cross-review",
     "code-review",

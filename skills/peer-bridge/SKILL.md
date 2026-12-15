@@ -1,8 +1,8 @@
 ---
 name: peer-bridge
 description: >-
-  Collaborate across AI coding agents (Claude Code, Google Antigravity, Codex CLI,
-  Gemini CLI) via the peer-bridge (pbridge) local broker with zero configuration.
+  Collaborate across AI coding agents (Claude Code, Google Antigravity, Codex CLI)
+  via the peer-bridge (pbridge) local broker with zero configuration.
   Use whenever the user mentions "peer-bridge", "pbridge", "피어 브리지", cross-reviewing
   with another AI CLI, fanning out tasks across multiple AI agents, or monitoring peers.
 ---
@@ -10,7 +10,7 @@ description: >-
 
 # peer-bridge (Zero-Config CLI Skill)
 
-Orchestrate and message other AI coding agents (`cc`, `agy`, `codex`, `gemini`, and tools registered as `custom` peers) directly through the `pbridge` CLI, with no `.mcp.json` or hook configuration required. (If `peer-bridge` MCP tools are also loaded in this session, they talk to the exact same local broker.)
+Orchestrate and message other AI coding agents (`cc`, `agy`, `codex`, and tools registered as `custom` peers) directly through the `pbridge` CLI, with no `.mcp.json` or hook configuration required. (If `peer-bridge` MCP tools are also loaded in this session, they talk to the exact same local broker.)
 
 All commands below assume `pbridge` is on `PATH` (`npm install -g peer-bridge`). If `pbridge` is missing, fall back to `npx -p peer-bridge pbridge`.
 
@@ -30,7 +30,6 @@ pbridge peers --json
 pbridge spawn cc --name reviewer --no-mcp --mode headless --json
 pbridge spawn agy --name author --model flash --mode headless --json
 pbridge spawn codex --name auditor --mode headless --json
-pbridge spawn gemini --name researcher --mode headless --json
 ```
 *Tip*: Instruct headless workers to run non-interactive tests/checks only (no interactive TTY prompts).
 

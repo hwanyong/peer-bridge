@@ -685,7 +685,7 @@ test('Zero-config global skill auto-installer: install, custom-skill protection,
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pbridge-skills-test-'));
   t.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));
 
-  // Simulate a machine that has ~/.claude and ~/.codex, but no ~/.gemini yet
+  // Simulate a machine that has ~/.claude and ~/.codex
   fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
 
@@ -698,7 +698,6 @@ test('Zero-config global skill auto-installer: install, custom-skill protection,
   assert.equal(res.installed.length, 2); // .agents and .claude
   assert.ok(res.installed.some((p) => p.includes(path.join('.agents', 'skills', 'peer-bridge', 'SKILL.md'))));
   assert.ok(res.installed.some((p) => p.includes(path.join('.claude', 'skills', 'peer-bridge', 'SKILL.md'))));
-  assert.ok(!res.installed.some((p) => p.includes('.gemini')), 'should not create ~/.gemini when absent');
   assert.equal(res.skipped.length, 1);
   assert.equal(res.skipped[0].reason, 'custom_user_skill');
   assert.equal(fs.readFileSync(customCodexSkill, 'utf8'), '# Custom User Skill\nDo not overwrite!\n');
@@ -990,13 +989,6 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
       { platform: 'darwin' },
     ),
     `cd ${macCwd} && codex resume cdx99999-1111`,
-  );
-  assert.equal(
-    buildOpenSessionCommand(
-      { runtime: 'gemini', session_id: 'gem-1234', cwd: macCwd },
-      { platform: 'darwin' },
-    ),
-    `cd ${macCwd} && gemini --resume gem-1234`,
   );
   assert.equal(
     buildOpenSessionCommand(

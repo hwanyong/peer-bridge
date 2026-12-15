@@ -18,7 +18,6 @@ import { startMcpServer } from '../mcp/server.mjs';
 import { runClaudeHook } from '../adapters/claude/hooks.mjs';
 import { runAntigravityHook } from '../adapters/antigravity/hooks.mjs';
 import { runCodexHook } from '../adapters/codex/hooks.mjs';
-import { runGeminiHook } from '../adapters/gemini/hooks.mjs';
 import { installAdapter } from '../adapters/installer.mjs';
 import {
   getGlobalSkillsStatus,
@@ -84,9 +83,9 @@ function printHelp() {
 
 Usage:
   pbridge daemon start [--foreground] | status | stop
-  pbridge peers [--runtime cc|agy|codex|gemini|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
+  pbridge peers [--runtime cc|agy|codex|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex|gemini> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -98,12 +97,12 @@ Usage:
   pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
-  pbridge mcp [--runtime agy|cc|codex|gemini] [--channel] [--name <n>] [--session <id>]
-  pbridge hook <cc|agy|codex|gemini> <event>
-  pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]
+  pbridge mcp [--runtime agy|cc|codex] [--channel] [--name <n>] [--session <id>]
+  pbridge hook <cc|agy|codex> <event>
+  pbridge install <cc|agy|codex|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
-  pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-model-provider>] [--json]
-  pbridge card launch --service agy|codex|gemini --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
+  pbridge doctor [--runtime cc|agy|codex] [--provider <codex-model-provider>] [--json]
+  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
   pbridge cards [--all] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
@@ -249,7 +248,6 @@ export async function runCli(argv = process.argv.slice(2)) {
           cwd: flags.cwd || process.cwd(),
           model: flags.model || undefined,
           sandbox_mode: flags.sandbox || undefined,
-          approval_mode: flags['approval-mode'] || undefined,
           no_mcp: Boolean(flags['no-mcp']),
           settings: flags.settings ? path.resolve(String(flags.settings)) : undefined,
           allowed_tools: flags['allowed-tools'] !== undefined ? [flags['allowed-tools']] : undefined,
@@ -449,10 +447,8 @@ export async function runCli(argv = process.argv.slice(2)) {
         out = await runAntigravityHook(eventName, raw);
       } else if (runtime === 'codex') {
         out = await runCodexHook(eventName, raw);
-      } else if (runtime === 'gemini') {
-        out = await runGeminiHook(eventName, raw);
       } else {
-        throw new Error('Usage: pbridge hook <cc|agy|codex|gemini> <event>');
+        throw new Error('Usage: pbridge hook <cc|agy|codex> <event>');
       }
       process.stdout.write(`${JSON.stringify(out || {})}\n`);
       return 0;
@@ -672,7 +668,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       const runtime = positionals[1];
       if (!runtime) {
         throw new Error(
-          'Usage: pbridge install <cc|agy|codex|gemini|all> [--project <dir> | --global] [--dry-run] [--json]',
+          'Usage: pbridge install <cc|agy|codex|all> [--project <dir> | --global] [--dry-run] [--json]',
         );
       }
       const scope = flags.global ? 'global' : 'project';
@@ -686,7 +682,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       if (asJson) {
         printJson(res);
       } else {
-        const items = runtime === 'all' ? [res.agy, res.cc, res.codex, res.gemini] : [res];
+        const items = runtime === 'all' ? [res.agy, res.cc, res.codex] : [res];
         for (const item of items) {
           process.stdout.write(
             `Installed ${item.runtime} adapter (${item.scope}${item.dry_run ? ', dry-run' : ''}): ${item.files.join(', ')}\n`,
@@ -728,6 +724,9 @@ export async function runCli(argv = process.argv.slice(2)) {
         } else {
           for (const p of res.installed) {
             process.stdout.write(`Installed skill${res.dry_run ? ' (dry-run)' : ''}: ${p}\n`);
+          }
+          for (const p of res.removed) {
+            process.stdout.write(`Removed retired skill${res.dry_run ? ' (dry-run)' : ''}: ${p}\n`)
           }
           for (const s of res.skipped) {
             process.stdout.write(`Skipped (${s.reason}): ${s.path}\n`);

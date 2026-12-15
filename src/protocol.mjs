@@ -6,7 +6,7 @@ import path from 'node:path';
 // shape changes in a way an older client or daemon cannot read. Clients fail explicitly on a value they
 // do not know; a daemon older than this field answers without it (read as 0).
 export const PROTOCOL_VERSION = 1;
-export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'gemini', 'cli', 'custom']);
+export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'cli', 'custom']);
 export const ORIGINS = new Set(['spawned', 'attached']);
 export const EXEC_MODES = new Set(['headless', 'pane', 'interactive', 'external']);
 export const CLOSE_POLICIES = new Set(['graceful', 'archive', 'delete', 'detach']);

@@ -13,7 +13,6 @@
   "services": {
     "claude-peer": { "models": { "sonnet": { "model": "sonnet" }, "opus": { "model": "opus" }, "fable": { "model": "fable" }, "haiku": { "model": "haiku" } }, "effort": ["low", "medium", "high", "xhigh", "max"] },
     "agy": { "models": {}, "effort": ["none", "low", "medium", "high", "xhigh", "max"] },
-    "codex": { "models": {}, "effort": [] },
-    "gemini": { "models": {}, "effort": [] }
+    "codex": { "models": {}, "effort": [] }
   }
 }

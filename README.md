@@ -10,7 +10,7 @@
 
 > **No MCP Bloat. No Heavy Desktop GUI. Zero-Config UNIX Message Bus Across AI Coding CLIs.**
 
-**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI**, and **Google Gemini CLI** on **macOS, Linux, and Windows**.
+**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, and **OpenAI Codex CLI** on **macOS, Linux, and Windows**.
 
 **Install once (`npm install -g peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json` — burning **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
@@ -24,16 +24,16 @@ Requires **Node.js `>= 22.13.0`** (uses built-in `node:sqlite`, zero external np
 ```bash
 npm install -g peer-bridge
 ```
-That automatically installs both the `pbridge` CLI and the `peer-bridge` AI skill (`~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` / `~/.gemini/skills` when present) — **zero config files to edit, zero hooks modified**.
+That automatically installs both the `pbridge` CLI and the `peer-bridge` AI skill (`~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` when present). There are **zero config files to edit and zero hooks modified**.
 
 *(Using `pnpm` or `bun`, which skip `postinstall` scripts? Run `pbridge skills install` once.)*
 
 ### Step 2 — Just Mention `peer-bridge` in Any AI Prompt
-Open **Claude Code**, **Antigravity**, **Codex CLI**, or **Gemini CLI** in any project and ask in plain language:
+Open **Claude Code**, **Antigravity**, or **Codex CLI** in any project and ask in plain language:
 
 > *"Use peer-bridge: implement `src/widget.mjs` with Antigravity and cross-review it with Claude Code."*
 
-> *"Start peer-bridge and fan out a security & performance audit across Codex and Gemini, then summarize the findings."*
+> *"Start peer-bridge and fan out a security & performance audit across Codex and Antigravity, then summarize the findings."*
 
 Prefer starting the daemon yourself or watching live progress in a side terminal?
 ```bash
@@ -76,7 +76,7 @@ sequenceDiagram
 
 ### 2. Monitor Every AI Agent Across All Projects (`pbridge tui --all`)
 
-`pbridge tui` (alias `pbridge-tui`) merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`, `[gemini+]`), **attached interactive sessions**, and **passively discovered host sessions** across Claude Code (`~/.claude`), Google Antigravity CLI (`~/.gemini/antigravity-cli`), and Codex CLI (`~/.codex`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only) and displays **only genuinely active sessions by default**: it automatically prunes deleted transcripts, exited stale jobs, orphan Claude `team-lead` stubs, and removed workspaces.
+`pbridge tui` (alias `pbridge-tui`) merges **broker-spawned workers** (`[cc+]`, `[agy+]`, `[codex+]`), **attached interactive sessions**, and **passively discovered host sessions** across Claude Code (`~/.claude`), Google Antigravity CLI (`~/.gemini/antigravity-cli`), and Codex CLI (`~/.codex`) into one CJK-aligned terminal dashboard. Monitoring uses **0 LLM tokens** (local IPC + read-only filesystem metadata only) and displays **only genuinely active sessions by default**: it automatically prunes deleted transcripts, exited stale jobs, orphan Claude `team-lead` stubs, and removed workspaces.
 
 ![pbridge tui --all multi-runtime terminal monitor](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/01-tui-all-peers.png)
 
@@ -135,7 +135,6 @@ flowchart LR
         CC["Claude Code (cc)"]
         AGY["Google Antigravity (agy)"]
         CDX["OpenAI Codex CLI (codex)"]
-        GEM["Google Gemini CLI (gemini)"]
     end
 
     subgraph Daemon["Single Central Daemon (pbridged)"]
@@ -150,7 +149,6 @@ flowchart LR
     CC <--> IPC
     AGY <--> IPC
     CDX <--> IPC
-    GEM <--> IPC
     IPC <--> ROUTER
     ROUTER <--> ORCH
     ROUTER <--> DB
@@ -169,7 +167,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
 | **Setup Friction** | **`npm i -g` (1 command, auto-skill, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
-| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex` ↔ `gemini`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
+| **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
 | **Idle Context / Schema Token Overhead** | **0 tokens** (CLI skill loaded on-demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
 | **Verified Engineering Workflows** | **Built-in SHA-256 `verifyArtifacts` + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
 | **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.gemini/antigravity-cli`, `~/.codex` sessions (active-only default + `[c]` resume copy)** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
@@ -178,7 +176,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 ### When to Choose `peer-bridge` (and When to Combine It)
 
-- **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex + Gemini) to implement and cross-review real code with SHA-256 verified disk artifacts, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
+- **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code with SHA-256 verified disk artifacts, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
 - **Combine with a full-stack ADE (like Paseo) when** you want mobile remote control, cloud relays, or visual Git worktree GUIs. Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
 
@@ -197,7 +195,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 ## Frequently Asked Questions (FAQ)
 
 ### Do I need to configure `.mcp.json` or hooks before using `peer-bridge`?
-No. `npm install -g peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` and `~/.gemini/skills` if present). Just mention `peer-bridge` in your AI prompt — zero config files, hooks, or MCP setup required.
+No. `npm install -g peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
 
 ### Does the `pbridge tui` terminal viewer consume extra LLM API tokens?
 No. `pbridge tui` consumes **zero LLM tokens**. It subscribes to lightweight local IPC state events from `pbridged` and reads passive host session metadata files (`~/.claude/jobs/*/state.json`, `~/.claude/sessions/*.json`, `~/.gemini/antigravity-cli/conversation_summaries.db` + `presence/*.lock`, `~/.codex/sessions/**/*.jsonl`) directly via `node:fs` and `node:sqlite`.
@@ -212,7 +210,7 @@ Yes. `pbridged` scopes active peer uniqueness and routing by Git/project root (`
 Yes. The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Only optional `tmux` pane flags require macOS, Linux, or WSL2.
 
 ### Does `peer-bridge` support other agent tools such as Paseo, T3, herdr, or hermes?
-Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, `codex`, and `gemini`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`, the `pid` of its own process), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. When the process with that `pid` ends without `peer.close`, the daemon marks the peer `closed`, so a message to a session registered again under the same name does not fail with `AMBIGUOUS_TARGET`. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).
+Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, and `codex`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`, the `pid` of its own process), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. When the process with that `pid` ends without `peer.close`, the daemon marks the peer `closed`, so a message to a session registered again under the same name does not fail with `AMBIGUOUS_TARGET`. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).
 
 ---
 
@@ -225,8 +223,8 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, `
 # Daemon & Skill management
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
-pbridge doctor [--runtime cc|agy|codex|gemini] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, provider reachability)
-pbridge card launch --service agy|codex|gemini --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
+pbridge doctor [--runtime cc|agy|codex] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, provider reachability)
+pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
 pbridge card stop <id> | tail <id> [--follow]
 pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
 
@@ -262,7 +260,6 @@ Only needed if you want two **already-open interactive human TUI sessions** (e.g
 pbridge install cc --project /path/to/repo
 pbridge install agy --project /path/to/repo
 pbridge install codex --project /path/to/repo
-pbridge install gemini --project /path/to/repo
 pbridge install all --project /path/to/repo --dry-run
 ```
 

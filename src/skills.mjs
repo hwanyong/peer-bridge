@@ -14,8 +14,29 @@ export function getSkillCandidateDirs(homeDir = os.homedir()) {
     { runtime: 'agents', parent: path.join(homeDir, '.agents'), dir: path.join(homeDir, '.agents', 'skills', 'peer-bridge'), always: true },
     { runtime: 'claude', parent: path.join(homeDir, '.claude'), dir: path.join(homeDir, '.claude', 'skills', 'peer-bridge'), always: true },
     { runtime: 'codex', parent: path.join(homeDir, '.codex'), dir: path.join(homeDir, '.codex', 'skills', 'peer-bridge'), always: false },
-    { runtime: 'gemini', parent: path.join(homeDir, '.gemini'), dir: path.join(homeDir, '.gemini', 'skills', 'peer-bridge'), always: false },
   ];
+}
+
+// 지원을 뺀 런타임의 스킬 폴더. 예전 판이 설치한 사본이 남아 있으면 install · uninstall 이 지운다.
+// gemini: Gemini CLI 지원을 2026-12-14 에 뺐다. agy 는 ~/.agents/skills 를 읽는다
+const retiredSkillDirs = (homeDir = os.homedir()) => [path.join(homeDir, '.gemini', 'skills', 'peer-bridge')]
+
+// dir/SKILL.md 가 peer-bridge 가 설치한 사본(MANAGED_SKILL_MARKER 가 있다)일 때만 지우고, 폴더가 비면 폴더도 지운다.
+// 반환: { removed: 경로 } · { skipped: { path, reason } } · 파일이 없으면 null
+const removeManagedSkill = (dir, dryRun) => {
+  const destFile = path.join(dir, 'SKILL.md')
+  if (!fs.existsSync(destFile)) return null
+  try {
+    if (!fs.readFileSync(destFile, 'utf8').includes(MANAGED_SKILL_MARKER)) {
+      return { skipped: { path: destFile, reason: 'custom_user_skill' } }
+    }
+    if (dryRun) return { removed: destFile }
+    fs.rmSync(destFile, { force: true })
+    if (fs.readdirSync(dir).length == 0) fs.rmdirSync(dir)
+    return { removed: destFile }
+  } catch {
+    return { skipped: { path: destFile, reason: 'error' } }
+  }
 }
 
 export function getSkillTargetDirs({ homeDir = os.homedir(), includeAll = false } = {}) {
@@ -56,37 +77,25 @@ export function installGlobalSkills({ homeDir = os.homedir(), includeAll = false
     installed.push(destFile);
   }
 
-  return { installed, skipped, dry_run: dryRun };
+  const removed = [];
+  for (const dir of retiredSkillDirs(homeDir)) {
+    const res = removeManagedSkill(dir, dryRun)
+    if (res?.removed) removed.push(res.removed)
+    if (res?.skipped) skipped.push(res.skipped)
+  }
+
+  return { installed, removed, skipped, dry_run: dryRun };
 }
 
 export function uninstallGlobalSkills({ homeDir = os.homedir(), dryRun = false } = {}) {
-  const candidates = getSkillCandidateDirs(homeDir);
+  const dirs = [...getSkillCandidateDirs(homeDir).map((entry) => entry.dir), ...retiredSkillDirs(homeDir)]
   const removed = [];
   const skipped = [];
 
-  for (const entry of candidates) {
-    const destFile = path.join(entry.dir, 'SKILL.md');
-    if (!fs.existsSync(destFile)) continue;
-    try {
-      const existing = fs.readFileSync(destFile, 'utf8');
-      if (!existing.includes(MANAGED_SKILL_MARKER)) {
-        skipped.push({ path: destFile, reason: 'custom_user_skill' });
-        continue;
-      }
-      if (!dryRun) {
-        fs.rmSync(destFile, { force: true });
-        try {
-          if (fs.readdirSync(entry.dir).length === 0) {
-            fs.rmdirSync(entry.dir);
-          }
-        } catch {
-          // ignore non-empty dir
-        }
-      }
-      removed.push(destFile);
-    } catch {
-      skipped.push({ path: destFile, reason: 'error' });
-    }
+  for (const dir of dirs) {
+    const res = removeManagedSkill(dir, dryRun)
+    if (res?.removed) removed.push(res.removed)
+    if (res?.skipped) skipped.push(res.skipped)
   }
 
   return { removed, skipped, dry_run: dryRun };

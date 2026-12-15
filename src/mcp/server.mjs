@@ -16,13 +16,13 @@ const MCP_TOOLS = [
   {
     name: 'list_peers',
     description:
-      'List active AI peer sessions registered with peer-bridge (Claude Code, Antigravity, Codex, Gemini CLI, and tools registered as custom peers).',
+      'List active AI peer sessions registered with peer-bridge (Claude Code, Antigravity, Codex, and tools registered as custom peers).',
     inputSchema: {
       type: 'object',
       properties: {
         runtime: {
           type: 'string',
-          enum: ['all', 'cc', 'agy', 'codex', 'gemini', 'custom'],
+          enum: ['all', 'cc', 'agy', 'codex', 'custom'],
           description: 'Filter by runtime ("all" returns every runtime).',
         },
         include_offline: {
@@ -78,13 +78,13 @@ const MCP_TOOLS = [
   {
     name: 'spawn_peer',
     description:
-      'Dynamically spawn a new Antigravity, Claude Code, Codex, or Gemini CLI peer session.',
+      'Dynamically spawn a new Antigravity, Claude Code, or Codex peer session.',
     inputSchema: {
       type: 'object',
       properties: {
         runtime: {
           type: 'string',
-          enum: ['agy', 'cc', 'codex', 'gemini'],
+          enum: ['agy', 'cc', 'codex'],
           description: 'Runtime to spawn.',
         },
         name: {

@@ -10,10 +10,7 @@ import { resolveSpawnTarget } from './spawn-target.mjs'
 // reason: not_installed · auth · quota · network · config · null
 
 const execFileAsync = promisify(execFile)
-export const DOCTOR_RUNTIMES = ['cc', 'agy', 'codex', 'gemini']
-
-// gemini 0.46.0 이 인증이 없을 때 stderr 에 적는 환경 변수 세 가지(2026-12-11 `gemini -p x` 로 확인했다)
-const GEMINI_AUTH_ENV = ['GEMINI_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA']
+export const DOCTOR_RUNTIMES = ['cc', 'agy', 'codex']
 
 const run = async (bin, args, timeoutMs) => {
   const target = resolveSpawnTarget(bin, args)
@@ -178,27 +175,7 @@ const checkCodex = async (config, provider) => {
   return result('codex', bin, version, { status: 'ok', summary: `codex doctor ${parsed.overallStatus} (provider: ${details.provider})`, details })
 }
 
-const checkGemini = async (config) => {
-  const bin = config.geminiBin
-  const { missing, version } = await versionOf(bin)
-  if (missing) return missingResult('gemini', bin)
-  const settingsPath = path.join(config.geminiDir, 'settings.json')
-  const settings = fs.existsSync(settingsPath) ? parseJson(fs.readFileSync(settingsPath, 'utf8')) : null
-  const selectedType = settings?.security?.auth?.selectedType || settings?.selectedAuthType || null
-  const envSet = GEMINI_AUTH_ENV.filter((name) => Boolean(process.env[name]))
-  const details = { settings: settingsPath, selected_auth_type: selectedType, auth_env_set: envSet }
-  if (!selectedType && envSet.length == 0) {
-    return result('gemini', bin, version, {
-      status: 'blocked',
-      reason: 'auth',
-      summary: `no auth method: set security.auth.selectedType in ${settingsPath} or one of ${GEMINI_AUTH_ENV.join(', ')}`,
-      details,
-    })
-  }
-  return result('gemini', bin, version, { status: 'ok', summary: selectedType ? `auth: ${selectedType}` : `auth env: ${envSet.join(', ')}`, details })
-}
-
-const CHECKS = { cc: checkClaude, agy: checkAgy, codex: checkCodex, gemini: checkGemini }
+const CHECKS = { cc: checkClaude, agy: checkAgy, codex: checkCodex }
 
 export const runDoctor = async (config, { runtime = null, provider = null } = {}) => {
   if (runtime && !CHECKS[runtime]) throw new Error(`doctor supports runtime ${DOCTOR_RUNTIMES.join(', ')}, got "${runtime}"`)

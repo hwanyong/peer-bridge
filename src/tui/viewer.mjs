@@ -14,7 +14,7 @@ import { renderFrame } from './render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PBRIDGE_BIN = path.resolve(__dirname, '../../bin/pbridge.mjs');
-const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'gemini', 'custom'];
+const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'custom'];
 
 function quoteShellArg(val, platform = process.platform) {
   const s = String(val);
@@ -71,13 +71,6 @@ export function buildOpenSessionCommand(peer, { platform = process.platform } = 
     const cmd = peer.session_id
       ? `codex resume${provider} ${quoteShellArg(peer.session_id, platform)}`
       : `codex resume${provider} --last`;
-    return withCwdPrefix(peer.cwd, cmd, platform);
-  }
-
-  if (peer.runtime === 'gemini') {
-    const cmd = peer.session_id
-      ? `gemini --resume ${quoteShellArg(peer.session_id, platform)}`
-      : 'gemini --resume latest';
     return withCwdPrefix(peer.cwd, cmd, platform);
   }
 

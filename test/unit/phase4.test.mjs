@@ -9,12 +9,10 @@ import { fileURLToPath } from 'node:url';
 import {
   BrokerServer,
   CodexExecWorker,
-  GeminiCliWorker,
   MockStreamWorker,
   callRpc,
   installAdapter,
   runCodexHook,
-  runGeminiHook,
 } from '../../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -234,7 +232,7 @@ test('Collaboration Workflows: cross-review loop and fanout-join orchestration',
     assert.equal(coordInbox1.count, 1);
     assert.match(coordInbox1.messages[0].formatted_xml, /template="cross-review"/);
 
-    // 2. Fan-out / Join across heterogeneous runtimes (cc, agy, codex -> gemini synthesizer)
+    // 2. Fan-out / Join across heterogeneous runtimes (cc, agy, codex -> agy synthesizer)
     const fj = await server.broker.runWorkflow({
       template: 'fanout-join',
       name: 'Parallel Audit',
@@ -243,7 +241,7 @@ test('Collaboration Workflows: cross-review loop and fanout-join orchestration',
         { label: 'beta', spawn: { runtime: 'agy', name: 'w-agy' }, prompt: 'Check UI' },
         { label: 'gamma', spawn: { runtime: 'codex', name: 'w-codex' }, prompt: 'Check tests' },
       ],
-      join_spawn: { runtime: 'gemini', name: 'synthesizer' },
+      join_spawn: { runtime: 'agy', name: 'synthesizer' },
       coordinator: 'cc:coordinator',
       cwd: tmp.workDir,
     });
@@ -262,7 +260,7 @@ test('Collaboration Workflows: cross-review loop and fanout-join orchestration',
   }
 });
 
-test('Extended Workers: CodexExecWorker and GeminiCliWorker multi-turn resume', async () => {
+test('Extended Workers: CodexExecWorker multi-turn resume', async () => {
   const tmp = makeTempEnv();
   const nodeBin = process.execPath;
 
@@ -286,24 +284,7 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
 `,
   );
 
-  const fakeGemini = writeExecutableScript(
-    path.join(tmp.root, 'fake-gemini.mjs'),
-    `#!${nodeBin}
-import fs from 'node:fs';
-const args = process.argv.slice(2);
-const stdin = fs.readFileSync(0, 'utf8'); // Verifies stdin EOF is closed immediately!
-const pIdx = args.indexOf('-p');
-const rIdx = args.indexOf('-r');
-const prompt = (pIdx >= 0 ? args[pIdx + 1] : '') + stdin;
-const sid = rIdx >= 0 ? args[rIdx + 1] : 'gem-sess-001';
-console.log(JSON.stringify({ type: 'init', session_id: sid, model: 'gemini-2.5-pro' }));
-console.log(JSON.stringify({ type: 'message', role: 'assistant', content: (rIdx >= 0 ? 'GEM_RESUMED:' : 'GEM_FIRST:'), delta: true }));
-console.log(JSON.stringify({ type: 'message', role: 'assistant', content: prompt.trim(), delta: true }));
-console.log(JSON.stringify({ type: 'result', status: 'success' }));
-`,
-  );
-
-  // Direct multi-turn tests for CodexExecWorker & GeminiCliWorker
+  // Direct multi-turn test for CodexExecWorker
   const codexWorker = new CodexExecWorker({ peerId: 'p1', codexBin: fakeCodex, cwd: tmp.workDir });
   codexWorker.start();
   const c1 = await codexWorker.sendTurn('hello-1');
@@ -315,21 +296,10 @@ console.log(JSON.stringify({ type: 'result', status: 'success' }));
   assert.equal(c2.response, 'RESUMED:hello-2');
   await codexWorker.stop();
 
-  const geminiWorker = new GeminiCliWorker({ peerId: 'p2', geminiBin: fakeGemini, cwd: tmp.workDir });
-  geminiWorker.start();
-  const g1 = await geminiWorker.sendTurn('ping-1');
-  assert.equal(g1.is_error, false);
-  assert.equal(g1.session_id, 'gem-sess-001');
-  assert.equal(g1.response, 'GEM_FIRST:ping-1');
-  const g2 = await geminiWorker.sendTurn('ping-2');
-  assert.equal(g2.is_error, false);
-  assert.equal(g2.response, 'GEM_RESUMED:ping-2');
-  await geminiWorker.stop();
-
   fs.rmSync(tmp.root, { recursive: true, force: true });
 });
 
-test('Codex/Gemini hooks, non-destructive installAdapter("all"), and Phase 4 MCP tools', async () => {
+test('Codex hooks, non-destructive installAdapter("all"), and Phase 4 MCP tools', async () => {
   const tmp = makeTempEnv();
   const server = new BrokerServer({
     config: { homeDir: tmp.homeDir, claudeDir: tmp.claudeDir },
@@ -357,42 +327,17 @@ test('Codex/Gemini hooks, non-destructive installAdapter("all"), and Phase 4 MCP
     assert.equal(cdxStop.decision, 'block');
     assert.match(cdxStop.reason, /Check edge case/);
 
-    // 2. Gemini hooks
-    await runGeminiHook(
-      'SessionStart',
-      { session_id: 'gem-sess-hook-1', cwd: tmp.workDir, peer_name: 'gem-ui' },
-      { config: server.config, autoStart: false },
-    );
-    await server.broker.sendMessage({
-      to: 'gemini:gem-ui',
-      from: 'agy:lead',
-      body: 'Review CSS',
-    });
-    const gemAfter = await runGeminiHook(
-      'AfterAgent',
-      { session_id: 'gem-sess-hook-1', peer_name: 'gem-ui' },
-      { config: server.config, autoStart: false },
-    );
-    assert.equal(gemAfter.decision, 'block');
-    assert.match(gemAfter.reason, /Review CSS/);
-
-    // 3. Non-destructive installAdapter('all') preserving existing .codex/config.toml & .gemini/settings.json
+    // 2. Non-destructive installAdapter('all') preserving existing .codex/config.toml
     const projectDir = path.join(tmp.root, 'sample-proj');
     fs.mkdirSync(path.join(projectDir, '.codex'), { recursive: true });
-    fs.mkdirSync(path.join(projectDir, '.gemini'), { recursive: true });
     fs.writeFileSync(
       path.join(projectDir, '.codex', 'config.toml'),
       '[features]\nhooks = true\n\n[mcp_servers.existing]\ncommand = "echo"\n',
       'utf8',
     );
-    fs.writeFileSync(
-      path.join(projectDir, '.gemini', 'settings.json'),
-      JSON.stringify({ theme: 'dark', mcpServers: { keep: { command: 'true' } } }, null, 2),
-      'utf8',
-    );
 
     const installed = installAdapter({ runtime: 'all', targetDir: projectDir, scope: 'project' });
-    assert.ok(installed.agy && installed.cc && installed.codex && installed.gemini);
+    assert.ok(installed.agy && installed.cc && installed.codex);
 
     const codexToml = fs.readFileSync(path.join(projectDir, '.codex', 'config.toml'), 'utf8');
     assert.match(codexToml, /\[features\]/);
@@ -400,16 +345,7 @@ test('Codex/Gemini hooks, non-destructive installAdapter("all"), and Phase 4 MCP
     assert.match(codexToml, /\[mcp_servers\.peer-bridge\]/);
     assert.ok(fs.existsSync(path.join(projectDir, '.codex', 'config.toml.bak')));
 
-    const geminiSettings = JSON.parse(
-      fs.readFileSync(path.join(projectDir, '.gemini', 'settings.json'), 'utf8'),
-    );
-    assert.equal(geminiSettings.theme, 'dark');
-    assert.ok(geminiSettings.mcpServers.keep);
-    assert.ok(geminiSettings.mcpServers['peer-bridge']);
-    assert.ok(geminiSettings.hooks.AfterAgent);
-    assert.ok(fs.existsSync(path.join(projectDir, '.gemini', 'settings.json.bak')));
-
-    // 4. Phase 4 MCP tools (delegate_task, complete_task, get_task_status, run_workflow)
+    // 3. Phase 4 MCP tools (delegate_task, complete_task, get_task_status, run_workflow)
     const mcpProc = spawn(
       process.execPath,
       [MCP_BIN, '--runtime', 'cc', '--name', 'mcp-lead'],

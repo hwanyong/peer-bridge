@@ -7,7 +7,7 @@
 
 | 항목 | 값 | 근거 |
 |---|---|---|
-| 결과물 | 터미널 탑뷰 슈팅 게임. 1인 플레이와 협동 2 ~ 4인 멀티 플레이, 무기 8종, 수류탄 · 로켓의 궤적과 폭발 반경 미리 보기, 출혈 · 피격 · 파티클 효과, 효과음 17개 | `peer-bridge/examples/topdown-shooter/`(게임 저장소 f9d8525 의 `git archive`) |
+| 결과물 | 터미널 탑뷰 슈팅 게임. 1인 플레이와 협동 2 ~ 4인 멀티 플레이, 무기 8종, 수류탄 · 로켓의 궤적과 폭발 반경 미리 보기, 출혈 · 피격 · 파티클 효과, 효과음 17개 | `peer-bridge/examples/topdown-shooter/`(게임 저장소 f9d8525 의 `git archive`. 2026-12-14 에 `.uhd-kanban/profiles.v2.json` 의 `services.gemini` 줄을 뺐다) |
 | 걸린 시간 | 09:16 ~ 18:09, 8시간 53분. API 계정 한도로 11:30 ~ 11:54 멈췄다 | `timeline.md` |
 | 카드 | 19장(k1 ~ k19) 모두 done. 카드 세션 24개, 세션 실행 시간 합 4.11시간 | `data/cards.json` |
 | 커밋 | 86개 | `git rev-list --count HEAD` |
@@ -48,7 +48,7 @@
 
 ### 세션 종류별 송수신 인터페이스
 
-peer-bridge 는 세션 종류마다 보내고 받는 인터페이스가 다르다. 보내는 쪽은 종류가 달라도 broker 의 JSON-RPC 메서드 `message.send` 로 모이고, broker 는 받는 쪽에 네 가지 분기 중 처음 맞는 하나로 배달한다(`src/daemon/broker.mjs` 579 · 672 · 714 · 757행). 그림과 표의 인터페이스 이름은 peer-bridge dd0b729 의 코드에서, 건수는 broker 의 `~/.peer-bridge/state.db` 를 읽기 전용으로 조회해 옮겼다(조회 명령은 12절).
+peer-bridge 는 세션 종류마다 보내고 받는 인터페이스가 다르다. 보내는 쪽은 종류가 달라도 broker 의 JSON-RPC 메서드 `message.send` 로 모이고, broker 는 받는 쪽에 네 가지 분기 중 처음 맞는 하나로 배달한다(`src/daemon/broker.mjs` 579 · 672 · 714 · 757행). 그림과 표의 인터페이스 이름은 peer-bridge dd0b729 의 코드에서, 건수는 broker 의 `~/.peer-bridge/state.db` 를 읽기 전용으로 조회해 옮겼다(조회 명령은 12절). Gemini CLI 행은 그 시점의 기록이다. peer-bridge 는 2026-12-14 에 Gemini CLI 지원을 뺐다.
 
 ![peer-bridge 의 세션 종류별 송수신 인터페이스와 게임 시험의 메시지 건수](figures/interfaces.png)
 
