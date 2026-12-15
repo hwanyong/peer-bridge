@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
 import { resolveSpawnTarget } from './spawn-target.mjs';
@@ -280,6 +280,24 @@ export class CcStreamWorker extends BaseStreamWorker {
   }
 }
 
+// codex 의 workspace-write sandbox 는 .git 을 읽기 전용으로 둔다. 그래서 git worktree add · git commit 이
+// `.git/...lock: Operation not permitted` 로 실패한다(codex-cli 0.177.4, 2026-12-15 실측).
+// 작업 폴더가 git 저장소면 그 공통 폴더(linked worktree 면 원 저장소의 .git)를 돌려준다. 저장소가 아니면 null.
+const gitCommonDir = (cwd) => {
+  try {
+    const out = execFileSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+      windowsHide: true,
+    })
+    return out.trim() || null
+  } catch {
+    // git 이 없거나 저장소가 아니다
+    return null
+  }
+}
+
 export class CodexExecWorker extends EventEmitter {
   constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, sandboxMode, cwd, env }) {
     super();
@@ -294,11 +312,20 @@ export class CodexExecWorker extends EventEmitter {
     this.modelProvider = modelProvider || null;
     this.sandboxMode = sandboxMode || 'workspace-write';
     this.cwd = cwd || process.cwd();
+    // workspace-write 일 때 sandbox 가 쓰기를 허용할 .git. 2026-12-15 사용자 결정으로 .git 전체(hooks · config 포함)다
+    this.gitDir = this.sandboxMode == 'workspace-write' ? gitCommonDir(this.cwd) : null
     this.env = { ...process.env, ...(env || {}) };
     this.closed = false;
     this.activeProc = null;
     this.turnQueue = Promise.resolve();
     this.stderrTail = '';
+  }
+
+  // 첫 턴과 resume 턴에 같이 넘긴다. resume 은 --add-dir 을 받지 않고 -c 는 받는다.
+  // ~/.codex/config.toml 에 sandbox_workspace_write.writable_roots 가 있으면 이 턴에서는 이 값이 그것을 대신한다
+  _writableRootArgs() {
+    if (!this.gitDir) return []
+    return ['-c', `sandbox_workspace_write.writable_roots=${JSON.stringify([this.gitDir])}`]
   }
 
   get pid() {
@@ -329,6 +356,7 @@ export class CodexExecWorker extends EventEmitter {
       } else {
         args.push('-s', this.sandboxMode);
       }
+      args.push(...this._writableRootArgs())
       if (this.model) args.push('-m', this.model);
       if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
       if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
@@ -339,6 +367,7 @@ export class CodexExecWorker extends EventEmitter {
     if (this.sandboxMode === 'danger-full-access') {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
+    args.push(...this._writableRootArgs())
     if (this.model) args.push('-m', this.model);
     if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
     if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
