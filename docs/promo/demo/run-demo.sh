@@ -21,6 +21,7 @@ args=(
   --setting-sources project,local
   --permission-mode dontAsk
   --allowedTools "${PBDEMO_ALLOWED_TOOLS[@]}"
+  --disallowedTools "${PBDEMO_DENIED_TOOLS[@]}"
   --append-system-prompt "$PBDEMO_ALLOWED_NOTE"
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'
   --no-session-persistence

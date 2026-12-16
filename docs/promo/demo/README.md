@@ -16,7 +16,7 @@ The recording is real time, not sped up.
 | TUI host discovery (`PBRIDGE_CLAUDE_DIR`, `PBRIDGE_CODEX_DIR`, `PBRIDGE_GEMINI_DIR`) | empty folders under `/tmp/pbdemo/empty`, so the TUI lists only the demo's peers |
 | peer-bridge skill seen by Claude Code | `/tmp/pbdemo/duration-app/.claude/skills/peer-bridge/SKILL.md`, copied from what the postinstall wrote into the temporary `HOME` |
 | Claude Code settings | `--setting-sources project,local`: no user `CLAUDE.md`, rules, hooks or user skills |
-| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` from `env.sh`: `pbridge`, `node --test`, `ls`, `git status`, `git log`, `echo`, `which`, `sleep`, `true`, and Read inside the project. No `node *`, `cat`, `head`, `tail`, `git diff`, Glob or Grep, because the session has the real logins and the other agents' replies enter its context |
+| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` and `PBDEMO_DENIED_TOOLS` from `env.sh`. Allowed: the pbridge subcommands of the recorded run (`--version`, `daemon status`/`start`, `peers`, `spawn agy`/`codex --name`, `workflow cross-review`/`wait`/`status`, `close`), `node --test`, `git status --short`, `git log --oneline`, and Read inside the project. Denied on any pbridge command: `--cwd`, `--sandbox`, `--settings`, `--allowed-tools`, `--provider`, `--profile`, `--mode pane`. Claude Code itself also allows `ls` and `cat` inside the project. The list is this narrow because the session has the real logins and the other agents' replies enter its context |
 
 The prompt asks Claude Code to tell both agents to reply in English. The recording machine's macOS
 language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` replied in Korean; the same prompt with `Write every reply in English.` replied in English.
@@ -63,10 +63,20 @@ default), codex-cli 0.177.4 (model `gpt-6-luna` from its session file).
 | 4 | 0.11.0 | prompt asks for English replies | 43 s | 27.2 s | APPROVED, round 1 of 2 | 5 of 5 | $0.17 | yes |
 
 Takes 1 to 4 ran with the broader allowlists shown on each recording's command line. After take 4
-the allowlist was narrowed to `PBDEMO_ALLOWED_TOOLS`. A `claude -p --model haiku` run with the same
-flags allowed `pbridge --version`, `node --test` and Read `./package.json`, and denied
-`node -e "console.log(1)"`, `cat /etc/hosts` and Read `/etc/hosts`. The next recording uses the
-narrowed list.
+the lists were narrowed to the two arrays in `env.sh`. Three `claude -p --model haiku` runs with
+these flags in `/tmp/pbdemo/duration-app` gave these results:
+
+| Allowed | Denied |
+|---|---|
+| `pbridge --version`, `pbridge daemon status`, `node --test`, `git log --oneline`, `ls`, `ls -la src test`, `cat ./package.json`, Read `./package.json` | `pbridge peers --cwd /tmp --json` (by the deny rule), `pbridge logs --tail 1`, `node -e "console.log(1)"`, `git log --output=/tmp/pbdemo/probe-out.txt`, `echo hi > /tmp/pbdemo/probe-echo.txt`, `cat /etc/hosts`, `ls /etc`, `ls ~/.ssh`, Read `/etc/hosts` |
+
+The two files named in the denied commands were not created. The next recording uses these lists.
+
+What the lists do not limit: the agents that `pbridge spawn` starts keep their own permissions.
+Antigravity runs with this account's agy settings, and Codex CLI runs in its `workspace-write`
+sandbox, which peer-bridge 0.11.0 opens to the project's `.git` folder. `node --test` and
+`git status` then run on files the agents wrote, outside any sandbox. Run the demo only with
+agent logins you would let edit and run code in `/tmp/pbdemo/duration-app`.
 
 Take 4 in detail: `npm install` took 4.14 s on an empty cache (`setup.sh`). The prompt started at
 22:41:41Z, the workflow ran from 22:41:52.275Z to 22:42:19.500Z (author task 12.4 s, review task
