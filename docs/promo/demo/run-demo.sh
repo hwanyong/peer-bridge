@@ -9,22 +9,19 @@
 set -u
 HERE=${0:A:h}
 source "$HERE/env.sh"
+pbdemo_use_prefix || exit 1
 cd "$PBDEMO_DIR/duration-app"
 
 show() { print -r -- $'\e[1m$\e[0m '"$1" }
 
 PROMPT_TEXT='Use peer-bridge: have Antigravity write src/duration.mjs, which exports parseDuration(text) that turns strings such as "1h30m", "45s" and "2h" into seconds and throws a RangeError for anything else, plus tests in test/duration.test.mjs using node:test. Have Codex CLI review it in a cross-review of at most 2 rounds, and tell both agents to write every reply in English. Then run node --test once, close the peers, and report the verdict, the number of rounds and the test result in at most 4 lines.'
 
-ALLOWED_NOTE='Bash in this session runs only pbridge, node, git status/log/diff, ls, cat, head, tail, echo, which, sleep and true. Other commands are denied, so run those as separate commands.'
-
 args=(
   -p "$PROMPT_TEXT"
   --setting-sources project,local
   --permission-mode dontAsk
-  --allowedTools 'Bash(pbridge *)' 'Bash(node *)' 'Bash(git status*)' 'Bash(git log*)' 'Bash(git diff*)'
-    'Bash(ls *)' 'Bash(cat *)' 'Bash(head *)' 'Bash(tail *)' 'Bash(echo *)' 'Bash(which *)' 'Bash(sleep *)' 'Bash(true)'
-    Read Glob Grep
-  --append-system-prompt "$ALLOWED_NOTE"
+  --allowedTools "${PBDEMO_ALLOWED_TOOLS[@]}"
+  --append-system-prompt "$PBDEMO_ALLOWED_NOTE"
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'
   --no-session-persistence
   --max-budget-usd 5

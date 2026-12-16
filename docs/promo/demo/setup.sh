@@ -19,6 +19,8 @@ esac
 VERSION=${PBDEMO_VERSION:-0.11.0}
 
 rm -rf "$PBDEMO_DIR"
+# No -p: if another account created $PBDEMO_DIR after the rm, mkdir fails and set -e stops here.
+mkdir -m 700 "$PBDEMO_DIR"
 mkdir -p "$PBDEMO_DIR"/{home/.codex,cache,prefix,state,empty/claude,empty/codex,empty/gemini,duration-app}
 
 /usr/bin/time -p env HOME="$PBDEMO_DIR/home" npm_config_cache="$PBDEMO_DIR/cache" \

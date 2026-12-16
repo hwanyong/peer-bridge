@@ -10,12 +10,13 @@ The recording is real time, not sped up.
 | | Where it comes from |
 |---|---|
 | `claude`, `agy`, `codex` binaries and their logins | the machine's own install, real `HOME` |
+| `/tmp/pbdemo` itself | created by `setup.sh` with mode 700; `env.sh` puts `prefix/bin` on `PATH` only when this account owns the folder, it is not a symlink and its mode is 700, because `/tmp` is shared by every account |
 | peer-bridge | `npm install -g` from the registry into `/tmp/pbdemo/prefix` (`PBDEMO_VERSION`, default 0.11.0) |
 | daemon state (`PBRIDGE_HOME`) | `/tmp/pbdemo/state`, a separate socket from any `pbridged` already running |
 | TUI host discovery (`PBRIDGE_CLAUDE_DIR`, `PBRIDGE_CODEX_DIR`, `PBRIDGE_GEMINI_DIR`) | empty folders under `/tmp/pbdemo/empty`, so the TUI lists only the demo's peers |
 | peer-bridge skill seen by Claude Code | `/tmp/pbdemo/duration-app/.claude/skills/peer-bridge/SKILL.md`, copied from what the postinstall wrote into the temporary `HOME` |
 | Claude Code settings | `--setting-sources project,local`: no user `CLAUDE.md`, rules, hooks or user skills |
-| Claude Code permissions | `--permission-mode dontAsk` with the allowlist in `run-demo.sh` |
+| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` from `env.sh`: `pbridge`, `node --test`, `ls`, `git status`, `git log`, `echo`, `which`, `sleep`, `true`, and Read inside the project. No `node *`, `cat`, `head`, `tail`, `git diff`, Glob or Grep, because the session has the real logins and the other agents' replies enter its context |
 
 The prompt asks Claude Code to tell both agents to reply in English. The recording machine's macOS
 language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` replied in Korean; the same prompt with `Write every reply in English.` replied in English.
@@ -57,9 +58,15 @@ default), codex-cli 0.177.4 (model `gpt-6-luna` from its session file).
 | Take | peer-bridge | Change from the take before | Prompt to end | Workflow | Verdict | `node --test` | Claude Code cost | Kept |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 0.10.0 | - | 88 s | 33.4 s | APPROVED, round 1 of 2 | 6 of 6 | $0.76 | no: user `CLAUDE.md` and rules were loaded, `node --test` was denied |
-| 2 | 0.10.0 | `--setting-sources project,local`, project skill | 6 s | - | - | - | - | no: first command used `|| true`, which the allowlist denied |
+| 2 | 0.10.0 | `--setting-sources project,local`, project skill | 6 s | - | - | - | - | no: first command used `\|\| true`, which the allowlist denied |
 | 3 | 0.11.0 | wider allowlist, `--append-system-prompt` naming it | 44 s | 26.8 s | APPROVED, round 1 of 2 | 2 of 2 | $0.19 | no: agy replied in Korean (104 Hangul syllables) |
 | 4 | 0.11.0 | prompt asks for English replies | 43 s | 27.2 s | APPROVED, round 1 of 2 | 5 of 5 | $0.17 | yes |
+
+Takes 1 to 4 ran with the broader allowlists shown on each recording's command line. After take 4
+the allowlist was narrowed to `PBDEMO_ALLOWED_TOOLS`. A `claude -p --model haiku` run with the same
+flags allowed `pbridge --version`, `node --test` and Read `./package.json`, and denied
+`node -e "console.log(1)"`, `cat /etc/hosts` and Read `/etc/hosts`. The next recording uses the
+narrowed list.
 
 Take 4 in detail: `npm install` took 4.14 s on an empty cache (`setup.sh`). The prompt started at
 22:41:41Z, the workflow ran from 22:41:52.275Z to 22:42:19.500Z (author task 12.4 s, review task
