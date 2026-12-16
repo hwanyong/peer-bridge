@@ -226,10 +226,37 @@ function badgeText(peer) {
   return peer.origin === 'spawned' ? `[${label}+]` : `[${label}]`;
 }
 
-// Second line of a peer row: what served its model turns. "-" marks a value no file records.
-export function formatModelLine(peer) {
-  return `provider ${peer.provider || '-'} · model ${peer.model || '-'} · effort ${peer.effort || '-'}`;
+// peer 행의 provider · model · effort 열(그 peer 의 model 요청을 처리한 곳과 설정). 기록이 없는 값은 "-" 다.
+// 세 열은 화면의 모든 peer 에서 가장 긴 값에 맞춰 폭을 정하되, 값 하나가 요약 열을 다 차지하지 않게 max 를 둔다
+const MODEL_COLUMNS = [
+  { key: 'provider', max: 16, min: 4 },
+  { key: 'model', max: 22, min: 4 },
+  { key: 'effort', max: 6, min: 3 },
+]
+// 터미널이 좁아도 요약 열에 남기는 칸 수
+const MIN_SUMMARY_WIDTH = 8
+
+// budget: 세 열과 열 사이 공백이 쓸 수 있는 칸 수. 모자라면 provider · model 가운데 넓은 쪽부터 한 칸씩 줄이고,
+// 둘 다 min 이면 effort 를 줄인다. 행이 터미널 폭을 넘으면 터미널이 줄을 바꿔 화면이 밀리기 때문이다.
+// 세 열을 min 으로 줄여도 들어가지 않는 폭이면 null 을 돌려주고, 그 프레임은 세 열을 그리지 않는다
+const modelColumnWidths = (peers, budget) => {
+  const minTotal = MODEL_COLUMNS.reduce((sum, { min }) => sum + min, 0) + MODEL_COLUMNS.length - 1
+  if (budget < minTotal) return null
+  const widths = MODEL_COLUMNS.map(({ key, max }) => Math.min(max, Math.max(1, ...peers.map((peer) => visualWidth(peer[key] || '-')))))
+  const shrinkable = (index) => widths[index] > MODEL_COLUMNS[index].min
+  let excess = widths.reduce((sum, width) => sum + width, 0) + widths.length - 1 - budget
+  while (excess > 0) {
+    const wide = [0, 1].filter(shrinkable).sort((a, b) => widths[b] - widths[a])
+    const index = wide.length > 0 ? wide[0] : shrinkable(2) ? 2 : null
+    if (index == null) break
+    widths[index] -= 1
+    excess -= 1
+  }
+  return widths
 }
+
+const formatModelCells = (peer, widths) =>
+  MODEL_COLUMNS.map(({ key }, index) => padEndVisual(truncateVisual(peer[key] || '-', widths[index]), widths[index])).join(' ')
 
 function formatBadge(peer, S, width) {
   const padded = padEndVisual(badgeText(peer), width);
@@ -354,6 +381,12 @@ export function renderFrame(
   const displayItems = [];
   let peerIdx = 0;
   const badgeWidth = Math.max(9, ...peers.map((p) => visualWidth(badgeText(p))));
+  const nameColWidth = cols >= 96 ? 18 : 14;
+  // 행에서 세 열을 뺀 고정 칸: "<c> <g> <badge> <name> <state(11)> " 와 " · " 와 " <age(4)>"
+  const rowFixedWidth = 1 + 1 + 1 + 1 + badgeWidth + 1 + nameColWidth + 1 + 11 + 1 + 3 + 1 + 4
+  const modelWidths = modelColumnWidths(peers, cols - rowFixedWidth - MIN_SUMMARY_WIDTH)
+  // 상태 열 뒤의 공백 한 칸과 세 열. 세 열을 그리지 않는 프레임은 0 이다
+  const modelBlockWidth = modelWidths ? modelWidths.reduce((sum, width) => sum + width, 0) + modelWidths.length : 0
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     const group = groups[gIdx];
     if (gIdx > 0) {
@@ -364,7 +397,6 @@ export function renderFrame(
       text: S.dim(truncateVisual(group.label, cols)),
     });
 
-    const nameColWidth = cols >= 96 ? 18 : 14;
     for (const peer of group.peers) {
       const idx = peerIdx++;
       const isSelected = idx === selectedIndex;
@@ -379,9 +411,9 @@ export function renderFrame(
       const ageStr = padStartVisual(ageRaw, ageColWidth);
       const styledAge = S.dim(ageStr);
 
-      // Layout: "<c> <g> <badge(badgeWidth)> <name(nameColWidth)> <state(11)> · <summary> <age(ageColWidth)>"
-      // and a second line "    provider <p> · model <m> · effort <e>".
-      const prefixPlainWidth = 1 + 1 + 1 + 1 + badgeWidth + 1 + nameColWidth + 1 + 11 + 3;
+      // Layout: "<c> <g> <badge(badgeWidth)> <name(nameColWidth)> <state(11)> <provider> <model> <effort> · <summary> <age(ageColWidth)>"
+      // 한 peer 가 한 줄이다. 터미널이 좁으면 요약 열이 줄어든다(최소 4칸)
+      const prefixPlainWidth = 1 + 1 + 1 + 1 + badgeWidth + 1 + nameColWidth + 1 + 11 + modelBlockWidth + 3;
       const suffixPlainWidth = 1 + ageColWidth;
       const availSummary = Math.max(4, cols - prefixPlainWidth - suffixPlainWidth);
       const rawSummary = peer.summary || (peer.display_state === 'stopped' ? 'stopped' : '');
@@ -396,19 +428,18 @@ export function renderFrame(
               ? S.white(summaryClipped)
               : S.dim(summaryClipped);
 
-      const rowBody = `${cursor} ${glyph} ${badge} ${styledName} ${stateLabel} ${sepChar} ${styledSummary} ${styledAge}`;
+      const modelCells = modelWidths ? formatModelCells(peer, modelWidths) : ''
+      const styledModel =
+        peer.display_state == 'stopped' ? S.gray(modelCells) : isSelected ? S.white(modelCells) : S.dim(modelCells)
+      const modelBlock = modelWidths ? ` ${styledModel}` : ''
+
+      const rowBody = `${cursor} ${glyph} ${badge} ${styledName} ${stateLabel}${modelBlock} ${sepChar} ${styledSummary} ${styledAge}`;
       displayItems.push({
         kind: 'peer',
         peerIndex: idx,
         text: isSelected ? S.bgSelected(rowBody) : rowBody,
       });
-      const modelLine = padEndVisual(`    ${truncateVisual(formatModelLine(peer), cols - 4)}`, cols);
-      displayItems.push({
-        kind: 'peer-model',
-        peerIndex: idx,
-        text: isSelected ? S.bgSelected(S.white(modelLine)) : S.dim(modelLine),
-      });
-      // Third line: the last stderr line the worker wrote (warnings the CLI writes nowhere else).
+      // Second line, only when the worker wrote to stderr: its last line (warnings the CLI writes nowhere else).
       const stderrLast = peer.stderr_lines?.at(-1);
       if (stderrLast) {
         const stderrLine = padEndVisual(`    ${truncateVisual(`stderr ${stderrLast}`, cols - 4)}`, cols);
