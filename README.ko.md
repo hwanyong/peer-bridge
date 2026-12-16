@@ -12,7 +12,7 @@
 
 **`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **이기종 CLI UNIX 메시지 버스 · 멀티 AI 워크플로우 오케스트레이터 · 선택형 MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
 
-**한 번 설치(`npm install -g peer-bridge`), 설정은 0개.** 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록되므로, 매 턴 MCP 도구 스키마로 낭비되는 **유휴 컨텍스트 토큰이 `0`** 입니다. 평소처럼 프롬프트에 **`peer-bridge`** 만 언급하면 단일 모델의 맹점(*모델 단일문화*)을 깨는 다중 라운드 교차 리뷰, 디스크 산출물 검증, 병렬 감사까지 자동으로 처리합니다.
+**한 번 설치(`npm install -g peer-bridge --allow-scripts=peer-bridge`), 설정은 0개.** 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록되므로, 매 턴 MCP 도구 스키마로 낭비되는 **유휴 컨텍스트 토큰이 `0`** 입니다. 평소처럼 프롬프트에 **`peer-bridge`** 만 언급하면 단일 모델의 맹점(*모델 단일문화*)을 깨는 다중 라운드 교차 리뷰, 디스크 산출물 검증, 병렬 감사까지 자동으로 처리합니다.
 
 ---
 
@@ -22,11 +22,11 @@
 
 ### 1단계 — 전역 설치 (최초 1회)
 ```bash
-npm install -g peer-bridge
+npm install -g peer-bridge --allow-scripts=peer-bridge
 ```
 설치 시 `pbridge` CLI와 함께 AI 스킬(`~/.agents/skills`, `~/.claude/skills`, 그리고 폴더가 있을 경우 `~/.codex/skills`)이 **자동으로 등록**됩니다. *(기존 훅·설정 파일 무변경)*
 
-*(만약 `postinstall`을 차단하는 `pnpm` / `bun`을 쓰신다면 `pbridge skills install`을 한 번만 실행해 주세요.)*
+*(npm 12 이상은 `--allow-scripts` 에 패키지 이름이 있을 때만 그 패키지의 `postinstall` 스크립트를 실행하고, `pnpm` · `bun` 은 실행하지 않습니다. 스킬이 설치되지 않았다면 `pbridge skills install` 을 한 번 실행해 주세요.)*
 
 ### 2단계 — 평소 쓰는 AI 프롬프트에 `peer-bridge`만 언급
 어느 프로젝트 폴더에서든 **Claude Code**, **Antigravity**, **Codex CLI**를 열고 자연어로 지시하세요:
@@ -138,15 +138,15 @@ npm start            # node src/main.mjs 와 같습니다
 | **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
 | **초기 설정 난이도** | **`npm i -g` 1줄 (스킬 자동 설치, 설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
 | **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex`) | **완전 지원(단일 모델 맹점 돌파)** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
-| **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **0 토큰** (필요 시 CLI 스킬만 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
-| **검증된 엔지니어링 워크플로우** | **SHA-256 `verifyArtifacts` + 다중 라운드 `cross-review` · `fanout-join` 내장** | 프롬프트 기반 조율 | 주로 동기식 / 읽기 전용 자문 | 없음 (인간 수동 조종) | 주로 읽기 전용 자문 / 칸반 보드 라우팅 |
+| **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **MCP 도구 스키마 없음** (각 CLI 의 스킬 목록에 스킬 이름 · 설명 1개, 스킬 본문은 필요할 때 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
+| **검증된 엔지니어링 워크플로우** | **`verifyArtifacts`(예상 파일이 디스크에 있는지 확인) + 다중 라운드 `cross-review` · `fanout-join` 내장** | 프롬프트 기반 조율 | 주로 동기식 / 읽기 전용 자문 | 없음 (인간 수동 조종) | 주로 읽기 전용 자문 / 칸반 보드 라우팅 |
 | **실시간 관제 (`0` LLM 토큰)** | **`pbridge tui`가 스폰 워커 + 패시브 `~/.claude`·`~/.gemini/antigravity-cli`·`~/.codex` 통합 표시 (활성 전용 기본 + `[c]` 재개 명령 복사)** | 단일 CLI 범위 한정 | 로그 / 호스트 채팅 의존 | `tmux` 패널 (직접 띄운 세션만) | 풀 GUI 대시보드 |
 | **의존성 및 데스크탑 OS 호환성** | **외부 npm 패키지 0개 (`node:sqlite`); macOS·Linux·Windows Named Pipe 네이티브** | 호스트 CLI 종속 | Python / Node 의존성 트리 | `tmux` 필수 (네이티브 Win32 불가) | Electron / Swift / Rust + 웹 스택 |
 | **호스트 설정·세션 안전성** | **`settings.json`·훅 무수정; CLI 소유권 보호 기본 적용 및 TUI `[x]` 외부 세션 확인 경고** | 네이티브 | 호스트 MCP 설정 파일 변경 | `tmux` 패널 제어 | 별도 앱 상태 관리 |
 
 ### 언제 `peer-bridge`를 선택하면 좋은가요?
 
-- **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 디스크 산출물을 SHA-256으로 검증하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
+- **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 예상한 산출물 파일이 디스크에 있는지 확인하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
 - **풀스택 ADE(예: Paseo)와 병행할 때**: 모바일 원격 제어, 클라우드 릴레이, 시각적 Git 워크트리 GUI가 필요할 때입니다. 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
 
@@ -165,7 +165,7 @@ npm start            # node src/main.mjs 와 같습니다
 ## 자주 묻는 질문 (FAQ)
 
 ### 사용하기 전에 `.mcp.json`이나 훅(hooks)을 따로 설정해야 하나요?
-아니요. `npm install -g peer-bridge` 실행 시 전역 AI 스킬 경로(`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge` 등)에 CLI 직결형 `SKILL.md`가 자동 설치됩니다. 별도 설정 없이 프롬프트에 `peer-bridge`만 언급하면 바로 동작합니다.
+아니요. `npm install -g peer-bridge --allow-scripts=peer-bridge` 실행 시 전역 AI 스킬 경로(`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge` 등)에 CLI 직결형 `SKILL.md`가 자동 설치됩니다. 별도 설정 없이 프롬프트에 `peer-bridge`만 언급하면 바로 동작합니다.
 
 ### `pbridge tui` 독립 뷰어는 LLM API 토큰을 추가로 소비하나요?
 아니요. **토큰 소비는 `0`** 입니다. 로컬 브로커의 IPC 이벤트와 호스트 메타데이터 파일만 읽기 전용으로 조회합니다.

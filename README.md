@@ -12,7 +12,7 @@
 
 **`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, and **OpenAI Codex CLI** on **macOS, Linux, and Windows**.
 
-**Install once (`npm install -g peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json` — burning **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
+**Install once (`npm install -g peer-bridge --allow-scripts=peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json`, so it burns **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
 ---
 
@@ -22,11 +22,11 @@ Requires **Node.js `>= 22.13.0`** (uses built-in `node:sqlite`, zero external np
 
 ### Step 1 — Install Once
 ```bash
-npm install -g peer-bridge
+npm install -g peer-bridge --allow-scripts=peer-bridge
 ```
 That automatically installs both the `pbridge` CLI and the `peer-bridge` AI skill (`~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` when present). There are **zero config files to edit and zero hooks modified**.
 
-*(Using `pnpm` or `bun`, which skip `postinstall` scripts? Run `pbridge skills install` once.)*
+*(npm 12 and later run a package's `postinstall` script only when `--allow-scripts` names the package, and `pnpm` and `bun` skip it. If the skill was not installed, run `pbridge skills install` once.)*
 
 ### Step 2 — Just Mention `peer-bridge` in Any AI Prompt
 Open **Claude Code**, **Antigravity**, or **Codex CLI** in any project and ask in plain language:
@@ -168,15 +168,15 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 | **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
 | **Setup Friction** | **`npm i -g` (1 command, auto-skill, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
 | **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
-| **Idle Context / Schema Token Overhead** | **0 tokens** (CLI skill loaded on-demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
-| **Verified Engineering Workflows** | **Built-in SHA-256 `verifyArtifacts` + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
+| **Idle Context / Schema Token Overhead** | **No MCP tool schemas** (one skill name and description in each CLI's skill list; the skill body loads on demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
+| **Verified Engineering Workflows** | **Built-in `verifyArtifacts` (expected files must exist on disk) + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
 | **Live Monitoring (`0` LLM Tokens)** | **`pbridge tui` merges spawned + passive `~/.claude`, `~/.gemini/antigravity-cli`, `~/.codex` sessions (active-only default + `[c]` resume copy)** | Single-CLI scope only | Logs / host chat only | `tmux` panes (spawned sessions only) | Full GUI dashboard |
 | **Dependencies & Native OS Support** | **0 npm deps (`node:sqlite`); native macOS, Linux & Windows Named Pipes** | Host CLI | Python / Node dependency trees | Requires `tmux` (no native Win32) | Electron / Swift / Rust + Web stack |
 | **Host Config & Session Safety** | **Never edits `settings.json`/hooks; CLI protects user sessions by default & TUI `[x]` warns before deleting external sessions** | Native | Modifies host MCP configs | Controls `tmux` panes | Isolated app state |
 
 ### When to Choose `peer-bridge` (and When to Combine It)
 
-- **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code with SHA-256 verified disk artifacts, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
+- **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code and check that the expected files exist on disk, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
 - **Combine with a full-stack ADE (like Paseo) when** you want mobile remote control, cloud relays, or visual Git worktree GUIs. Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
 
@@ -195,7 +195,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 ## Frequently Asked Questions (FAQ)
 
 ### Do I need to configure `.mcp.json` or hooks before using `peer-bridge`?
-No. `npm install -g peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
+No. `npm install -g peer-bridge --allow-scripts=peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
 
 ### Does the `pbridge tui` terminal viewer consume extra LLM API tokens?
 No. `pbridge tui` consumes **zero LLM tokens**. It subscribes to lightweight local IPC state events from `pbridged` and reads passive host session metadata files (`~/.claude/jobs/*/state.json`, `~/.claude/sessions/*.json`, `~/.gemini/antigravity-cli/conversation_summaries.db` + `presence/*.lock`, `~/.codex/sessions/**/*.jsonl`) directly via `node:fs` and `node:sqlite`.
