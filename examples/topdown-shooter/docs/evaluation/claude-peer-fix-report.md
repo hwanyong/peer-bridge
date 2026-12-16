@@ -23,7 +23,7 @@
 | `peer_send` 가 스레드를 잇지도 답을 청하지도 못함 | 게임 시험에서 검토 1/2 · 2/2 가 서로 다른 스레드로 가 메인이 1/2 를 잃음(O-07), 답이 전달되지 않음(O-08) | 모든 `peer_send` 가 `reply_expected:false` · 새 스레드 | `expect_reply` · `thread_id` 입력. 아래 행과 같은 시험에서 vp-b 의 reply 가 `kind: reply`, 같은 스레드 hop 2 로 돌아옴 |
 | `expect_reply` 의 reply 가 물은 작업과 다른 스레드에서 실행됨 | `zsh <scratchpad>/peertest/recall.sh`: cli:t → vp-a 「vp-b 에게 난수 명령을 expect_reply 로 물어라」, 같은 cli 스레드로 「vp-b 의 reply 를 recall.txt 에 적어라」 | `_taskThread` 를 `opened && false ? …` 로 바꿔 실행: `recall: UNKNOWN` | `recall: 4930717`(vp-b reply `4930717` 과 같음). 앞서 같은 판으로 `ORCHID OK`, `169863` 도 기억함 |
 | 피어 작업이 보낸 쪽 · 스레드 · hop · 받은 시각과, 최종 답이 어디로 가는지를 모름(O-08 · O-10) | `pbridge send custom:vp-b "Use write_file to save the first two lines of this message …" --from cli:t --thread t1` | 머리 줄 없음 | header.txt: `[peer-bridge message from="cli:t" thread_id="t1" hop=1/6 received_at=2026-12-11T10:47:49.515Z]` / `Your final answer is not sent to anyone, and the sender is a command-line client that cannot receive messages.` |
-| 훅의 `session_id` 가 스레드마다 새 UUID 라 Doghoodie 가 스레드마다 탭을 열고 닫지 않음 | `zsh <scratchpad>/peertest/tabs.sh`: `--context --allow-write` 피어 하나에 서로 다른 스레드 두 개로 `echo thread-h1` · `echo thread-h2` | 옛 줄(`sessionId: randomUUID()`)로 실행: 탭 두 개 `cc-c52b66ce` · `cc-0724ce18` | 탭 하나 `cc-cp_mxivj`(세션 `cp_mxivjd5me16e44`)에서 두 명령이 차례로 실행됨(`mcp__doghoodie__get_text` 로 확인) |
+| 훅의 `session_id` 가 스레드마다 새 UUID 라 터미널 앱이 스레드마다 탭을 열고 닫지 않음 | `zsh <scratchpad>/peertest/tabs.sh`: `--context --allow-write` 피어 하나에 서로 다른 스레드 두 개로 `echo thread-h1` · `echo thread-h2` | 옛 줄(`sessionId: randomUUID()`)로 실행: 탭 두 개 `cc-c52b66ce` · `cc-0724ce18` | 탭 하나 `cc-cp_mxivj`(세션 `cp_mxivjd5me16e44`)에서 두 명령이 차례로 실행됨(터미널 앱의 MCP 도구 `get_text` 로 확인) |
 
 ## 3. 확인 방법의 한계
 

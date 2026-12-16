@@ -84,7 +84,7 @@ peer-bridge 는 세션 종류마다 보내고 받는 인터페이스가 다르�
 | 10:25 | 메인이 `tools/watch-cards.mjs` 를 만들어 띄웠다 | B-05, D-32 |
 | 10:25 ~ 11:30 | k1 ~ k6 구현. k1 카드 세션이 시작 직후 질문 4개를 코멘트로 남겨 메인이 설계를 고쳤다 | B-06 |
 | 11:30 ~ 11:54 | API 계정 사용 한도로 모든 작업이 멈췄다. 사용자가 한도를 올렸다 | O-18 |
-| 12:02 | Doghoodie 앱이 끝나며 메인 · 검토 피어가 함께 끝났다. 다시 띄운 메인 앞 메시지가 `AMBIGUOUS_TARGET` 으로 실패했다 | O-19 |
+| 12:02 | 터미널 앱이 끝나며 메인 · 검토 피어가 함께 끝났다. 다시 띄운 메인 앞 메시지가 `AMBIGUOUS_TARGET` 으로 실패했다 | O-19 |
 | 12:34 ~ 13:37 | 사용자가 9a6f74f 판을 해 보고 요청을 냈다(연사 표시, 소리, 통과 가능한 사물, 적 · 아군 구분, 멀티플레이). 모두 설계 → 검토 → 카드 차례로 처리됐다 | B-10 |
 | 12:56 ~ 14:06 | 메인이 효과음 생성을 Claude Code 피어에 peer-bridge 메시지로 맡겼다. 받은 WAV 의 최댓값 · RMS 를 재서 원본 다섯 개를 다시 생성하게 했다 | B-09 |
 | 13:49 ~ 14:16 | 멀티플레이 설계를 검토 피어가 두 번 CHANGES_REQUESTED 로 돌려보냈다(결정성 결함 다섯 가지, 보안 조건) | B-08 |
@@ -187,10 +187,10 @@ peer-bridge 는 세션 종류마다 보내고 받는 인터페이스가 다르�
 
 | 번호 | 문제 | 상태 |
 |---|---|---|
-| O-02 · O-19 | 메인을 띄운 터미널(Claude Code Bash 의 tmux, Doghoodie 앱)이 끝나면 메인도 끝났다. 끝난 피어의 등록이 broker 에 busy 로 남아 다시 띄운 메인 앞 메시지가 `AMBIGUOUS_TARGET` 으로 실패했다 | peer-bridge f663225(`PeerBroker.closeEndedPeers()`)가 고쳤다. 지금 도는 broker 에는 시험이 끝난 뒤 적용한다 |
+| O-02 · O-19 | 메인을 띄운 터미널(Claude Code Bash 의 tmux, 터미널 앱)이 끝나면 메인도 끝났다. 끝난 피어의 등록이 broker 에 busy 로 남아 다시 띄운 메인 앞 메시지가 `AMBIGUOUS_TARGET` 으로 실패했다 | peer-bridge f663225(`PeerBroker.closeEndedPeers()`)가 고쳤다. 지금 도는 broker 에는 시험이 끝난 뒤 적용한다 |
 | O-03 | `~/.config/claude-peer/.env` 의 `CLAUDE_PEER_MAX_TOKENS=4096` 으로 첫 task 가 잘려 끝났다($0.80) | 0.2.1 이 잘린 응답을 다시 시도하게 고쳤다 |
 | O-04 | `run_command` 가 `CLAUDE_PEER_*` · `ANTHROPIC_*` 를 지운 환경으로 실행해, 메인이 카드 세션 한도를 환경 변수로 넘길 수 없다 | 의도된 동작. uk 의 `run.env` 로 넘겼다 |
-| O-06 · O-14 | claude-peer 가 사용자의 Claude Code 훅을 실행하고, thread 마다 새 `session_id` 를 넘겨 Doghoodie 탭이 쌓였다 | O-14 는 0.2.1 이 고쳤다(프로세스 하나에 id 하나) |
+| O-06 · O-14 | claude-peer 가 사용자의 Claude Code 훅을 실행하고, thread 마다 새 `session_id` 를 넘겨 터미널 앱의 탭이 쌓였다 | O-14 는 0.2.1 이 고쳤다(프로세스 하나에 id 하나) |
 | O-16 | claude-peer 를 다시 띄우면 thread 히스토리(메모리의 `Map`)가 사라져 착수 지시를 다시 보내야 했다. 이 시험에서 메인을 다섯 번 다시 띄웠다(09:2x · 09:26 · 11:09 · 11:34 · 12:02) | 미해결 |
 | O-20 | 모니터 세션의 `CLAUDE_CODE_SESSION_ID` 등을 물려받은 메인이 `uk run` 의 머리 줄을 모니터 세션 이름으로 적었고, 그 때문에 k10 카드 세션의 `uk comment` 가 거절되어 idle_timeout 으로 끝났다 | claude-peer 0.2.2(e3fbf51)가 부모 세션 변수 20개를 지운다 |
 
@@ -267,7 +267,7 @@ claude-peer 는 Claude Agent SDK 로 만든 것이 아니다. 의존성 0개의 
 | 프로세스 | SDK 는 세션마다 Claude Code 실행 파일을 자식 프로세스로 띄운다. 카드 세션 3개 · serve 2개면 자식 프로세스 5개 | 메모리 재지 않음 |
 | 인증 | `ANTHROPIC_API_KEY`. claude.ai 로그인을 제3자 제품에 쓰는 것은 승인 없이 허용되지 않는다. claude-peer 는 이미 API 키를 쓴다 | 문서 |
 | 권한 | `allowedTools` 는 자동 승인만 한다. 읽기 전용 피어는 `tools` 나 `disallowedTools` 로 막아야 한다 | 문서 |
-| 사용자 설정 | 기본값으로 사용자의 CLAUDE.md · 훅 · 스킬이 모든 피어에 들어간다. 이 Mac 에서는 훅(Doghoodie)과 긴 전역 CLAUDE.md 가 함께 들어간다 | 문서 |
+| 사용자 설정 | 기본값으로 사용자의 CLAUDE.md · 훅 · 스킬이 모든 피어에 들어간다. 이 Mac 에서는 터미널 앱의 PreToolUse 훅과 긴 전역 CLAUDE.md 가 함께 들어간다 | 문서 |
 | 카드 transcript | claude-peer card 의 transcript(`~/.claude-peer/cards/*.jsonl`)와 SDK 세션 jsonl 의 형식이 같은지, `uk recover` 가 SDK 세션으로 이어 갈 수 있는지 | 확인하지 않음 |
 
 ### 10.4 판정

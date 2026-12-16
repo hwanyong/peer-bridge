@@ -25,8 +25,7 @@
     "env": {
       "CLAUDE_PEER_CARD_MAX_BUDGET_USD": "8",
       "CLAUDE_PEER_CARD_MAX_TURNS": "200",
-      "CLAUDE_PEER_MAX_TOKENS": "32000",
-      "DOGHOODIE_AGENT_SHELL": "off"
+      "CLAUDE_PEER_MAX_TOKENS": "32000"
     }
   },
   "monitor": { "interval_seconds": 60 }

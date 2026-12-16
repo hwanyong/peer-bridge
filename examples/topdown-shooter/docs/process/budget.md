@@ -30,7 +30,7 @@
 | 카드 세션 k4 | k4(11:14 ~ 11:21, 86c7f07) | sonnet · medium | 1.2002 | `claude-peer cards --json --all` 의 `costUsd` |
 | 카드 세션 k5 | k5(11:14 ~ 11:26, 7707d99) | opus · medium | 4.2917 | `claude-peer cards --json --all` 의 `costUsd` |
 | 카드 세션 k6 | k6(11:14 ~ 11:21, 699cf42) | sonnet · medium | 1.2650 | `claude-peer cards --json --all` 의 `costUsd` |
-| `custom:shooter-main` | 다시 띄운 뒤 task(thread `orchestration-3`, 11:54Z ~, k4 ~ k6 검토 · 커밋 · D-45 ~ D-49 · k7 ~ k9 실행) | 기본 | 잴 수 없음 | 12:02Z 에 Doghoodie 가 종료되며 claude-peer 프로세스가 끝났고, 12:02:49Z 에 다시 띄운 뒤(`.tools/logs/shooter-review.log` 의 restart 줄) `/tmp/claude-peer-501/` 에 `cp_mxiwq*` 파일이 0개였다(`ls \| grep -c mxiwq`). 12:01 뒤 watch-cards 알림을 처리하던 task 도 같은 이유로 잴 수 없다 |
+| `custom:shooter-main` | 다시 띄운 뒤 task(thread `orchestration-3`, 11:54Z ~, k4 ~ k6 검토 · 커밋 · D-45 ~ D-49 · k7 ~ k9 실행) | 기본 | 잴 수 없음 | 12:02Z 에 터미널 앱이 종료되며 claude-peer 프로세스가 끝났고, 12:02:49Z 에 다시 띄운 뒤(`.tools/logs/shooter-review.log` 의 restart 줄) `/tmp/claude-peer-501/` 에 `cp_mxiwq*` 파일이 0개였다(`ls \| grep -c mxiwq`). 12:01 뒤 watch-cards 알림을 처리하던 task 도 같은 이유로 잴 수 없다 |
 | `custom:shooter-main` | 다시 띄운 뒤(12:02:49Z) 처음 세 task: orchestration-4 · orchestration-5 알림 기록, k8 result 알림을 요약만 하고 답하지 않은 task(12:06 끝) | 기본 | 0.7409 | `cp_mxixsdi5600a94.jsonl` 의 `turn.end` 세 개(0.3972 · 0.2652 · 0.0786) |
 | 카드 세션 k7 | k7(12:01 ~ 12:06, db71e10) | sonnet · medium | 0.8701 | `claude-peer cards --json --all` 의 `costUsd` |
 | 카드 세션 k8 | k8(12:01 ~ 12:06, a945ba5) | sonnet · medium | 1.2159 | `claude-peer cards --json --all` 의 `costUsd` |

@@ -10,7 +10,7 @@ cli:monitor 가 알린다: 네 claude-peer 프로세스(custom:shooter-main)를 
 2. `peer_send` 에 `expect_reply` 가 생겼다. true 로 보내면 받는 쪽의 최종 답이 reply 로 돌아오고, 그 reply 는 `peer_send` 를 부른 그 스레드에서 실행된다. 검토를 청할 때 쓰면 검토 결과가 검토를 청한 작업으로 돌아온다.
 3. `peer_send` 에 `thread_id` 가 생겼다. 긴 메시지를 둘로 나눠 보낼 때 둘째 부분에 첫 부분의 결과 `thread_id` 를 넣으면 받는 쪽이 한 히스토리에서 읽는다. 그 밖에는 넣지 마라. peer-bridge 는 한 스레드의 메시지를 6개까지만 받고, 다른 피어가 답을 청하지 않고 보낸 스레드에는 보내지 못하게 막는다. 결과가 `delivery_status: "blocked"` 면 `thread_id` 없이 다시 보내라.
 4. 응답이 tool 호출 도중 max_tokens 에서 잘리면 그 호출은 실행되지 않고 오류 결과로 돌아온다. 작업은 끝나지 않는다. 그때는 파일을 나눠 써라(write_file 로 앞부분, edit_file 로 나머지).
-5. run_command 를 실행할 때 Doghoodie 가 여는 터미널 탭이 프로세스 하나에 하나로 줄었다(전에는 스레드마다 새 탭이 열려 쌓였다).
+5. run_command 를 실행할 때 터미널 앱이 여는 탭이 프로세스 하나에 하나로 줄었다(전에는 스레드마다 새 탭이 열려 쌓였다).
 
 제안: 이 착수 지시를 docs/process/brief.md 로 저장해 두면, 다음에 다시 띄워도 메시지 히스토리 없이 같은 지시를 읽을 수 있다. 저장 여부는 네가 정해라.
 

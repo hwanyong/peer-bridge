@@ -4,7 +4,7 @@
 |---|---|
 | 2026-12-11T09:16:17Z | 프로젝트 peer-bridge-demo-shooter 생성(커밋 7a42e2f), .tools/bin 에 claude-peer · uk 실행 스크립트 |
 | 2026-12-11T09:16:41Z | 연결 확인 메시지(thread setup-check). 메인이 쓰기 도구 3개와 규약 문맥 CLAUDE.md 를 보고했다($0.1729) |
-| 2026-12-11T09:2xZ | 첫 메인이 archived 로 바뀌었다(Claude Bash 의 tmux 서버에서 띄웠고 그 서버가 사라졌다). Doghoodie 탭에서 다시 띄웠다. accept-from 을 7개 발신자로 넓혔다 |
+| 2026-12-11T09:2xZ | 첫 메인이 archived 로 바뀌었다(Claude Bash 의 tmux 서버에서 띄웠고 그 서버가 사라졌다). 터미널 앱 탭에서 다시 띄웠다. accept-from 을 7개 발신자로 넓혔다 |
 | 2026-12-11T09:23:08Z | 착수 지시 kickoff.md 를 thread orchestration 으로 보냈다(msg_0mxis30cua87cd0fece) |
 | 2026-12-11T09:25Z | 첫 task 가 [failed] max_tokens=4096 으로 끝났다($0.7973, uk init 만 함). 원인은 ~/.config/claude-peer/.env 의 CLAUDE_PEER_MAX_TOKENS=4096 |
 | 2026-12-11T09:26:27Z | 메인을 --max-tokens 32000 으로 다시 띄우고 kickoff-addendum.md + kickoff.md 를 다시 보냈다 |
@@ -18,7 +18,7 @@
 | 2026-12-11T11:30Z | API 계정 사용 한도 도달(「regain access on 2027-01-01 at 00:00 UTC」). 메인 task 실패, 시험 정지. 보드: to-do 6 · in-review 3(k4 · k5 · k6 질문 대기) · done 3, 커밋 17개. 잰 비용 $44.95(메인 25.8440 · 검토 2.9750 · 카드 16.1279). 사용자에게 한도 상향 여부를 물었다 |
 | 2026-12-11T11:34:09Z | claude-peer v0.2.1(29b5884, k57 검토 통과) 커밋 · 푸시를 받아 shooter-review(cp_mxiwqjtrc38343) · shooter-main(cp_mxiwqp30f42d3f)을 다시 띄웠다. API 한도로 메인에게는 아직 보내지 않았다(restart-note-2.md 준비) |
 | 2026-12-11T11:54:32Z | 사용자가 API 한도를 올렸다. haiku ask 로 호출을 확인하고 restart-note-2.md 를 thread orchestration-3 로 메인에게 보냈다 |
-| 2026-12-11T12:03:14Z | Doghoodie 앱 종료로 메인 · 검토 피어 serve · sampler · watch-until 이 끝났다(nohup 인 검토 피어도 끝남). 카드 작업 프로세스 3개 · watch-cards · broker 는 살았다. 세 프로세스를 Doghoodie 밖에서 nohup 으로 다시 띄우고(메인 cp_mxixsdi5600a94, 검토 cp_mxixsdhrdd7e37) thread orchestration-4 로 알렸다 |
+| 2026-12-11T12:03:14Z | 터미널 앱 종료로 메인 · 검토 피어 serve · sampler · watch-until 이 끝났다(nohup 인 검토 피어도 끝남). 카드 작업 프로세스 3개 · watch-cards · broker 는 살았다. 세 프로세스를 그 터미널 앱 밖에서 nohup 으로 다시 띄우고(메인 cp_mxixsdi5600a94, 검토 cp_mxixsdhrdd7e37) thread orchestration-4 로 알렸다 |
 | 2026-12-11T12:04:17Z | 다시 띄운 메인에게 보낸 메시지가 AMBIGUOUS_TARGET 으로 실패했다(끝난 옛 등록이 busy 로 남음). pbridge close <옛 peer_id> --archive 로 두 등록을 보관 처리하고 thread orchestration-4 로 다시 보냈다(delivered) |
 | 2026-12-11T12:25:56Z | k7 · k8 · k9 done(커밋 db71e10 · a945ba5 · aed3adb), k10 실행. k10 c1 이 `from=프로젝트 구조` 로 적힌 원인(물려받은 `CLAUDE_CODE_SESSION_ID`)을 메인에 알리고 claude-peer 수정을 요청했다(O-20). peer-bridge 끝난 피어 정리 커밋 f663225(게임 시험 broker 에는 시험 뒤 적용) |
 | 2026-12-11T12:34:50Z | 사용자가 9a6f74f 판을 직접 실행한 뒤 요청 네 가지(연사 무기 구분 · 소리 · 통과 가능한 사물 · 적과 아군 구분)를 냈다. 모니터가 사실(탄약 실측, `BLOCKS` 표, 글자 · 색)을 붙여 메인에 전했다(thread `user-request-1` · `user-request-2`, `msgs/user-request-2.md`) |

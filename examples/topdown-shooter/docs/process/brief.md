@@ -83,7 +83,7 @@ task 를 마칠 때 답은 짧게 낸다: 지금 단계, 다음에 무엇이 너
 2. `peer_send` 에 `expect_reply` 가 생겼다. true 로 보내면 받는 쪽의 최종 답이 reply 로 돌아오고, 그 reply 는 `peer_send` 를 부른 그 스레드에서 실행된다. 위 5절의 「`peer_send` 는 답을 기다리지 않는다」는 `expect_reply` 를 쓰지 않을 때의 사실이다.
 3. `peer_send` 에 `thread_id` 가 생겼다. 긴 메시지를 둘로 나눠 보낼 때만 둘째 부분에 첫 부분의 `thread_id` 를 넣는다. 한 스레드는 메시지 6개까지다. 결과가 `delivery_status: "blocked"` 면 `thread_id` 없이 다시 보낸다.
 4. 응답이 tool 호출 도중 max_tokens 에서 잘리면 그 호출은 실행되지 않고 오류 결과로 돌아온다. 그때는 파일을 나눠 쓴다(write_file 로 앞부분, edit_file 로 나머지).
-5. run_command 가 여는 Doghoodie 터미널 탭이 프로세스 하나에 하나다. 이 판에서 `run_command` 는 Doghoodie 가 켜져 있으면 `doghoodie run --session <이름> -- '<명령>'` 꼴로 돌려야 하고, 그 셸에는 `.tools/bin` 이 PATH 에 없어 `export PATH="$PWD/.tools/bin:$PATH"` 를 먼저 했다(11:10 확인).
+5. run_command 가 여는 터미널 앱 탭이 프로세스 하나에 하나다. 이 판에서 `run_command` 는 그 터미널 앱이 켜져 있으면 그 앱의 명령 실행 CLI(`--session <이름>` 으로 탭을 고름)로 돌려야 하고, 그 셸에는 `.tools/bin` 이 PATH 에 없어 `export PATH="$PWD/.tools/bin:$PATH"` 를 먼저 했다(11:10 확인).
 6. 다시 띄우면 `/tmp/claude-peer-501/` 의 이전 세션 기록(`<sessionId>.jsonl`)이 남지 않았다(11:10 `ls` 로 확인). `docs/process/budget.md` 의 「측정 대기」 행은 그 전에 적어야 한다.
 
 ## 9. 2026-12-11 11:54Z 다시 띄운 판(claude-peer v0.2.1)에서 달라진 것
@@ -93,4 +93,4 @@ task 를 마칠 때 답은 짧게 낸다: 지금 단계, 다음에 무엇이 너
 1. `expect_reply` 로 보낸 `peer_send` 의 답(kind reply)은 peer 에게서 받은 task 안에서 부른 경우에만 부른 그 스레드에서 실행된다. 그 밖에는 그 peer 의 스레드에서 처리된다. 답이 kind prompt 로 오면 그 peer 의 스레드에서 처리된다.
 2. 보낸 횟수만큼만 reply 를 이어 붙인다. 같은 `thread_id` 로 온 prompt · task 는 이어 붙이지 않는다.
 3. 응답이 tool 호출 도중 max_tokens 에서 잘리는 일이 세 번 이어지면 task 가 끝난다(두 번까지는 오류 결과를 받고 이어 간다).
-4. Doghoodie 가 켜져 있으면 `run_command` 는 `doghoodie run --session <이름> -- '<명령>'` 꼴이어야 한다. 한 탭에서 끝나지 않는 명령(예: `src/main.mjs` 를 import 하는 명령)이 돌면 그 탭은 다음 명령을 받지 않으므로 다른 세션 이름(`cc-cp_mxiwq/check`)을 쓴다(12:00 확인).
+4. 그 터미널 앱이 켜져 있으면 `run_command` 는 그 앱의 명령 실행 CLI(`--session <이름>` 으로 탭을 고름)로 돌려야 한다. 한 탭에서 끝나지 않는 명령(예: `src/main.mjs` 를 import 하는 명령)이 돌면 그 탭은 다음 명령을 받지 않으므로 다른 세션 이름(`cc-cp_mxiwq/check`)을 쓴다(12:00 확인).
