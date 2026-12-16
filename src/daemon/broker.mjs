@@ -6,6 +6,7 @@ import { isSameProjectScope } from '../project.mjs';
 import {
   CLOSE_POLICIES,
   CODEX_PROVIDER_ID,
+  codexProfileProblem,
   EXEC_MODES,
   MESSAGE_KINDS,
   ORIGINS,
@@ -41,6 +42,16 @@ function readCodexModelProvider(value, runtime) {
     throw new RpcError('INVALID_PARAMS', `"provider" must be a codex model provider id (letters, digits, "_" or "-"), got ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+// peer.spawn 의 profile: codex 워커가 모든 턴에 `codex exec -p <name>` 으로 넘기는 프로필 이름.
+// 워커가 받을 env 의 CODEX_HOME 에서 파일을 찾아, 없으면 첫 턴이 아니라 spawn 에서 실패하게 한다.
+function readCodexProfile(value, runtime, env) {
+  if (value === undefined || value === null || value === '') return null
+  if (runtime != 'codex') throw new RpcError('INVALID_PARAMS', `"profile" is only for runtime "codex", got "${runtime}"`)
+  const problem = codexProfileProblem(value, env)
+  if (problem) throw new RpcError('INVALID_PARAMS', problem)
+  return value
 }
 
 function readClaudeSettingsPath(value, runtime) {
@@ -1018,6 +1029,7 @@ export class PeerBroker extends EventEmitter {
     const claudeSettings = readClaudeSettingsPath(params.settings, runtime);
     const claudeAllowedTools = readClaudeAllowedTools(params.allowed_tools, runtime);
     const codexProvider = readCodexModelProvider(params.provider, runtime);
+    const codexProfile = readCodexProfile(params.profile, runtime, { ...process.env, ...(params.env || {}) })
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
     if (existing && !params.replace) {
@@ -1075,6 +1087,7 @@ export class PeerBroker extends EventEmitter {
         claude_settings: claudeSettings,
         claude_allowed_tools: claudeAllowedTools,
         provider: codexProvider,
+        codex_profile: codexProfile,
       },
     });
 
@@ -1092,6 +1105,7 @@ export class PeerBroker extends EventEmitter {
           sessionId,
           model,
           modelProvider: codexProvider,
+          profile: codexProfile,
           settingsPath: claudeSettings,
           allowedTools: claudeAllowedTools,
           permissionMode: params.permission_mode,
@@ -1188,7 +1202,13 @@ export class PeerBroker extends EventEmitter {
       ];
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
-      args = ['-C', cwd, ...(model ? ['-m', model] : []), ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : [])];
+      args = [
+        ...(codexProfile ? ['-p', codexProfile] : []),
+        '-C',
+        cwd,
+        ...(model ? ['-m', model] : []),
+        ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : []),
+      ];
     }
     const pane = await spawnTmuxPane({
       tmuxBin: this.config.tmuxBin,

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
 
 // pbridge card 의 파일. 형식은 skill-kanban 저장소 docs/executor-contract.md(실행기 상태 계약 v1)를 따른다.
-//   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · betweenTurns 등)
+//   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · profile · betweenTurns 등)
 //   <homeDir>/cards/<sessionId>.jsonl  대화 기록(계약 4절)
 //   <homeDir>/cards/<sessionId>.log    감독 프로세스의 stdout · stderr(진행 줄)
 // 대화 기록과 env 가 비밀 값을 담을 수 있으므로 디렉터리는 0700, 파일은 0600 이다.

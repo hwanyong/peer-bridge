@@ -5,7 +5,7 @@ import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState,
 
 // `pbridge card supervise <sessionId>`: `pbridge card launch` 가 카드마다 detached 로 띄우는 감독 프로세스.
 // 서비스(agy · codex)의 턴을 돌리고, 턴이 끝날 때마다 --between-turns 명령으로 다음 턴을 정한다(계약 6절).
-// launch 가 상태 파일에 적은 값(service · bin · model · effort · provider · betweenTurns …)을 읽고,
+// launch 가 상태 파일에 적은 값(service · bin · model · effort · provider · profile · betweenTurns …)을 읽고,
 // 프롬프트와 env 값은 stdin 으로 받는다. 둘 다 ps 출력과 상태 파일에 남기지 않기 위해서다.
 
 // between-turns 명령 종료 코드 4 = done · finished (계약 6절)
@@ -167,6 +167,7 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     model: state.model,
     effort: state.effort,
     modelProvider: state.provider,
+    profile: state.profile ?? null,
     cwd: state.cwd,
   })
   worker.on('progress', (text) => log(text))

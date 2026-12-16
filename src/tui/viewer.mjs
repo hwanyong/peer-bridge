@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getConfig } from '../config.mjs';
-import { CODEX_PROVIDER_ID } from '../protocol.mjs';
+import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs';
 import { detectDefaultProjectCwd, getProjectLabel, normalizeProjectPath } from '../project.mjs';
 import { callRpc, isDaemonRunning, subscribeMonitor } from '../client/rpc.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
@@ -68,9 +68,11 @@ export function buildOpenSessionCommand(peer, { platform = process.platform } = 
   if (peer.runtime === 'codex') {
     // Resume with the provider the session recorded; without -c Codex uses the config default.
     const provider = CODEX_PROVIDER_ID.test(peer.provider || '') ? ` -c model_provider=${peer.provider}` : '';
+    // 프로필로 띄운 세션은 그 프로필도 넘긴다. provider 표가 프로필 파일에만 있으면 -c 만으로는 이어 갈 수 없다
+    const profile = CODEX_PROFILE_NAME.test(peer.codex_profile || '') ? ` -p ${peer.codex_profile}` : ''
     const cmd = peer.session_id
-      ? `codex resume${provider} ${quoteShellArg(peer.session_id, platform)}`
-      : `codex resume${provider} --last`;
+      ? `codex${profile} resume${provider} ${quoteShellArg(peer.session_id, platform)}`
+      : `codex${profile} resume${provider} --last`;
     return withCwdPrefix(peer.cwd, cmd, platform);
   }
 

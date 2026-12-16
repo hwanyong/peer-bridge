@@ -93,7 +93,7 @@ Usage:
   pbridge daemon start [--foreground] | status | stop
   pbridge peers [--runtime cc|agy|codex|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -110,7 +110,7 @@ Usage:
   pbridge install <cc|agy|codex|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
-  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
+  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
   pbridge cards [--all] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
@@ -275,6 +275,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           settings: flags.settings ? path.resolve(String(flags.settings)) : undefined,
           allowed_tools: flags['allowed-tools'] !== undefined ? [flags['allowed-tools']] : undefined,
           provider: typeof flags.provider === 'string' ? flags.provider : undefined,
+          profile: typeof flags.profile == 'string' ? flags.profile : undefined,
           mode: flags.mode || 'headless',
           initial_prompt: flags.p || flags.prompt || undefined,
           await_initial: !flags['no-wait'],

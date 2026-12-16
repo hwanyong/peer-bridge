@@ -313,7 +313,7 @@ const writableGitDir = (cwd) => {
 }
 
 export class CodexExecWorker extends EventEmitter {
-  constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, sandboxMode, cwd, env }) {
+  constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, profile = null, sandboxMode, cwd, env }) {
     super();
     this.peerId = peerId;
     this.runtime = 'codex';
@@ -322,8 +322,11 @@ export class CodexExecWorker extends EventEmitter {
     this.model = model || null;
     // codex has no --effort flag; its config key is model_reasoning_effort (codex exec --help names it)
     this.effort = effort || null;
-    // id of a [model_providers.<id>] table in ~/.codex/config.toml; resume takes -c but not --profile
+    // id of a [model_providers.<id>] table in ~/.codex/config.toml, passed as -c model_provider=<id>
     this.modelProvider = modelProvider || null;
+    // $CODEX_HOME/<profile>.config.toml 의 이름. resume 은 `exec resume -p` 를 거절하고 `exec -p <name> resume` 은 받는다.
+    // resume 턴에 빼면 기본 config.toml 로 돌아가므로(2026-12-16 codex-cli 0.177.4 측정) 모든 턴에 넘긴다
+    this.profile = profile || null
     this.sandboxMode = sandboxMode || 'workspace-write';
     this.cwd = cwd || process.cwd();
     // workspace-write 일 때 sandbox 가 쓰기를 허용할 .git. 2026-12-15 사용자 결정으로 .git 전체(hooks · config 포함)다
@@ -353,10 +356,15 @@ export class CodexExecWorker extends EventEmitter {
     return this;
   }
 
+  _profileArgs() {
+    return this.profile ? ['-p', this.profile] : []
+  }
+
   _buildArgs() {
     if (!this.sessionId) {
       const args = [
         'exec',
+        ...this._profileArgs(),
         '--json',
         '--skip-git-repo-check',
         '-C',
@@ -377,7 +385,7 @@ export class CodexExecWorker extends EventEmitter {
       args.push('-');
       return args;
     }
-    const args = ['exec', 'resume', '--json', '--skip-git-repo-check'];
+    const args = ['exec', ...this._profileArgs(), 'resume', '--json', '--skip-git-repo-check'];
     if (this.sandboxMode === 'danger-full-access') {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
@@ -578,6 +586,7 @@ export function createHeadlessWorker({
   model = null,
   effort = null,
   modelProvider = null,
+  profile = null,
   settingsPath = null,
   allowedTools = null,
   permissionMode,
@@ -611,6 +620,7 @@ export function createHeadlessWorker({
       model,
       effort,
       modelProvider,
+      profile,
       sandboxMode,
       cwd,
       env,

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // RPC protocol version, returned by daemon.ping and daemon.status. Raise it when a request or response
@@ -17,6 +18,22 @@ export const TASK_STATUSES = new Set(['pending', 'running', 'completed', 'failed
 // built-in id such as "openai". Only TOML bare-key characters, because the id goes into a
 // `-c model_provider=<id>` override on the codex command line.
 export const CODEX_PROVIDER_ID = /^[A-Za-z0-9_-]+$/;
+
+// Codex 프로필 이름: `codex -p <name>` 이 기본 config.toml 위에 덧씌우는 `$CODEX_HOME/<name>.config.toml`
+// 의 <name> 이다(codex-cli 0.177.4 `codex exec --help`). claude-switch 의 `ccswitch-omlx` 처럼 provider 표를
+// 이 파일에만 두는 도구가 있어, 그 provider 는 -c model_provider 로는 고를 수 없고 -p 로만 쓸 수 있다.
+export const CODEX_PROFILE_NAME = /^[A-Za-z0-9_-]+$/
+
+// codex 에 넘길 env(CODEX_HOME)로 프로필 파일을 찾아, 쓸 수 없으면 그 이유를, 쓸 수 있으면 null 을 낸다.
+// spawn · card launch 가 첫 턴이 아니라 시작할 때 실패하도록 각자의 오류(RpcError · 종료 코드 2)로 감싼다.
+export const codexProfileProblem = (name, env = process.env) => {
+  if (typeof name != 'string' || !CODEX_PROFILE_NAME.test(name)) {
+    return `"profile" must be a codex profile name (letters, digits, "_" or "-"), got ${JSON.stringify(name)}`
+  }
+  const file = path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), `${name}.config.toml`)
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return `codex profile "${name}" has no file ${file}`
+  return null
+}
 export const WORKFLOW_TEMPLATES = new Set(['cross-review', 'fanout-join']);
 
 export function makeId(prefix) {

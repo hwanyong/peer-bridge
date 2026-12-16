@@ -1033,6 +1033,8 @@ export function normalizeBrokerPeer(peer) {
     stderr_lines: Array.isArray(meta.stderr_lines) ? meta.stderr_lines : [],
     engine: typeof meta.engine === 'string' ? meta.engine : null,
     provider: brokerProviderName(peer, meta),
+    // codex 세션 파일은 프로필 이름을 적지 않으므로(session_meta 에는 해석된 model_provider 만) broker 가 spawn 때 적은 값을 쓴다
+    codex_profile: typeof meta.codex_profile == 'string' ? meta.codex_profile : null,
     model: peer.model || null,
     effort: typeof meta.effort === 'string' ? meta.effort : null,
     open_command: registeredOpenCommand(meta),

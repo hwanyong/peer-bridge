@@ -103,6 +103,10 @@ const MCP_TOOLS = [
           type: 'string',
           description: 'runtime "codex" only: id of a model provider defined in ~/.codex/config.toml ([model_providers.<id>]) or built into Codex, passed as `codex exec -c model_provider=<id>` on every turn.',
         },
+        profile: {
+          type: 'string',
+          description: 'runtime "codex" only: name of a Codex profile file $CODEX_HOME/<name>.config.toml (for example one claude-switch writes), passed as `codex exec -p <name>` on every turn. Use it when the provider table lives only in that file.',
+        },
         initial_prompt: {
           type: 'string',
           description: 'Optional initial prompt sent immediately after spawn.',
@@ -477,6 +481,7 @@ export function startMcpServer(options = {}) {
             cwd: args.cwd || cwd,
             model: args.model || undefined,
             provider: args.provider || undefined,
+            profile: args.profile || undefined,
             initial_prompt: args.initial_prompt || undefined,
             mode: args.mode || 'headless',
             auto_close_on_finish: Boolean(args.auto_close_on_finish),

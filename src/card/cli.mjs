@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CODEX_PROVIDER_ID } from '../protocol.mjs'
+import { CODEX_PROVIDER_ID, codexProfileProblem } from '../protocol.mjs'
 import {
   CARD_EXECUTOR,
   CARD_SCHEMA_VERSION,
@@ -49,7 +49,7 @@ const RESUME_DEFAULT_PROMPT = 'Continue the task from where it stopped.'
 const EFFORT_VALUE = /^[A-Za-z0-9_-]+$/
 
 const LAUNCH_FLAGS = [
-  'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'resume', 'env-json',
+  'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'profile', 'resume', 'env-json',
   'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'json',
 ]
 const FLAGS_OF = { launch: LAUNCH_FLAGS, stop: ['json'], tail: ['follow'], list: ['json', 'all'] }
@@ -154,7 +154,7 @@ const readPrevious = (dir, id, service) => {
   return previous
 }
 
-// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider(codex)를 더 받는다
+// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider · --profile(codex)을 더 받는다
 const launchOptions = (flags, config) => {
   const resume = textFlag(flags, 'resume')
   const dir = cardsDir(config)
@@ -176,6 +176,14 @@ const launchOptions = (flags, config) => {
   if (providerFlag && !CODEX_PROVIDER_ID.test(providerFlag)) throw usage(`--provider must be a codex model provider id (letters, digits, "_" or "-"), got "${providerFlag}"`)
   if (providerFlag && previous) throw usage('--provider cannot be given with --resume; the session keeps the provider it started with')
 
+  // profile 도 provider 와 같이 그 세션에 묶이고, 감독 프로세스가 받을 env(--env-json)의 CODEX_HOME 에서 파일을 찾는다
+  const profileFlag = textFlag(flags, 'profile')
+  const env = readEnvJson(textFlag(flags, 'env-json'))
+  if (profileFlag && service != 'codex') throw usage(`--profile is only for service "codex", got "${service}"`)
+  if (profileFlag && previous) throw usage('--profile cannot be given with --resume; the session keeps the profile it started with')
+  const profileProblem = profileFlag ? codexProfileProblem(profileFlag, { ...process.env, ...(env || {}) }) : null
+  if (profileProblem) throw usage(`--profile: ${profileProblem}`)
+
   const bin = config[SERVICE_BIN_KEYS[service]]
   if (!path.isAbsolute(bin) || !fs.existsSync(bin)) throw usage(`${service} executable "${bin}" was not found on PATH`)
 
@@ -189,8 +197,9 @@ const launchOptions = (flags, config) => {
     effort,
     model: textFlag(flags, 'model') ?? previous?.model ?? null,
     provider: previous?.provider ?? providerFlag,
+    profile: previous ? previous.profile ?? null : profileFlag,
     prompt: readPrompt(textFlag(flags, 'prompt-file'), Boolean(previous)),
-    env: readEnvJson(textFlag(flags, 'env-json')),
+    env,
     betweenTurns: readBetweenTurns(flags),
     idlePollSec: secondsFlag(flags, 'idle-poll', IDLE_POLL_DEFAULT_SEC),
     idleTimeoutSec: secondsFlag(flags, 'idle-timeout', IDLE_TIMEOUT_DEFAULT_SEC),
@@ -235,6 +244,7 @@ const launch = async (flags, config) => {
     costUsd: null,
     bin: opts.bin,
     provider: opts.provider,
+    profile: opts.profile,
     betweenTurns: opts.betweenTurns,
     idlePollSec: opts.idlePollSec,
     idleTimeoutSec: opts.idleTimeoutSec,
