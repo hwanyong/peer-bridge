@@ -27,14 +27,30 @@ pbdemo_use_prefix() {
   export PATH="$PBDEMO_DIR/prefix/bin:$PATH"
 }
 
-# Claude Code permissions for run-demo.sh (--permission-mode dontAsk denies everything else).
+# Claude Code permissions for run-demo.sh, which writes them to $PBDEMO_DIR/claude-settings.json
+# (--permission-mode dontAsk denies everything else).
 # The session runs with the real logins, and the other agents' replies enter its context, so it gets
 # only the exact commands the demo uses: nothing that runs arbitrary code (no `node *`), nothing that
 # reads outside the project (no cat, head or tail; Read only in ./), and git without options
 # (`git log --output=<file>` writes a file). `Bash(pbridge *)` matches any pbridge command line, but
-# run-demo.sh puts bin/ first on the session's PATH, and bin/pbridge checks the parsed arguments
-# against the forms of the recorded run before it runs the real pbridge.
+# run-demo.sh puts bin/ first on the session's PATH, also through CLAUDE_ENV_FILE, which Claude Code
+# sources before every Bash command, and bin/pbridge checks the parsed arguments against the forms of the
+# recorded run before it runs the real pbridge. PBDEMO_DENIED_TOOLS is a second layer in case the
+# session's shell resolves pbridge elsewhere: it refuses by text the subcommands and flags that
+# bin/pbridge refuses by argv, in every spelling it can list (--flag value and --flag=value).
 PBDEMO_ALLOWED_TOOLS=(
   'Bash(pbridge *)' 'Bash(node --test)' 'Bash(git status --short)' 'Bash(git log --oneline)' 'Read(./**)'
 )
+PBDEMO_DENIED_TOOLS=(
+  'Bash(pbridge card*)' 'Bash(pbridge cards*)' 'Bash(pbridge task*)' 'Bash(pbridge send*)' 'Bash(pbridge register*)'
+  'Bash(pbridge install*)' 'Bash(pbridge skills*)' 'Bash(pbridge hook*)' 'Bash(pbridge mcp*)' 'Bash(pbridge doctor*)'
+  'Bash(pbridge logs*)' 'Bash(pbridge poll*)' 'Bash(pbridge wait*)' 'Bash(pbridge workflow fanout*)'
+  'Bash(pbridge workflow cancel*)'
+)
+for flag in cwd sandbox settings allowed-tools provider profile mode=pane ls-addr csrf project tmux-socket \
+    from mock target env-json between-turns coordinator all; do
+  PBDEMO_DENIED_TOOLS+=("Bash(pbridge * --$flag *)" "Bash(pbridge * --$flag)" "Bash(pbridge * --$flag=*)")
+done
+PBDEMO_DENIED_TOOLS+=('Bash(pbridge * --mode pane*)' 'Bash(pbridge * -p *)')
+unset flag
 PBDEMO_ALLOWED_NOTE='Bash in this session runs only pbridge, node --test, git status --short and git log --oneline, each as a command on its own; pbridge accepts only the subcommands and flags of the peer-bridge skill workflow (daemon status/start, peers, spawn agy|codex --name, workflow cross-review/wait/status, close), with every flag written as --flag value. Read works only inside this project. Anything else is denied.'

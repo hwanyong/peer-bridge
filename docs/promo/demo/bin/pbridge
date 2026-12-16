@@ -54,10 +54,19 @@ check_args() {
     fi
     (( $# )) && [[ $1 != -* ]] || refuse "$arg needs a value"
     [[ $1 =~ ${value_rule[$arg]} ]] || refuse "value of $arg"
-    [[ $arg != --artifact || ( $1 != /* && $1 != *..* ) ]] || refuse "value of $arg"
+    [[ $arg != --artifact ]] || check_artifacts "$1"
     shift
   done
   (( ${#positionals} == wanted )) || refuse "expected $wanted argument(s), got ${#positionals}"
+}
+
+# check_artifacts <comma-separated paths>: each path must be relative, inside the project and not empty.
+check_artifacts() {
+  local item
+  for item in "${(@s:,:)1}"; do
+    [[ -n $item && $item != /* && $item != ~* && $item != (..|../*|*/..|*/../*) ]] || refuse "artifact path ${(q-)item}"
+  done
+  [[ $1 != *, && $1 != ,* ]] || refuse "artifact list ${(q-)1}"
 }
 
 typeset -a positionals

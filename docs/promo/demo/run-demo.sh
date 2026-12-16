@@ -20,7 +20,7 @@ args=(
   -p "$PROMPT_TEXT"
   --setting-sources project,local
   --permission-mode dontAsk
-  --allowedTools "${PBDEMO_ALLOWED_TOOLS[@]}"
+  --settings "$PBDEMO_DIR/claude-settings.json"
   --append-system-prompt "$PBDEMO_ALLOWED_NOTE"
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'
   --no-session-persistence
@@ -28,13 +28,22 @@ args=(
   --output-format stream-json --verbose
 )
 
+# Claude Code sources $CLAUDE_ENV_FILE before every Bash command, after its own shell setup, so
+# bin/pbridge comes first there even if that setup puts another pbridge on PATH. The file goes into
+# $PBDEMO_DIR, which pbdemo_use_prefix has checked is this account's and mode 700.
+print -r -- "export PATH=${(q)HERE}/bin:\"\$PATH\"" > "$PBDEMO_DIR/claude-env.sh"
+# The allow and deny rules go into a settings file, so the command line shown below stays readable.
+node -e 'const [allow, deny] = process.argv.slice(1).map((s) => s.split("\n"))
+process.stdout.write(JSON.stringify({ permissions: { allow, deny } }, null, 2) + "\n")' \
+  "${(F)PBDEMO_ALLOWED_TOOLS}" "${(F)PBDEMO_DENIED_TOOLS}" > "$PBDEMO_DIR/claude-settings.json"
+
 # The daemon starts here, before bin/ goes on PATH, so the agents it starts see the real pbridge.
 show 'pbridge daemon start'
 pbridge daemon start
 show "claude ${(j: :)${(@q-)args}}"
 start=$(date +%s)
 print -r -- "start $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PBDEMO_DIR/timing.log"
-PATH="$HERE/bin:$PATH" claude "${args[@]}" | tee "$PBDEMO_DIR/claude-stream.jsonl" | node "$HERE/show-stream.mjs"
+CLAUDE_ENV_FILE="$PBDEMO_DIR/claude-env.sh" PATH="$HERE/bin:$PATH" claude "${args[@]}" | tee "$PBDEMO_DIR/claude-stream.jsonl" | node "$HERE/show-stream.mjs"
 end=$(date +%s)
 print -r -- "end $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed $((end - start)) s" >> "$PBDEMO_DIR/timing.log"
 

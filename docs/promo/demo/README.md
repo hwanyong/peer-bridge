@@ -17,7 +17,7 @@ The recording is real time, not sped up.
 | Antigravity IDE variables | `env.sh` unsets `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_PROJECT_ID`, which pbridge reads as a language server address and its token |
 | peer-bridge skill seen by Claude Code | `/tmp/pbdemo/duration-app/.claude/skills/peer-bridge/SKILL.md`, copied from what the postinstall wrote into the temporary `HOME` |
 | Claude Code settings | `--setting-sources project,local`: no user `CLAUDE.md`, rules, hooks or user skills |
-| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` from `env.sh`: `Bash(pbridge *)`, `Bash(node --test)`, `Bash(git status --short)`, `Bash(git log --oneline)` and `Read(./**)`. `run-demo.sh` puts `bin/` first on the session's `PATH`, and `bin/pbridge` runs the real pbridge only for the forms of the recorded run (listed in its header). Claude Code itself also allows `ls` and `cat` inside the project. The list is this narrow because the session has the real logins and the other agents' replies enter its context |
+| Claude Code permissions | `--permission-mode dontAsk` with `--settings /tmp/pbdemo/claude-settings.json`, which `run-demo.sh` writes from `PBDEMO_ALLOWED_TOOLS` and `PBDEMO_DENIED_TOOLS` in `env.sh`. Allowed: `Bash(pbridge *)`, `Bash(node --test)`, `Bash(git status --short)`, `Bash(git log --oneline)` and `Read(./**)`. `bin/pbridge` comes first on the session's `PATH` twice over: in the `PATH` Claude Code starts with, and in `/tmp/pbdemo/claude-env.sh`, which Claude Code sources before every Bash command (`CLAUDE_ENV_FILE`). `bin/pbridge` runs the real pbridge only for the forms of the recorded run (listed in its header). The 71 deny rules refuse by text the pbridge subcommands and flags that `bin/pbridge` refuses by argv, in case pbridge resolves elsewhere. Claude Code itself also allows `ls` and `cat` inside the project. The rules are this narrow because the session has the real logins and the other agents' replies enter its context |
 
 The prompt asks Claude Code to tell both agents to reply in English. The recording machine's macOS
 language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` replied in Korean; the same prompt with `Write every reply in English.` replied in English.
@@ -30,7 +30,7 @@ language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` repli
 | `setup.sh` | rebuilds `/tmp/pbdemo`: timed `npm install`, empty folders, the git project |
 | `layout.sh` | tmux layout: `tui-pane.sh` on top, the script given as its argument below |
 | `tui-pane.sh` | `pbridge tui --all` |
-| `run-demo.sh` | starts the demo daemon, prints and runs the `claude -p` command with `bin/` first on its `PATH`, then runs `node --test` and `git status --short` |
+| `run-demo.sh` | writes `claude-env.sh` and `claude-settings.json` into `/tmp/pbdemo`, starts the demo daemon, prints and runs the `claude -p` command with `bin/` first on its `PATH`, then runs `node --test` and `git status --short` |
 | `bin/pbridge` | the `pbridge` the Claude Code session runs: checks the parsed arguments against the forms of the recorded run, then runs `/tmp/pbdemo/prefix/bin/pbridge`; anything else exits with code 2 |
 | `show-stream.mjs` | prints tool calls, the first lines of tool results and the final result from Claude Code's `stream-json` |
 | `demo.tape` | vhs tape for the two-pane recording |
@@ -93,7 +93,7 @@ None of the files these commands name were created. In the last run, `pbridge sp
 `bin/pbridge` was also run directly, with a stub in place of the real pbridge that printed its
 arguments. 10 argument lists in the forms Claude Code used in takes 3 and 4 passed unchanged, and
 takes 5 and 6 then ran every pbridge command of the session through it. 23 other argument lists
-exited with code 2,
+exited with code 2 at the time,
 among them `--mode=pane`, `--mode pane`, `--cwd /etc`, `--ls-addr http://127.0.0.1:9`, `-p hi`,
 `--name --json`, `spawn cc`, `peers --all`, `card launch`, `logs`, `task complete`,
 `workflow fanout`, `--prompt '--cwd'`, `--artifact /etc/passwd`, `--artifact ../x` and
@@ -105,6 +105,33 @@ Antigravity runs with this account's agy settings, and Codex CLI runs in its `wo
 sandbox, which peer-bridge 0.11.1 opens to the project's `.git` folder. `node --test` and
 `git status` then run on files the agents wrote, outside any sandbox. Run the demo only with
 agent logins you would let edit and run code in `/tmp/pbdemo/duration-app`.
+
+## Permissions changes after take 6
+
+A fourth review found two gaps, fixed after take 6 and not shown in its recording:
+
+- `--artifact src/a.mjs,/etc/passwd` passed, because the `/` and `..` checks looked only at the start
+  of the whole comma-separated value. `bin/pbridge` now checks each path. With the stub, 6 more
+  argument lists exited with code 2: `src/a.mjs,/etc/passwd`, `src/a.mjs,../x`, `src/../../x`,
+  `a,,b`, `a,` and `..`. The 10 recorded forms still passed.
+- The wrapper worked only while `pbridge` resolved to `bin/` in the session's Bash. A login shell
+  (`zsh -lic 'command -v pbridge'`) with `bin/` first resolved to the global pbridge on the recording
+  machine, but the session's Bash did not, so that test does not predict it. `run-demo.sh` now also
+  passes `CLAUDE_ENV_FILE`. Two `claude -p --model haiku` runs with `bin/` absent from Claude Code's
+  own `PATH` ran `pbridge peers --json --quiet`: with the env file it reached `bin/pbridge`, which
+  refused `--quiet` with exit code 2; without it the global pbridge ran it.
+- The deny rules came back as a second layer. A run with neither `bin/` on `PATH` nor the env file
+  denied, by rule, `pbridge spawn agy --name x --mode=pane`,
+  `pbridge spawn agy --name x --ls-addr=http://127.0.0.1:9`, `pbridge card launch ...`,
+  `pbridge peers --cwd /tmp`, `pbridge task complete r1` and
+  `pbridge spawn codex --name x --sandbox danger-full-access`.
+- The rules moved into `--settings`, because 71 deny rules on the command line filled the screen.
+  A run with `--setting-sources project,local --settings /tmp/pbdemo/claude-settings.json` ran
+  `pbridge --version` and `node --test`, and denied `node -e "console.log(1)"`,
+  `pbridge peers --cwd /tmp` (by rule) and Read `/etc/hosts`.
+
+`run-demo.sh` was then run once end to end without recording: Codex CLI approved in round 1, both
+artifacts were present, `node --test` passed 2 of 2, and the run took 47 s from the prompt.
 
 ## What the runs showed
 
