@@ -10,11 +10,11 @@
 
 > **Keep Claude Code, Antigravity and Codex CLI as they are. Let them hand work to each other and review each other's code.**
 
-**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.0: 133 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
+**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.1: 134 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
 
-![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 5 of 5](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
+![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 3 of 3](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
 
-*peer-bridge 0.11.0 on macOS, recorded in real time. One prompt to Claude Code: Antigravity wrote the code and tests, Codex CLI approved them in round 1, and `node --test` passed 5 of 5, 43 s after the prompt. How it was recorded: [`docs/promo/demo/`](docs/promo/demo/README.md).*
+*peer-bridge 0.11.1 on macOS, recorded in real time. One prompt to Claude Code: Antigravity wrote the code and tests, Codex CLI approved them in round 1, and `node --test` passed 3 of 3, 37 s after the prompt. How it was recorded: [`docs/promo/demo/`](docs/promo/demo/README.md).*
 
 **Install once (`npm install -g peer-bridge --allow-scripts=peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json`, so it burns **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 

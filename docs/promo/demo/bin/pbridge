@@ -1,0 +1,89 @@
+#!/bin/zsh
+# pbridge as the Claude Code session of run-demo.sh runs it: run-demo.sh puts this folder first on that
+# session's PATH. Claude Code's rule Bash(pbridge *) matches command text, and text rules cannot tell
+# `--mode=pane`, a quoted flag or a flag nobody listed from the forms the demo needs. This script reads
+# the argv the shell has already split and runs the real pbridge only for the forms of the recorded run:
+#
+#   pbridge --version | --help
+#   pbridge daemon status|start [--json]
+#   pbridge peers [--json]
+#   pbridge spawn agy|codex --name <name> [--mode headless] [--json]
+#   pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt <text>
+#                                 [--rounds <1-5>] [--artifact <paths>]... [--json] [--async]
+#   pbridge workflow cross-review --help
+#   pbridge workflow wait|status <wf_id> [--timeout <ms>] [--json]
+#   pbridge close <peer> [--archive|--graceful] [--json]
+#
+# Flags are accepted only as `--flag value`, and a value may not start with "-": pbridge 0.11.0
+# parseArgs (src/cli/main.mjs:33) would read such a value as the next flag. Anything else exits 2.
+emulate zsh
+set -u
+source "${0:A:h:h}/env.sh"
+pbdemo_use_prefix || exit 1
+
+refuse() {
+  print -u2 -r -- "demo pbridge: refused: $1"
+  exit 2
+}
+
+NAME='^[A-Za-z0-9_-]{1,40}$'
+PEER='^((agy|codex|cc):)?[A-Za-z0-9_-]{1,40}$'
+typeset -A value_rule=(
+  --name "$NAME" --mode '^headless$' --author "$PEER" --reviewer "$PEER" --prompt '^[^-]'
+  --rounds '^[1-5]$' --artifact '^[A-Za-z0-9_./,-]+$' --timeout '^[0-9]{1,7}$'
+)
+
+# check_args <positionals wanted> <allowed flags, space-separated> <args...>
+# Leaves the positionals in $positionals. A boolean flag followed by a non-flag argument is refused,
+# because pbridge would take that argument as the flag's value.
+check_args() {
+  local wanted=$1 allowed=" $2 "
+  shift 2
+  positionals=()
+  while (( $# )); do
+    local arg=$1
+    shift
+    if [[ $arg != -* ]]; then
+      positionals+=("$arg")
+      continue
+    fi
+    [[ $allowed == *" $arg "* ]] || refuse "flag $arg"
+    if [[ -z ${value_rule[$arg]-} ]]; then
+      (( $# == 0 )) || [[ $1 == -* ]] || refuse "$arg takes no value"
+      continue
+    fi
+    (( $# )) && [[ $1 != -* ]] || refuse "$arg needs a value"
+    [[ $1 =~ ${value_rule[$arg]} ]] || refuse "value of $arg"
+    [[ $arg != --artifact || ( $1 != /* && $1 != *..* ) ]] || refuse "value of $arg"
+    shift
+  done
+  (( ${#positionals} == wanted )) || refuse "expected $wanted argument(s), got ${#positionals}"
+}
+
+typeset -a positionals
+case ${1-} in
+  --version|--help) (( $# == 1 )) || refuse "$1 takes no arguments" ;;
+  daemon)
+    [[ ${2-} == (status|start) ]] || refuse "daemon ${2-}"
+    check_args 0 '--json' "${@:3}" ;;
+  peers) check_args 0 '--json' "${@:2}" ;;
+  spawn)
+    [[ ${2-} == (agy|codex) ]] || refuse "spawn ${2-}"
+    check_args 0 '--name --mode --json' "${@:3}" ;;
+  workflow)
+    case ${2-} in
+      cross-review)
+        [[ $# == 3 && $3 == --help ]] ||
+          check_args 0 '--author --reviewer --prompt --rounds --artifact --json --async' "${@:3}" ;;
+      wait|status)
+        check_args 1 '--timeout --json' "${@:3}"
+        [[ ${positionals[1]} =~ '^wf_[a-z0-9]{1,40}$' ]] || refuse "workflow id" ;;
+      *) refuse "workflow ${2-}" ;;
+    esac ;;
+  close)
+    check_args 1 '--archive --graceful --json' "${@:2}"
+    [[ ${positionals[1]} =~ $PEER ]] || refuse "peer" ;;
+  *) refuse "subcommand ${1-}" ;;
+esac
+
+exec "$PBDEMO_DIR/prefix/bin/pbridge" "$@"

@@ -3,7 +3,7 @@
 #   home/          temporary HOME for the npm install only: the postinstall writes its SKILL.md copies here,
 #                  not into the real ~/.agents, ~/.claude or ~/.codex
 #   cache/         empty npm cache
-#   prefix/        npm global prefix with peer-bridge from the registry ($PBDEMO_VERSION, default 0.11.0)
+#   prefix/        npm global prefix with peer-bridge from the registry ($PBDEMO_VERSION, default 0.11.1)
 #   state/         PBRIDGE_HOME of the demo daemon
 #   empty/*/       host-discovery folders for the TUI
 #   duration-app/  the git repository the agents work in. Its .claude/skills/peer-bridge/SKILL.md is the
@@ -16,7 +16,7 @@ case "$PBDEMO_DIR" in
   /tmp/*|/private/tmp/*) ;;
   *) print -u2 "PBDEMO_DIR must be under /tmp: $PBDEMO_DIR"; exit 2 ;;
 esac
-VERSION=${PBDEMO_VERSION:-0.11.0}
+VERSION=${PBDEMO_VERSION:-0.11.1}
 
 rm -rf "$PBDEMO_DIR"
 # No -p: if another account created $PBDEMO_DIR after the rm, mkdir fails and set -e stops here.

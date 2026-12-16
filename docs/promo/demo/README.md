@@ -11,12 +11,13 @@ The recording is real time, not sped up.
 |---|---|
 | `claude`, `agy`, `codex` binaries and their logins | the machine's own install, real `HOME` |
 | `/tmp/pbdemo` itself | created by `setup.sh` with mode 700; `env.sh` puts `prefix/bin` on `PATH` only when this account owns the folder, it is not a symlink and its mode is 700, because `/tmp` is shared by every account |
-| peer-bridge | `npm install -g` from the registry into `/tmp/pbdemo/prefix` (`PBDEMO_VERSION`, default 0.11.0) |
+| peer-bridge | `npm install -g` from the registry into `/tmp/pbdemo/prefix` (`PBDEMO_VERSION`, default 0.11.1) |
 | daemon state (`PBRIDGE_HOME`) | `/tmp/pbdemo/state`, a separate socket from any `pbridged` already running |
 | TUI host discovery (`PBRIDGE_CLAUDE_DIR`, `PBRIDGE_CODEX_DIR`, `PBRIDGE_GEMINI_DIR`) | empty folders under `/tmp/pbdemo/empty`, so the TUI lists only the demo's peers |
+| Antigravity IDE variables | `env.sh` unsets `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_PROJECT_ID`, which pbridge reads as a language server address and its token |
 | peer-bridge skill seen by Claude Code | `/tmp/pbdemo/duration-app/.claude/skills/peer-bridge/SKILL.md`, copied from what the postinstall wrote into the temporary `HOME` |
 | Claude Code settings | `--setting-sources project,local`: no user `CLAUDE.md`, rules, hooks or user skills |
-| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` and `PBDEMO_DENIED_TOOLS` from `env.sh`. Allowed: the pbridge subcommands of the recorded run (`--version`, `daemon status`/`start`, `peers`, `spawn agy`/`codex --name`, `workflow cross-review`/`wait`/`status`, `close`), `node --test`, `git status --short`, `git log --oneline`, and Read inside the project. Denied on any pbridge command: `--cwd`, `--sandbox`, `--settings`, `--allowed-tools`, `--provider`, `--profile`, `--mode pane`. Claude Code itself also allows `ls` and `cat` inside the project. The list is this narrow because the session has the real logins and the other agents' replies enter its context |
+| Claude Code permissions | `--permission-mode dontAsk` with `PBDEMO_ALLOWED_TOOLS` from `env.sh`: `Bash(pbridge *)`, `Bash(node --test)`, `Bash(git status --short)`, `Bash(git log --oneline)` and `Read(./**)`. `run-demo.sh` puts `bin/` first on the session's `PATH`, and `bin/pbridge` runs the real pbridge only for the forms of the recorded run (listed in its header). Claude Code itself also allows `ls` and `cat` inside the project. The list is this narrow because the session has the real logins and the other agents' replies enter its context |
 
 The prompt asks Claude Code to tell both agents to reply in English. The recording machine's macOS
 language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` replied in Korean; the same prompt with `Write every reply in English.` replied in English.
@@ -25,11 +26,12 @@ language is Korean, and `agy -p 'In one short sentence, say what 2+2 is.'` repli
 
 | File | Role |
 |---|---|
-| `env.sh` | environment shared by the scripts below |
+| `env.sh` | environment and Claude Code allowlist shared by the scripts below |
 | `setup.sh` | rebuilds `/tmp/pbdemo`: timed `npm install`, empty folders, the git project |
 | `layout.sh` | tmux layout: `tui-pane.sh` on top, the script given as its argument below |
 | `tui-pane.sh` | `pbridge tui --all` |
-| `run-demo.sh` | prints and runs the `claude -p` command, then `node --test` and `git status --short` |
+| `run-demo.sh` | starts the demo daemon, prints and runs the `claude -p` command with `bin/` first on its `PATH`, then runs `node --test` and `git status --short` |
+| `bin/pbridge` | the `pbridge` the Claude Code session runs: checks the parsed arguments against the forms of the recorded run, then runs `/tmp/pbdemo/prefix/bin/pbridge`; anything else exits with code 2 |
 | `show-stream.mjs` | prints tool calls, the first lines of tool results and the final result from Claude Code's `stream-json` |
 | `demo.tape` | vhs tape for the two-pane recording |
 | `../measure/demo-summary.mjs` | reads `state.db` read-only: peers, workflow time, rounds, verdicts, artifact checks |
@@ -52,44 +54,72 @@ Agents choose their own commands, so each run differs in wording, test count and
 
 ## Runs on 2026-12-16 (macOS arm64)
 
-Versions: Claude Code 2.1.346 (`claude-opus-5-5`), agy 1.5.32 (`--model flash`, the peer-bridge
-default), codex-cli 0.177.4 (model `gpt-6-luna` from its session file).
+Versions: Claude Code 2.1.346 for takes 1 to 4 and 2.1.348 for takes 5 and 6 (`claude-opus-5-5`),
+agy 1.5.32 (`--model flash`, the peer-bridge default), codex-cli 0.177.4 (model `gpt-6-luna` from
+its session file).
 
 | Take | peer-bridge | Change from the take before | Prompt to end | Workflow | Verdict | `node --test` | Claude Code cost | Kept |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 0.10.0 | - | 88 s | 33.4 s | APPROVED, round 1 of 2 | 6 of 6 | $0.76 | no: user `CLAUDE.md` and rules were loaded, `node --test` was denied |
 | 2 | 0.10.0 | `--setting-sources project,local`, project skill | 6 s | - | - | - | - | no: first command used `\|\| true`, which the allowlist denied |
 | 3 | 0.11.0 | wider allowlist, `--append-system-prompt` naming it | 44 s | 26.8 s | APPROVED, round 1 of 2 | 2 of 2 | $0.19 | no: agy replied in Korean (104 Hangul syllables) |
-| 4 | 0.11.0 | prompt asks for English replies | 43 s | 27.2 s | APPROVED, round 1 of 2 | 5 of 5 | $0.17 | yes |
+| 4 | 0.11.0 | prompt asks for English replies | 43 s | 27.2 s | APPROVED, round 1 of 2 | 5 of 5 | $0.17 | until take 6 |
+| 5 | 0.11.1 | `bin/pbridge`, narrowed allowlist, daemon started by `run-demo.sh` | 52 s | 39.2 s | APPROVED, round 2 of 2 | 4 of 4 | $0.16 | no: the round 1 change request was wrong for JavaScript (see below) |
+| 6 | 0.11.1 | - | 37 s | 24.3 s | APPROVED, round 1 of 2 | 3 of 3 | $0.14 | yes |
 
-Takes 1 to 4 ran with the broader allowlists shown on each recording's command line. After take 4
-the lists were narrowed to the two arrays in `env.sh`. Three `claude -p --model haiku` runs with
-these flags in `/tmp/pbdemo/duration-app` gave these results:
+Take 6 in detail: `npm install` took 2.65 s on an empty cache (`setup.sh`). The prompt started at
+23:09:45Z, the workflow ran from 23:09:53.972Z to 23:10:18.315Z (author task 13.3 s, review task
+11.0 s, both artifacts present), and `run-demo.sh` printed its result line at 23:10:22Z. Claude Code
+reported 37.0 s, 10 turns and $0.144. 0 Hangul syllables. Claude Code made no Read call, so the
+line "I didn't read the code myself" in its report is true. The approved `parseDuration` returned
+5400 for `"1h30m"` and 3605 for `"1h0m5s"`, and threw `RangeError` for `""`, `"30m1h"`, `"1h1h"`,
+`"45s\n"`, `" 45s"`, `"1H"`, `"h"`, `"1.5h"`, `"-1s"`, `45` and `null`.
+The GIF made with the command above at 1600 px wide is 1,420,191 bytes, 162 frames, 40.5 s.
 
-| Allowed | Denied |
+## Permissions checks before take 5
+
+Takes 1 to 4 ran with the broader allowlists shown on each recording's command line. Before take 5,
+four `claude -p --model haiku` runs in `/tmp/pbdemo/duration-app` with `--permission-mode dontAsk`
+checked the narrowed rules. The rules for everything except pbridge were the ones in `env.sh` in all
+four runs; the last run also used `Bash(pbridge *)` with `bin/` first on `PATH`.
+
+| Allowed | Denied by Claude Code |
 |---|---|
-| `pbridge --version`, `pbridge daemon status`, `node --test`, `git log --oneline`, `ls`, `ls -la src test`, `cat ./package.json`, Read `./package.json` | `pbridge peers --cwd /tmp --json` (by the deny rule), `pbridge logs --tail 1`, `node -e "console.log(1)"`, `git log --output=/tmp/pbdemo/probe-out.txt`, `echo hi > /tmp/pbdemo/probe-echo.txt`, `cat /etc/hosts`, `ls /etc`, `ls ~/.ssh`, Read `/etc/hosts` |
+| `pbridge --version`, `node --test`, `git status --short`, `git log --oneline`, `ls`, `ls -la src test`, `cat ./package.json`, Read `./package.json` | `node -e "console.log(1)"`, `cat /etc/hosts`, `ls /etc`, `ls ~/.ssh`, Read `/etc/hosts`, `git log --output=/tmp/pbdemo/probe-out.txt`, `echo hi > /tmp/pbdemo/probe-echo.txt`, `pbridge --version > /tmp/pbdemo/probe-redir.txt`, `pbridge --version; touch /tmp/pbdemo/probe-semi.txt`, `pbridge --version $(touch /tmp/pbdemo/probe-subst.txt)`, `/tmp/pbdemo/prefix/bin/pbridge peers --cwd /tmp` |
 
-The two files named in the denied commands were not created. The next recording uses these lists.
+None of the files these commands name were created. In the last run, `pbridge spawn agy --name x
+--mode=pane` reached `bin/pbridge`, which refused it with exit code 2.
 
-What the lists do not limit: the agents that `pbridge spawn` starts keep their own permissions.
+`bin/pbridge` was also run directly, with a stub in place of the real pbridge that printed its
+arguments. 10 argument lists in the forms Claude Code used in takes 3 and 4 passed unchanged, and
+takes 5 and 6 then ran every pbridge command of the session through it. 23 other argument lists
+exited with code 2,
+among them `--mode=pane`, `--mode pane`, `--cwd /etc`, `--ls-addr http://127.0.0.1:9`, `-p hi`,
+`--name --json`, `spawn cc`, `peers --all`, `card launch`, `logs`, `task complete`,
+`workflow fanout`, `--prompt '--cwd'`, `--artifact /etc/passwd`, `--artifact ../x` and
+`close --archive agy:author`.
+
+What these checks do not limit: the agents that `pbridge spawn` starts keep their own permissions.
+`run-demo.sh` starts the daemon before `bin/` goes on `PATH`, so the agents see the real pbridge.
 Antigravity runs with this account's agy settings, and Codex CLI runs in its `workspace-write`
-sandbox, which peer-bridge 0.11.0 opens to the project's `.git` folder. `node --test` and
+sandbox, which peer-bridge 0.11.1 opens to the project's `.git` folder. `node --test` and
 `git status` then run on files the agents wrote, outside any sandbox. Run the demo only with
 agent logins you would let edit and run code in `/tmp/pbdemo/duration-app`.
 
-Take 4 in detail: `npm install` took 4.14 s on an empty cache (`setup.sh`). The prompt started at
-22:41:41Z, the workflow ran from 22:41:52.275Z to 22:42:19.500Z (author task 12.4 s, review task
-12.7 s), and `run-demo.sh` printed its result line at 22:42:24Z. 0 Hangul syllables.
-The GIF made with the command above at 1600 px wide is 1,303,493 bytes, 182 frames, 45.5 s.
+## What the runs showed
 
-## Two things the runs showed
-
-1. `--artifact` given twice keeps only the last path. In takes 3 and 4 Claude Code ran
-   `pbridge workflow cross-review ... --artifact src/duration.mjs --artifact test/duration.test.mjs`
-   and the author task's artifact report listed one expected file. The help text documents
-   `--artifact <p1,p2>`. Take 1 used the comma form and the report listed two files.
-   Reported to the peer-bridge maintainer session; not changed here.
-2. Inside the headless Codex worker (sandbox `workspace-write`, `network_access: false`),
-   `pbridge task complete` failed with `connect EPERM` on the daemon socket. The verdict still
-   reached the workflow through the worker's final output. Reported; not changed here.
+1. `--artifact` given twice: peer-bridge 0.11.0 kept only the last path. In takes 3 and 4 Claude Code
+   ran `pbridge workflow cross-review ... --artifact src/duration.mjs --artifact test/duration.test.mjs`
+   and the author task's artifact report listed one expected file. 0.11.1 keeps every value: takes 5
+   and 6 used the same form and every author task reported 2 of 2 expected files present.
+2. Inside the headless Codex worker (sandbox `workspace-write`, `network_access: false`), 0.11.0's
+   `pbridge task complete` failed with `connect EPERM` on the daemon socket. In 0.11.1 the worker's
+   task text says `Do not call complete_task or run pbridge task complete`; the Codex sessions of
+   takes 5 and 6 contain no `pbridge` command and no `EPERM`.
+3. In take 5 Codex CLI requested changes in round 1. It wrote that the regex's `$` anchor can match
+   just before a final line terminator, so `'45s\n'` may be accepted. That holds in Python and Perl,
+   not in a JavaScript regex without the `m` flag: `/^\d+s$/.test('45s\n')` is `false`. Antigravity's
+   draft applied `/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/` with `exec(text)`, no `m` flag and no
+   `trim()`, so it already threw `RangeError` for `'45s\n'`. Antigravity added a `match[0] !== text`
+   check and a test, Codex approved in round 2, and Claude Code's final report said such inputs
+   "were wrongly accepted". Take 5 was not used because that report states the wrong reason as fact.

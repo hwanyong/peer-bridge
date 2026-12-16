@@ -7,6 +7,9 @@ export PBRIDGE_HOME="$PBDEMO_DIR/state"
 export PBRIDGE_CLAUDE_DIR="$PBDEMO_DIR/empty/claude"
 export PBRIDGE_CODEX_DIR="$PBDEMO_DIR/empty/codex"
 export PBRIDGE_GEMINI_DIR="$PBDEMO_DIR/empty/gemini"
+# pbridge reads these as the Antigravity language server address, its CSRF token and project
+# (src/cli/main.mjs:255 in 0.11.0); a terminal inside the Antigravity IDE sets them. The demo uses agy.
+unset ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN ANTIGRAVITY_PROJECT_ID
 
 # /tmp is shared by every account on the machine. $PBDEMO_DIR/prefix/bin goes first on PATH only
 # when this account owns $PBDEMO_DIR, it is not a symlink and its mode is 700; otherwise another
@@ -25,23 +28,13 @@ pbdemo_use_prefix() {
 }
 
 # Claude Code permissions for run-demo.sh (--permission-mode dontAsk denies everything else).
-# The session runs with the real logins, and the other agents' replies enter its context, so it
-# gets only the exact commands the demo uses. Nothing runs arbitrary code (no `node *`, no shell
-# builtins), nothing reads outside the project (no cat, head, tail; Read only in ./), and git takes
-# no options (`git log --output=<file>` writes a file). pbridge is limited to the subcommands of the
-# recorded run, and PBDEMO_DENIED_TOOLS refuses the flags that widen what a worker may do.
-# The workers keep their own permissions: agy uses the account's agy settings, and codex runs in
-# its workspace-write sandbox unless --sandbox says otherwise (refused here).
+# The session runs with the real logins, and the other agents' replies enter its context, so it gets
+# only the exact commands the demo uses: nothing that runs arbitrary code (no `node *`), nothing that
+# reads outside the project (no cat, head or tail; Read only in ./), and git without options
+# (`git log --output=<file>` writes a file). `Bash(pbridge *)` matches any pbridge command line, but
+# run-demo.sh puts bin/ first on the session's PATH, and bin/pbridge checks the parsed arguments
+# against the forms of the recorded run before it runs the real pbridge.
 PBDEMO_ALLOWED_TOOLS=(
-  'Bash(pbridge --version)' 'Bash(pbridge daemon status*)' 'Bash(pbridge daemon start*)'
-  'Bash(pbridge peers*)' 'Bash(pbridge spawn agy --name *)' 'Bash(pbridge spawn codex --name *)'
-  'Bash(pbridge workflow cross-review *)' 'Bash(pbridge workflow wait *)' 'Bash(pbridge workflow status *)'
-  'Bash(pbridge close *)' 'Bash(node --test)' 'Bash(git status --short)' 'Bash(git log --oneline)'
-  'Read(./**)'
+  'Bash(pbridge *)' 'Bash(node --test)' 'Bash(git status --short)' 'Bash(git log --oneline)' 'Read(./**)'
 )
-PBDEMO_DENIED_TOOLS=(
-  'Bash(pbridge * --cwd*)' 'Bash(pbridge * --sandbox*)' 'Bash(pbridge * --settings*)'
-  'Bash(pbridge * --allowed-tools*)' 'Bash(pbridge * --provider*)' 'Bash(pbridge * --profile*)'
-  'Bash(pbridge * --mode pane*)'
-)
-PBDEMO_ALLOWED_NOTE='Bash in this session runs only these commands, each on its own: pbridge --version, pbridge daemon status/start, pbridge peers, pbridge spawn agy|codex --name <name> [--mode headless] [--json], pbridge workflow cross-review/wait/status, pbridge close, node --test, git status --short and git log --oneline. Read works only inside this project. Anything else, including shell operators, is denied.'
+PBDEMO_ALLOWED_NOTE='Bash in this session runs only pbridge, node --test, git status --short and git log --oneline, each as a command on its own; pbridge accepts only the subcommands and flags of the peer-bridge skill workflow (daemon status/start, peers, spawn agy|codex --name, workflow cross-review/wait/status, close), with every flag written as --flag value. Read works only inside this project. Anything else is denied.'

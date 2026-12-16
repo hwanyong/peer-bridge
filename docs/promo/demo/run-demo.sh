@@ -21,7 +21,6 @@ args=(
   --setting-sources project,local
   --permission-mode dontAsk
   --allowedTools "${PBDEMO_ALLOWED_TOOLS[@]}"
-  --disallowedTools "${PBDEMO_DENIED_TOOLS[@]}"
   --append-system-prompt "$PBDEMO_ALLOWED_NOTE"
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'
   --no-session-persistence
@@ -29,10 +28,13 @@ args=(
   --output-format stream-json --verbose
 )
 
+# The daemon starts here, before bin/ goes on PATH, so the agents it starts see the real pbridge.
+show 'pbridge daemon start'
+pbridge daemon start
 show "claude ${(j: :)${(@q-)args}}"
 start=$(date +%s)
 print -r -- "start $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PBDEMO_DIR/timing.log"
-claude "${args[@]}" | tee "$PBDEMO_DIR/claude-stream.jsonl" | node "$HERE/show-stream.mjs"
+PATH="$HERE/bin:$PATH" claude "${args[@]}" | tee "$PBDEMO_DIR/claude-stream.jsonl" | node "$HERE/show-stream.mjs"
 end=$(date +%s)
 print -r -- "end $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed $((end - start)) s" >> "$PBDEMO_DIR/timing.log"
 
