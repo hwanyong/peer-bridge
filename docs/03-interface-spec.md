@@ -298,7 +298,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 ### 7.1 Task Contract (`tasks` 테이블 + `<task-contract>` / `<task-result>` XML)
 - 발신 시 `request_id`, `expected_artifacts[]`, `acceptance_criteria[]`, `require_artifacts`, `notify_on_finish`, `callback_to`를 SQLite `tasks` 테이블에 기록하고 `<task-contract>` 블록을 `<peer-message>`에 포함해 전달합니다.
-- 헤드리스 워커는 턴 종료 시 브로커가 자동으로 디스크 산출물을 검증(`verifyArtifacts`)하고, 대화형 피어는 `complete_task` MCP 또는 `pbridge task complete <request_id>`로 완료 보고합니다.
+- 헤드리스 워커는 턴 종료 시 브로커가 자동으로 디스크 산출물을 검증(`verifyArtifacts`)하고 최종 출력으로 작업을 완료합니다. 그래서 헤드리스 워커에 보내는 `<task-contract>` 의 Completion 줄은 완료 명령을 시키지 않습니다(codex sandbox 는 `broker.sock` 연결을 막아 `pbridge task complete` 가 실패합니다). 대화형 피어는 `complete_task` MCP 또는 `pbridge task complete <request_id>`로 완료 보고합니다.
 - `notify_on_finish=true`인 경우 완료 즉시 `callback_to` 피어로 `<task-result request-id="..." status="..." artifacts-verified="...">`를 `kind="reply", reply_expected=false`로 발송해 핑퐁 루프 없이 결과를 회신합니다.
 
 ### 7.2 협업 워크플로우 템플릿 (`workflows` 테이블)

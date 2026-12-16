@@ -29,6 +29,15 @@ import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
 import { PACKAGE_VERSION } from '../version.mjs';
 
+// --artifact 는 반복(--artifact a --artifact b)과 쉼표(--artifact a,b)를 함께 받는다. flags.artifact 는 마지막 값뿐이라
+// 반복한 경로가 오류 없이 빠졌다(2026-12-16 시연). 값 없이 온 --artifact(true)는 경로가 아니므로 건너뛴다
+const readArtifactFlags = (values = []) =>
+  values
+    .filter((value) => typeof value == 'string')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter(Boolean)
+
 // flags 는 같은 플래그가 여러 번 오면 마지막 값을, flagValues 는 플래그마다 받은 값 전부를 순서대로 갖는다
 function parseArgs(argv) {
   const positionals = [];
@@ -98,10 +107,10 @@ Usage:
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
   pbridge wait (--session <id> | --target <handle>) [--runtime <r>] [--name <n>] [--timeout <sec>] [--json]
-  pbridge task delegate <to> "<prompt>" [--title <t>] [--artifact <p1,p2>] [--require-artifacts] [--callback <peer>] [--no-notify] [--wait] [--json]
+  pbridge task delegate <to> "<prompt>" [--title <t>] [--artifact <p1,p2>]... [--require-artifacts] [--callback <peer>] [--no-notify] [--wait] [--json]
   pbridge task complete <request_id> ["<summary>"] [--failed] [--error "<msg>"] [--json]
   pbridge task status <request_id> [--json] | list [--status <s>] [--workflow <wf>] [--cwd <dir>] [--all] [--json] | wait <request_id> [--timeout <ms>] [--json]
-  pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>] [--coordinator <peer>] [--async] [--json]
+  pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>]... [--coordinator <peer>] [--async] [--json]
   pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
@@ -483,10 +492,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       if (sub === 'delegate') {
         const to = positionals[2] || flags.to;
         const prompt = positionals.slice(3).join(' ') || flags.prompt || flags.p;
-        const artifacts =
-          typeof flags.artifact === 'string'
-            ? flags.artifact.split(',').map((s) => s.trim()).filter(Boolean)
-            : [];
+        const artifacts = readArtifactFlags(flagValues.artifact)
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 180_000;
         const res = await callRpc(
           'task.create',
@@ -573,10 +579,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     if (cmd === 'workflow') {
       const sub = positionals[1] || 'list';
       if (sub === 'cross-review') {
-        const artifacts =
-          typeof flags.artifact === 'string'
-            ? flags.artifact.split(',').map((s) => s.trim()).filter(Boolean)
-            : [];
+        const artifacts = readArtifactFlags(flagValues.artifact)
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
         const res = await callRpc(
           'workflow.run',

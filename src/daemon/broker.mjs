@@ -619,7 +619,8 @@ export class PeerBroker extends EventEmitter {
             metadata: { summary: cleanSummary(body), needs_input: false },
           });
           this._emitMonitorEvent('peer.updated', { peer_id: target.peer_id });
-          const turnRes = await worker.sendTurn(params.raw_body ? body : formattedXml, {
+          const turnText = params.raw_body ? body : formatPeerMessageXml(envelope, { managedWorker: true })
+          const turnRes = await worker.sendTurn(turnText, {
             timeoutMs: params.timeout_ms || 180_000,
           });
           const nextState = turnRes.is_error ? 'error' : 'idle';

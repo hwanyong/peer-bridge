@@ -72,7 +72,10 @@ function escapeXmlAttr(value) {
     .replace(/>/g, '&gt;');
 }
 
-export function formatPeerMessageXml(envelope) {
+// managedWorker: 브로커가 띄운 headless 워커에 보내는 판이다. 그 워커의 작업은 턴이 끝날 때 브로커가
+// 최종 출력으로 완료하므로(broker.mjs _finalizeTaskFromWorker) 완료 명령을 시키지 않는다. codex sandbox
+// (network_access false)는 broker.sock 연결을 막아 `pbridge task complete` 가 connect EPERM 으로 실패했다(2026-12-16)
+export function formatPeerMessageXml(envelope, { managedWorker = false } = {}) {
   const fromHandle =
     envelope.from?.runtime && envelope.from?.name
       ? `${envelope.from.runtime}:${envelope.from.name}`
@@ -110,8 +113,10 @@ export function formatPeerMessageXml(envelope) {
       lines.push(`Acceptance Criteria:\n${contract.acceptance_criteria.map((c) => `- ${c}`).join('\n')}`);
     }
     lines.push(
-      `Completion: When finished, interactive peers should call complete_task(request_id="${contract.request_id}", summary="...") or run \`pbridge task complete ${contract.request_id} "<summary>"\`.`,
-    );
+      managedWorker
+        ? `Completion: Your final response is recorded as the result of this task when this turn ends. Do not call complete_task or run \`pbridge task complete\`.`
+        : `Completion: When finished, interactive peers should call complete_task(request_id="${contract.request_id}", summary="...") or run \`pbridge task complete ${contract.request_id} "<summary>"\`.`,
+    )
     bodyContent = `<task-contract ${cAttrs.join(' ')}>\n${lines.join('\n')}\n</task-contract>\n\n${bodyContent}`;
   }
   return `<peer-message ${attrs.join(' ')}>\n${bodyContent}\n</peer-message>`;
