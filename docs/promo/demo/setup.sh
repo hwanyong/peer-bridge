@@ -1,0 +1,34 @@
+#!/bin/zsh
+# Prepares $PBDEMO_DIR (default /tmp/pbdemo) before the recording.
+#   home/          temporary HOME for the npm install only: the postinstall writes its SKILL.md copies here,
+#                  not into the real ~/.agents, ~/.claude or ~/.codex
+#   cache/         empty npm cache
+#   prefix/        npm global prefix with peer-bridge from the registry ($PBDEMO_VERSION, default 0.11.0)
+#   state/         PBRIDGE_HOME of the demo daemon
+#   empty/*/       host-discovery folders for the TUI
+#   duration-app/  the git repository the agents work in. Its .claude/skills/peer-bridge/SKILL.md is the
+#                  copy the postinstall wrote into home/; run-demo.sh starts Claude Code with
+#                  --setting-sources project,local, which loads project skills and leaves out the
+#                  real ~/.claude (CLAUDE.md, rules, hooks, user skills). .git/info/exclude hides .claude/.
+set -eu
+source "${0:A:h}/env.sh"
+case "$PBDEMO_DIR" in
+  /tmp/*|/private/tmp/*) ;;
+  *) print -u2 "PBDEMO_DIR must be under /tmp: $PBDEMO_DIR"; exit 2 ;;
+esac
+VERSION=${PBDEMO_VERSION:-0.11.0}
+
+rm -rf "$PBDEMO_DIR"
+mkdir -p "$PBDEMO_DIR"/{home/.codex,cache,prefix,state,empty/claude,empty/codex,empty/gemini,duration-app}
+
+/usr/bin/time -p env HOME="$PBDEMO_DIR/home" npm_config_cache="$PBDEMO_DIR/cache" \
+  npm install -g --prefix "$PBDEMO_DIR/prefix" --no-fund --no-audit --allow-scripts=peer-bridge "peer-bridge@$VERSION"
+
+cd "$PBDEMO_DIR/duration-app"
+git init -q
+print -r -- '{ "name": "duration-app", "private": true, "type": "module" }' > package.json
+mkdir -p .claude/skills/peer-bridge
+cp "$PBDEMO_DIR/home/.claude/skills/peer-bridge/SKILL.md" .claude/skills/peer-bridge/SKILL.md
+print -r -- '.claude/' >> .git/info/exclude
+git add package.json
+git -c user.name=demo -c user.email=demo@example.invalid commit -q -m 'empty project'
