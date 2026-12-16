@@ -8,9 +8,13 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
 
-> **No MCP Bloat. No Heavy Desktop GUI. Zero-Config UNIX Message Bus Across AI Coding CLIs.**
+> **Keep Claude Code, Antigravity and Codex CLI as they are. Let them hand work to each other and review each other's code.**
 
-**`peer-bridge` (`pbridge`)** is an open-source, zero-dependency **cross-CLI UNIX message bus, multi-agent workflow orchestrator, optional MCP server, and zero-LLM-token terminal UI (`TUI`) monitor** bridging **Claude Code**, **Google Antigravity**, and **OpenAI Codex CLI** on **macOS, Linux, and Windows**.
+**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.0: 133 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
+
+![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 5 of 5](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
+
+*peer-bridge 0.11.0 on macOS, recorded in real time. One prompt to Claude Code: Antigravity wrote the code and tests, Codex CLI approved them in round 1, and `node --test` passed 5 of 5, 43 s after the prompt. How it was recorded: [`docs/promo/demo/`](docs/promo/demo/README.md).*
 
 **Install once (`npm install -g peer-bridge --allow-scripts=peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json`, so it burns **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
@@ -48,8 +52,6 @@ pbridge tui            # optional: watch all peers live (0 LLM tokens)
 ### 1. Install → Prompt → Automated Multi-Agent Cross-Review (Zero Config)
 
 You never need to memorize CLI flags or edit `.mcp.json`. Mention `peer-bridge` in your prompt and your agent activates the auto-installed skill to start `pbridged`, spawn project-scoped workers, verify disk artifacts (`verifyArtifacts`), run the `cross-review` loop, and archive ephemeral workers:
-
-![Zero-config npm install to prompt-driven cross-review walkthrough](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/03-live-workflow-walkthrough.png)
 
 ```mermaid
 sequenceDiagram
@@ -93,8 +95,6 @@ sequenceDiagram
 ### 3. Single Central Daemon, Per-Project Isolation (`[p]` Toggle)
 
 Run **one** central `pbridged` daemon (`~/.peer-bridge`) across your machine while keeping every repository isolated. Running `pbridge tui` inside a Git repository automatically scopes the view and peer names (`cc:reviewer`) to that project; press **`p`** inside the viewer (or pass `--all`) to toggle between **Current Project** and **All Projects**.
-
-![pbridge tui per-project scoped view](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/02-tui-project-scope.png)
 
 ### 4. Real-World Showcase Built End-to-End with `peer-bridge`
 
