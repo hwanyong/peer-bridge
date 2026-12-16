@@ -273,7 +273,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
   | runtime | 읽는 것 | `blocked` 가 되는 경우 |
   |---|---|---|
-  | `cc` | 아래 다섯 곳의 `ANTHROPIC_BASE_URL` 가운데 먼저 나온 값(`effective`)에 보낸 `GET <base>/v1/models`(인증 헤더 없음). 값이 없으면 `claude auth status --json` 의 `loggedIn` · `authMethod` | `--settings` 파일을 읽을 수 없거나 JSON 이 아님(`config`). `effective` 값이 URL 이 아님(`config`). 엔드포인트가 응답하지 않음(`network`). 값이 없는데 로그인 안 됨(`auth`) |
+  | `cc` | 아래 다섯 곳의 `ANTHROPIC_BASE_URL` 가운데 먼저 나온 값(`effective`)에 보낸 `GET <base>/v1/models`(인증 헤더 없음). 값이 없으면 `claude auth status --json` 의 `loggedIn` · `authMethod` | `--settings` 파일을 읽을 수 없거나 JSON 이 아님(`config`). `effective` 값이 http · https URL 이 아님(`config`). 엔드포인트가 응답하지 않음(`network`). 값이 없는데 로그인 안 됨(`auth`) |
   | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]`, `agy models` 의 모델 id | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
   | `codex` | `codex doctor --json`(`--provider` 를 주면 `-c model_provider=<id>` 를 붙인다)의 `status: "fail"` 검사 | 실패한 검사가 있음. 이유는 검사 id 앞부분(`network` · `auth`, 그 밖은 `config`) |
 
@@ -284,7 +284,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
   | runtime | `details` |
   |---|---|
-  | `cc` | `settings` · `cwd` · `auth_method` · `sources[]` · `effective`. `sources[]` 는 위 다섯 곳을 순서대로 담고 각각 `source`(`settings` · `project_local` · `project` · `user` · `process_env`) · `path` · `loaded` · `error`(`not_found` · `unreadable` · `invalid_json` · `null`) · `set` · `base_url` 입니다. `effective` 는 `set` 이 참인 첫 출처의 `source` · `base_url` · `reachable` · `http_status` · `error` 이고, 그런 출처가 없으면 `null` 입니다. 엔드포인트에 요청을 보내지 않았으면(`base_url` 이 `null`) `reachable` · `http_status` · `error` 가 `null` 이고, 응답이 없었으면 `http_status` 가, 응답이 있었으면 `error` 가 `null` 입니다. `base_url` 은 URL 의 사용자 이름 · 비밀번호를 지운 값이고, URL 이 아니면 `set` 이 참이어도 `null` 입니다 |
+  | `cc` | `settings` · `cwd` · `auth_method` · `sources[]` · `effective`. `sources[]` 는 위 다섯 곳을 순서대로 담고 각각 `source`(`settings` · `project_local` · `project` · `user` · `process_env`) · `path` · `loaded` · `error`(`not_found` · `unreadable` · `invalid_json` · `null`) · `set` · `base_url` 입니다. `effective` 는 `set` 이 참인 첫 출처의 `source` · `base_url` · `reachable` · `http_status` · `error` 이고, 그런 출처가 없으면 `null` 입니다. 엔드포인트에 요청을 보내지 않았으면(`base_url` 이 `null`) `reachable` · `http_status` · `error` 가 `null` 이고, 응답이 없었으면 `http_status` 가, 응답이 있었으면 `error` 가 `null` 입니다. `base_url` 은 URL 의 사용자 이름 · 비밀번호를 지운 값이고, http · https URL 이 아니면 `set` 이 참이어도 `null` 입니다. 이 URL 은 클론한 저장소의 `.claude/settings.json` 에서 올 수 있으므로 doctor 는 redirect 를 따라가지 않고 3xx 도 응답으로 봅니다 |
   | `agy` | `groups[]`(`name` · `blocked` · `models` · `buckets` · `reset_time`) · `ungrouped_models` · `models_error`. `models` 는 그 그룹의 모델 id 입니다. `agy models` 의 표시 이름을 그룹 설명(`Models within this group: …`)의 모델 이름과 맞추고, 맞는 그룹이 정확히 하나가 아닌 id 는 `ungrouped_models` 에 넣습니다. `agy models` 가 실패하면 `models` · `ungrouped_models` 가 `null` 이고 `models_error` 에 그 출력의 첫 줄이 들어갑니다 |
   | `codex` | `provider` · `overall_status` · `failing_checks[]` |
 

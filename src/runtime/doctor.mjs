@@ -50,10 +50,11 @@ const result = (runtime, bin, version, fields) => ({ runtime, bin, version, reas
 const missingResult = (runtime, bin) =>
   result(runtime, bin, null, { status: 'missing', reason: 'not_installed', summary: `${bin} was not found on PATH` })
 
-// 사용자 이름 · 비밀번호가 든 URL 을 출력하지 않는다
+// http · https URL 만 받고, 출력 · 요청에 쓰지 않도록 사용자 이름 · 비밀번호를 지운다. 그 밖의 값은 null 이다.
 const displayUrl = (raw) => {
   try {
     const url = new URL(raw)
+    if (url.protocol != 'http:' && url.protocol != 'https:') return null
     url.username = ''
     url.password = ''
     return url.toString()
@@ -63,9 +64,10 @@ const displayUrl = (raw) => {
 }
 
 // HTTP 응답이 오면(상태 코드와 무관하게) 도달한 것이다. 인증 헤더는 보내지 않는다.
+// URL 은 클론한 저장소의 .claude/settings.json 에서 올 수 있으므로 redirect 를 따라가지 않는다(3xx 도 응답으로 본다).
 const probeHttp = async (url) => {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3000) })
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(3000) })
     return { reachable: true, http_status: res.status }
   } catch (err) {
     return { reachable: false, error: err.cause?.code || err.name }
@@ -83,6 +85,7 @@ const settingsFiles = (config, cwd, settingsPath) => [
 ]
 
 // 빈 문자열은 설정하지 않은 것으로 본다. URL 이 아닌 문자열도 Claude Code 는 그대로 써서 요청 때 「Invalid URL」 로 끝나므로 set 은 true 다.
+// http · https 가 아닌 URL 도 base_url 이 null 이 되어 요청하지 않고 blocked(config) 로 판정한다.
 const baseUrlField = (raw) => {
   if (typeof raw != 'string' || raw.trim() == '') return { set: false, base_url: null }
   return { set: true, base_url: displayUrl(raw.trim()) }
@@ -121,7 +124,7 @@ const checkClaudeSettings = async ({ bin, version, auth }, config, cwd, settings
   const given = settingsPath ? sources[0] : null
   if (given?.error == 'invalid_json') return make('blocked', 'config', `${settingsPath} is not valid JSON, so Claude Code skips it`)
   if (given?.error) return make('blocked', 'config', `${settingsPath} could not be read (${given.error}); claude exits 1`)
-  if (effective && !effective.base_url) return make('blocked', 'config', `ANTHROPIC_BASE_URL from ${effective.source} is not a URL`)
+  if (effective && !effective.base_url) return make('blocked', 'config', `ANTHROPIC_BASE_URL from ${effective.source} is not an http or https URL`)
   if (effective && !effective.reachable) return make('blocked', 'network', `${effective.base_url} (from ${effective.source}) did not respond: ${effective.error}`)
   if (effective) return make('ok', null, `${effective.base_url} (from ${effective.source}) answered HTTP ${effective.http_status}`)
   if (!auth.status) return make('error', null, `claude auth status: ${auth.message}`)
