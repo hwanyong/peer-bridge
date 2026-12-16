@@ -27,6 +27,7 @@ import {
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
+import { PACKAGE_VERSION } from '../version.mjs';
 
 // flags 는 같은 플래그가 여러 번 오면 마지막 값을, flagValues 는 플래그마다 받은 값 전부를 순서대로 갖는다
 function parseArgs(argv) {
@@ -88,6 +89,7 @@ function printHelp() {
   const help = `pbridge — Local peer-bridge broker CLI
 
 Usage:
+  pbridge --version | -v
   pbridge daemon start [--foreground] | status | stop
   pbridge peers [--runtime cc|agy|codex|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
@@ -126,12 +128,27 @@ export async function runCli(argv = process.argv.slice(2)) {
   const cmd = positionals[0];
   const asJson = Boolean(flags.json);
 
-  if (!cmd || cmd === 'help' || flags.help || flags.h) {
+  if (cmd === 'help' || flags.help || flags.h) {
+    printHelp();
+    return 0;
+  }
+  // 명령 없이 받는 옵션은 --help · -h · --version · -v 네 가지뿐이다
+  if (!cmd && (flags.version || flags.v)) {
+    process.stdout.write(`${PACKAGE_VERSION}\n`)
+    return 0
+  }
+  if (!cmd && Object.keys(flags).length == 0) {
     printHelp();
     return 0;
   }
 
   try {
+    // 그 밖의 옵션만 온 호출은 사용법을 성공으로 내지 않고 아래 오류 출력(--json 이면 JSON)으로 거절한다
+    if (!cmd) {
+      const given = Object.keys(flags).map((key) => (key.length == 1 ? `-${key}` : `--${key}`))
+      throw new Error(`Missing command before ${given.join(' ')}. Run "pbridge --help".`)
+    }
+
     if (cmd === 'daemon') {
       const sub = positionals[1] || 'status';
       const config = getConfig();

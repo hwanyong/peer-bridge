@@ -221,6 +221,7 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, a
 
 ```bash
 # Daemon & Skill management
+pbridge --version                  # installed peer-bridge version
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)

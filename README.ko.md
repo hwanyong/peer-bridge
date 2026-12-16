@@ -188,6 +188,7 @@ npm start            # node src/main.mjs 와 같습니다
 
 ```bash
 # 데몬 및 스킬 관리
+pbridge --version                  # 설치된 peer-bridge 버전
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
