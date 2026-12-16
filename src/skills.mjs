@@ -101,14 +101,21 @@ export function uninstallGlobalSkills({ homeDir = os.homedir(), dryRun = false }
   return { removed, skipped, dry_run: dryRun };
 }
 
+// current: peer-bridge 가 설치한 사본(managed)이 이 판의 SKILL.md 와 내용이 같은가. 직접 쓴 사본 · 없는 사본은 null 이다.
+// 사본은 postinstall · `pbridge daemon start` · `pbridge skills install` 때만 갱신되어, npm link 처럼 postinstall 이
+// 돌지 않는 설치 뒤에는 옛 판이 남는다(2026-12-16 에 사본 세 곳이 지원을 뺀 Gemini CLI 를 안내하고 있었다)
 export function getGlobalSkillsStatus({ homeDir = os.homedir() } = {}) {
+  const canonical = readCanonicalSkill()
   const skills = getSkillCandidateDirs(homeDir).map((entry) => {
     const destFile = path.join(entry.dir, 'SKILL.md');
     const installed = fs.existsSync(destFile);
     let managed = false;
+    let current = null
     if (installed) {
       try {
-        managed = fs.readFileSync(destFile, 'utf8').includes(MANAGED_SKILL_MARKER);
+        const content = fs.readFileSync(destFile, 'utf8')
+        managed = content.includes(MANAGED_SKILL_MARKER);
+        if (managed) current = content == canonical
       } catch {
         managed = false;
       }
@@ -118,6 +125,7 @@ export function getGlobalSkillsStatus({ homeDir = os.homedir() } = {}) {
       path: destFile,
       installed,
       managed,
+      current,
     };
   });
   return { skills };

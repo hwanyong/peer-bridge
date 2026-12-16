@@ -779,9 +779,16 @@ export async function runCli(argv = process.argv.slice(2)) {
       if (asJson) {
         printJson(res);
       } else {
+        const stateOf = (s) => {
+          if (!s.installed) return 'not installed'
+          if (!s.managed) return 'installed (custom)'
+          return s.current ? 'installed (managed)' : 'outdated (managed)'
+        }
         for (const s of res.skills) {
-          const state = s.installed ? (s.managed ? 'installed (managed)' : 'installed (custom)') : 'not installed';
-          process.stdout.write(`${pad(s.runtime, 8)} ${pad(state, 22)} ${s.path}\n`);
+          process.stdout.write(`${pad(s.runtime, 8)} ${pad(stateOf(s), 22)} ${s.path}\n`);
+        }
+        if (res.skills.some((s) => s.current == false)) {
+          process.stdout.write(`Outdated copies differ from the skill of peer-bridge ${PACKAGE_VERSION}. Run "pbridge skills install" to update them.\n`)
         }
       }
       return 0;
