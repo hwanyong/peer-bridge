@@ -28,9 +28,15 @@ import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
 
+// flags 는 같은 플래그가 여러 번 오면 마지막 값을, flagValues 는 플래그마다 받은 값 전부를 순서대로 갖는다
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
+  const flagValues = {};
+  const addFlag = (key, value) => {
+    flags[key] = value
+    flagValues[key] = [...(flagValues[key] || []), value]
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--') {
@@ -40,31 +46,31 @@ function parseArgs(argv) {
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=');
       if (eq !== -1) {
-        flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+        addFlag(arg.slice(2, eq), arg.slice(eq + 1));
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
         if (next !== undefined && !next.startsWith('-')) {
-          flags[key] = next;
+          addFlag(key, next);
           i++;
         } else {
-          flags[key] = true;
+          addFlag(key, true);
         }
       }
     } else if (arg.startsWith('-') && arg.length === 2) {
       const key = arg.slice(1);
       const next = argv[i + 1];
       if (next !== undefined && !next.startsWith('-')) {
-        flags[key] = next;
+        addFlag(key, next);
         i++;
       } else {
-        flags[key] = true;
+        addFlag(key, true);
       }
     } else {
       positionals.push(arg);
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, flagValues };
 }
 
 function resolveCliScopeCwd(flags) {
@@ -101,7 +107,7 @@ Usage:
   pbridge hook <cc|agy|codex> <event>
   pbridge install <cc|agy|codex|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
-  pbridge doctor [--runtime cc|agy|codex] [--provider <codex-model-provider>] [--json]
+  pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
   pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
   pbridge cards [--all] [--json]
@@ -116,7 +122,7 @@ function pad(str, len) {
 }
 
 export async function runCli(argv = process.argv.slice(2)) {
-  const { positionals, flags } = parseArgs(argv);
+  const { positionals, flags, flagValues } = parseArgs(argv);
   const cmd = positionals[0];
   const asJson = Boolean(flags.json);
 
@@ -700,6 +706,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       const report = await runDoctor(getConfig(), {
         runtime: typeof flags.runtime === 'string' ? flags.runtime : null,
         provider: typeof flags.provider === 'string' ? flags.provider : null,
+        settings: flagValues.settings || [],
+        cwd: flags.cwd ?? null,
       });
       if (asJson) {
         printJson(report);

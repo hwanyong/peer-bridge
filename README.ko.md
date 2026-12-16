@@ -190,7 +190,7 @@ npm start            # node src/main.mjs 와 같습니다
 # 데몬 및 스킬 관리
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
-pbridge doctor [--runtime cc|agy|codex] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · provider 도달)
+pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
 pbridge card stop <id> | tail <id> [--follow]
 pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계약 v1)

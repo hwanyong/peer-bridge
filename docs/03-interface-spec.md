@@ -269,15 +269,26 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
-- `pbridge doctor [--runtime cc|agy|codex] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
+- `pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
 
   | runtime | 읽는 것 | `blocked` 가 되는 경우 |
   |---|---|---|
-  | `cc` | `claude auth status --json` 의 `loggedIn` · `authMethod`, `~/.claude/profiles/*.json` 의 `env.ANTHROPIC_BASE_URL` 에 보낸 `GET <base>/v1/models`(인증 헤더 없음) | 로그인 안 됨(`auth`). 프로필 엔드포인트가 응답하지 않으면 `warn`(`network`) |
-  | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]` | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
+  | `cc` | 아래 다섯 곳의 `ANTHROPIC_BASE_URL` 가운데 먼저 나온 값(`effective`)에 보낸 `GET <base>/v1/models`(인증 헤더 없음). 값이 없으면 `claude auth status --json` 의 `loggedIn` · `authMethod` | `--settings` 파일을 읽을 수 없거나 JSON 이 아님(`config`). `effective` 값이 URL 이 아님(`config`). 엔드포인트가 응답하지 않음(`network`). 값이 없는데 로그인 안 됨(`auth`) |
+  | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]`, `agy models` 의 모델 id | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
   | `codex` | `codex doctor --json`(`--provider` 를 주면 `-c model_provider=<id>` 를 붙인다)의 `status: "fail"` 검사 | 실패한 검사가 있음. 이유는 검사 id 앞부분(`network` · `auth`, 그 밖은 `config`) |
 
-  `status` 는 `ok` · `warn` · `blocked` · `missing`(실행 파일 없음) · `error`(판정 명령 실패) 가운데 하나입니다. 종료 코드는 `blocked` · `missing` · `error` 가 하나라도 있으면 1, 아니면 0 입니다. 키 · 토큰 · 계정 값은 출력하지 않습니다.
+  - **cc 의 다섯 곳.** 앞의 값이 뒤의 값을 가립니다: ① `--settings` 파일의 `env.ANTHROPIC_BASE_URL` ② `<cwd>/.claude/settings.local.json` ③ `<cwd>/.claude/settings.json` ④ `~/.claude/settings.json`(`PBRIDGE_CLAUDE_DIR` 를 따른다) ⑤ `pbridge doctor` 프로세스의 env. 이 순서는 2026-12-15 Claude Code 2.1.346 의 `claude -p` 가 요청을 보낸 엔드포인트로 쟀고, 다섯 곳의 조합 일곱 가지에서 doctor 의 `effective` 와 일치했습니다. 하위 폴더에서 시작한 세션은 상위 폴더의 `.claude/` 를 git 루트여도 읽지 않았습니다. managed settings 는 읽지 않습니다.
+  - **`--settings` 와 `--cwd`.** `--settings` 는 여러 번 줄 수 있고 cc 결과가 파일마다 하나씩, 준 순서대로 나옵니다(`details.settings` 가 그 절대 경로). 주지 않으면 `details.settings` 가 `null` 인 cc 결과 하나입니다. `--cwd` 는 cc 세션이 시작할 폴더이고 기본은 현재 폴더입니다. JSON 이 아닌 settings 파일은 Claude Code 가 `These settings did not load` 를 내고 건너뛰므로, ②~④ 에서는 그 파일을 건너뛰고 `--settings` 파일이면 `blocked` 입니다.
+  - **`claude --bg` 세션의 env.** `--bg` 세션은 부른 셸이 아니라 Claude Code daemon 의 env 를 받습니다. 그래서 `effective.source` 가 `process_env` 이면 그 값은 doctor 를 부른 프로세스의 것이고, `--bg` 세션에 적용된다는 보장이 없습니다. `--bg` 세션의 우선순위는 재지 않았습니다.
+  - **JSON 출력.** `{ schema_version: 1, generated_at, results: [...] }` 이고, 결과마다 `runtime` · `status` · `reason` · `summary` · `details` · `bin` · `version` 이 있습니다. `schema_version` 은 결과의 키나 뜻이 바뀔 때 올립니다. 0.10.0 까지의 출력에는 이 키가 없습니다.
+
+  | runtime | `details` |
+  |---|---|
+  | `cc` | `settings` · `cwd` · `auth_method` · `sources[]` · `effective`. `sources[]` 는 위 다섯 곳을 순서대로 담고 각각 `source`(`settings` · `project_local` · `project` · `user` · `process_env`) · `path` · `loaded` · `error`(`not_found` · `unreadable` · `invalid_json` · `null`) · `set` · `base_url` 입니다. `effective` 는 `set` 이 참인 첫 출처의 `source` · `base_url` · `reachable` · `http_status` · `error` 이고, 그런 출처가 없으면 `null` 입니다. 엔드포인트에 요청을 보내지 않았으면(`base_url` 이 `null`) `reachable` · `http_status` · `error` 가 `null` 이고, 응답이 없었으면 `http_status` 가, 응답이 있었으면 `error` 가 `null` 입니다. `base_url` 은 URL 의 사용자 이름 · 비밀번호를 지운 값이고, URL 이 아니면 `set` 이 참이어도 `null` 입니다 |
+  | `agy` | `groups[]`(`name` · `blocked` · `models` · `buckets` · `reset_time`) · `ungrouped_models` · `models_error`. `models` 는 그 그룹의 모델 id 입니다. `agy models` 의 표시 이름을 그룹 설명(`Models within this group: …`)의 모델 이름과 맞추고, 맞는 그룹이 정확히 하나가 아닌 id 는 `ungrouped_models` 에 넣습니다. `agy models` 가 실패하면 `models` · `ungrouped_models` 가 `null` 이고 `models_error` 에 그 출력의 첫 줄이 들어갑니다 |
+  | `codex` | `provider` · `overall_status` · `failing_checks[]` |
+
+  `status` 는 `ok` · `warn` · `blocked` · `missing`(실행 파일 없음) · `error`(판정 명령 실패) 가운데 하나입니다. `warn` 은 agy 만 냅니다. 종료 코드는 `blocked` · `missing` · `error` 가 하나라도 있으면 1, 아니면 0 입니다. 키 · 토큰 · 계정 값은 출력하지 않습니다.
 
 ---
 

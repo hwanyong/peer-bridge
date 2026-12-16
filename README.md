@@ -223,7 +223,7 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, a
 # Daemon & Skill management
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
-pbridge doctor [--runtime cc|agy|codex] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, provider reachability)
+pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
 pbridge card stop <id> | tail <id> [--follow]
 pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
