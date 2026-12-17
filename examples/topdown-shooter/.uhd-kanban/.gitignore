@@ -6,4 +6,7 @@ lock.break-*
 main.json
 outbox/
 message-log/
+delivered.json
+delivered.json.*.tmp
+delivered/
 turns/

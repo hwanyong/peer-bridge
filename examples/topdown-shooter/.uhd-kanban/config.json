@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 4,
   "locale": "ko",
   "columns": [
     { "dir": "1-to-do", "status": "to-do", "types": ["task", "bug", "decision"] },
@@ -18,15 +18,6 @@
   "dependencies": { "gate": ["in-progress", "in-review", "done"], "resolved": ["done", "decided", "implemented"], "abandoned": ["cancelled"] },
   "comments": { "kinds": ["question", "answer", "decision", "result", "progress", "report", "correction", "assign", "handoff", "pause", "done-evidence", "user-answer", "user-decision"] },
   "archive": { "columns": ["done"], "after_days": 7, "dir": "archived" },
-  "run": {
-    "status": "in-progress",
-    "finish": { "task": "in-review", "bug": "in-review", "decision": "decided" },
-    "max_parallel": 3,
-    "env": {
-      "CLAUDE_PEER_CARD_MAX_BUDGET_USD": "8",
-      "CLAUDE_PEER_CARD_MAX_TURNS": "200",
-      "CLAUDE_PEER_MAX_TOKENS": "32000"
-    }
-  },
+  "run": { "status": "in-progress", "finish": { "task": "in-review", "bug": "in-review", "decision": "decided" }, "max_parallel": 3, "env": { "CLAUDE_PEER_CARD_MAX_BUDGET_USD": "8", "CLAUDE_PEER_CARD_MAX_TURNS": "200", "CLAUDE_PEER_MAX_TOKENS": "32000" } },
   "monitor": { "interval_seconds": 60 }
 }
