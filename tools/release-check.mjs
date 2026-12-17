@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+// 릴리스 전 검사(npm run release:check). 종료 코드가 0 이 아니면 릴리스하지 않는다.
+//
+// 이 저장소를 npm pack 한 tarball 을 임시 prefix 에 설치하고, 그 pbridge 를 다른 도구가 실행하는 방식 그대로 실행한다.
+// PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
+// 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
+//
+// 확인하는 것 네 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 1. npm test 가 통과한다
+// 2. tarball 의 pbridge --version 이 package.json 의 version 이다
+// 3. spawn 이 runtime(cc · agy · codex) × mode(headless · pane) 마다 model 과 effort 를 서비스 인자로 넘긴다.
+//    0.11.3 까지 pane 의 agy · cc 가 --model 을 넘기지 않았다. 그때 바꾼 플래그만 확인해서 보지 못했다
+// 4. uk · claude-peer 가 읽는 --json 출력이 spawnSync 파이프로 끝까지 오고 JSON 으로 읽힌다. 명령마다 다섯 번 받는다.
+//    v0.6.0 부터 bin/pbridge.mjs 의 process.exit 가 파이프로 받은 stdout 을 65,536 B 에서 버렸다. 출력을 파일로 받아
+//    확인해서 보지 못했다. 그래서 카드 기록을 파이프 버퍼(64 KiB)의 두 배보다 크게 만든 뒤 받는다
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
+import { resolveAgyModels } from '../src/protocol.mjs'
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PIPE_BUFFER = 65_536
+const RUNS = 5
+// 카드 기록 한 건이 약 800 B 이므로 250 건이면 cards --json --all 이 파이프 버퍼의 두 배를 넘는다
+const CARD_COPIES = 250
+// 대역 실행 파일이 인자를 기록할 때까지 기다리는 시간. pane 은 tmux 가 창을 띄운 뒤에 실행한다
+const ARGV_WAIT_MS = 20_000
+const CARD_END_WAIT_MS = 30_000
+
+// 서비스마다 model · effort 를 넘기는 인자(docs/03-interface-spec.md §5.1 · §5.4)
+const SERVICE_ARGS = {
+  cc: { bin: 'claude', pairs: (model, effort) => [['--model', model], ['--effort', effort]] },
+  agy: { bin: 'agy', pairs: (model, effort) => [['--model', resolveAgyModels(model).cliModel], ['--effort', effort]] },
+  codex: { bin: 'codex', pairs: (model, effort) => [['-m', model], ['-c', `model_reasoning_effort=${effort}`]] },
+}
+// mode 마다 다른 값을 넘긴다. 앞 mode 의 대역이 늦게 기록한 줄로 뒤 mode 가 통과하지 않게 하려는 것이다
+const MODE_VALUES = {
+  headless: { model: { cc: 'sonnet', agy: 'flash', codex: 'gpt-rc-headless' }, effort: 'low' },
+  pane: { model: { cc: 'opus', agy: 'pro', codex: 'gpt-rc-pane' }, effort: 'high' },
+}
+// uk(skill-kanban) · claude-peer 가 spawnSync 로 실행해 stdout 을 JSON 으로 읽는 명령. exits 는 그 명령의 정상 종료 코드다.
+// doctor 는 blocked · missing · error 가 하나라도 있으면 1 이고(docs/03-interface-spec.md §6) uk 도 0 · 1 을 받는다.
+// 대역 실행 파일은 판정 명령에 응답하지 않으므로 여기서는 1 이 나온다
+const PIPE_CASES = [
+  { args: ['cards', '--json', '--all'], reader: 'uk board · run · recover · merge', large: true },
+  { args: ['cards', '--json'], reader: 'uk' },
+  { args: ['tui', '--once', '--json', '--history', '--all'], reader: 'pbridge tui --json', large: true },
+  { args: ['peers', '--all', '--json'], reader: 'uk main --set --peer-bridge' },
+  { args: ['daemon', 'status', '--json'], reader: 'claude-peer' },
+  ...Object.keys(SERVICE_ARGS).map((runtime) => ({ args: ['doctor', '--json', '--runtime', runtime], reader: 'uk 의 route', exits: [0, 1] })),
+]
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const firstLine = (text) => (text ?? '').trim().split('\n')[0]
+const parsedJson = (text) => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+const failures = []
+const report = (name, ok, detail = '') => {
+  if (!ok) failures.push(name)
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+
+// 소켓 경로가 macOS 의 104 바이트 제한을 넘지 않도록 이름을 짧게 둔다
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pbrc-'))
+const dir = (name) => {
+  const p = path.join(root, name)
+  fs.mkdirSync(p, { recursive: true })
+  return p
+}
+const home = dir('h')
+const proj = dir('p')
+const prefix = dir('n')
+const binDir = dir('b')
+const argvLog = path.join(root, 'argv.jsonl')
+const recorder = path.join(binDir, 'record-argv.mjs')
+const tmuxSocket = `pbrc-${process.pid}`
+const pbridgeBin = path.join(prefix, 'bin', 'pbridge')
+
+fs.writeFileSync(
+  recorder,
+  [
+    "import fs from 'node:fs'",
+    'const [log, name, ...args] = process.argv.slice(2)',
+    'fs.appendFileSync(log, `${JSON.stringify([name, ...args])}\\n`)',
+    '',
+  ].join('\n'),
+)
+const standIn = (name) => {
+  const file = path.join(binDir, name)
+  fs.writeFileSync(file, `#!/bin/sh\nexec '${process.execPath}' '${recorder}' '${argvLog}' ${name} "$@"\n`, { mode: 0o755 })
+  return file
+}
+
+const env = {
+  ...process.env,
+  HOME: dir('u'),
+  PBRIDGE_HOME: home,
+  PBRIDGE_CLAUDE_DIR: dir('c'),
+  PBRIDGE_CODEX_DIR: dir('x'),
+  PBRIDGE_GEMINI_DIR: dir('g'),
+  PBRIDGE_AGY_BIN: standIn('agy'),
+  PBRIDGE_CLAUDE_BIN: standIn('claude'),
+  PBRIDGE_CODEX_BIN: standIn('codex'),
+}
+// Claude Code 세션 안에서 돌려도 그 세션의 peer 로 등록되지 않게 한다
+delete env.CLAUDE_CODE_SESSION_ID
+delete env.PBRIDGE_PEER_NAME
+
+const npm = (args) => spawnSync('npm', args, { cwd: REPO, encoding: 'utf8' })
+const pbridge = (args) => spawnSync(pbridgeBin, args, { env, cwd: proj, encoding: 'utf8', timeout: 120_000 })
+
+const readArgv = () =>
+  fs.existsSync(argvLog)
+    ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    : []
+const hasPair = (argv, [flag, value]) => argv.some((arg, i) => arg == flag && argv[i + 1] == value)
+const waitArgv = async (bin, from) => {
+  const deadline = Date.now() + ARGV_WAIT_MS
+  while (Date.now() < deadline) {
+    const lines = readArgv().slice(from).filter(([name]) => name == bin)
+    if (lines.length > 0) return lines
+    await sleep(250)
+  }
+  return []
+}
+
+const checkSpawnArgs = async () => {
+  for (const mode of Object.keys(MODE_VALUES)) {
+    for (const [runtime, service] of Object.entries(SERVICE_ARGS)) {
+      const model = MODE_VALUES[mode].model[runtime]
+      const effort = MODE_VALUES[mode].effort
+      const expected = service.pairs(model, effort)
+      const from = readArgv().length
+      const spawned = pbridge([
+        'spawn', runtime, '--name', `rc-${runtime}-${mode}`, '--cwd', proj, '--model', model, '--effort', effort,
+        '--mode', mode, ...(mode == 'pane' ? ['--tmux-socket', tmuxSocket] : []), '-p', 'release check', '--no-wait', '--json',
+      ])
+      const lines = await waitArgv(service.bin, from)
+      const ok = lines.some((argv) => expected.every((pair) => hasPair(argv, pair)))
+      const detail = ok ? '' : `spawn 종료 코드 ${spawned.status} · ${firstLine(spawned.stderr) || '-'} · 대역이 받은 인자 ${JSON.stringify(lines)}`
+      report(`spawn ${runtime} --mode ${mode} 가 ${expected.flat().join(' ')} 를 넘긴다`, ok, detail)
+    }
+  }
+}
+
+// 카드 하나를 실제로 띄워 그 상태 파일을 CARD_COPIES 벌 복사한다. 복사는 카드 저장소 모듈(writeState)로 쓴다
+const fillCardStore = async () => {
+  const promptFile = path.join(root, 'prompt.md')
+  fs.writeFileSync(promptFile, 'release check\n')
+  const launched = pbridge(['card', 'launch', '--service', 'codex', '--name', 'rc-card', '--prompt-file', promptFile, '--cwd', proj, '--json'])
+  const card = parsedJson(launched.stdout)
+  report('card launch --json 이 파이프로 받은 stdout 에 JSON 한 줄을 낸다', launched.status == 0 && Boolean(card?.sessionId), `종료 코드 ${launched.status}`)
+  if (!card?.sessionId) return false
+  const deadline = Date.now() + CARD_END_WAIT_MS
+  while (Date.now() < deadline && parsedJson(pbridge(['cards', '--json']).stdout)?.length != 0) await sleep(500)
+  const cards = path.join(home, 'cards')
+  const state = readState(cards, card.sessionId)
+  for (let i = 0; i < CARD_COPIES; i++) {
+    const sessionId = newSessionId(cards)
+    writeState(cards, { ...state, sessionId, shortId: shortIdOf(sessionId), name: `rc-copy-${i}`, startedAt: state.startedAt - (i + 1) * 1000 })
+  }
+  return true
+}
+
+const checkPipeOutput = ({ args, reader, large, exits = [0] }) => {
+  const runs = Array.from({ length: RUNS }, () => {
+    const result = pbridge(args)
+    return { status: result.status, bytes: Buffer.byteLength(result.stdout ?? ''), parsed: parsedJson(result.stdout) != null }
+  })
+  const sizes = [...new Set(runs.map((r) => r.bytes))].join(' · ')
+  const statuses = [...new Set(runs.map((r) => r.status))].join(' · ')
+  const unparsed = runs.filter((r) => !r.parsed).length
+  const complete = unparsed == 0 && runs.every((r) => exits.includes(r.status))
+  // 출력이 파이프 버퍼보다 작으면 잘림을 확인할 수 없으므로 큰 출력 쪽은 크기도 본다
+  const bigEnough = !large || runs.every((r) => r.bytes > 2 * PIPE_BUFFER)
+  const problems = [
+    ...(unparsed > 0 ? [`${unparsed}번은 JSON 으로 읽히지 않음`] : []),
+    ...(unparsed == 0 && !bigEnough ? ['출력이 파이프 버퍼의 두 배보다 작아 잘림을 확인할 수 없음'] : []),
+  ]
+  const detail = [`${reader}`, `${RUNS}번`, `${sizes} B`, `종료 코드 ${statuses}`, ...problems].join(' · ')
+  report(`pbridge ${args.join(' ')} 이 파이프로 끝까지 오고 JSON 으로 읽힌다`, complete && bigEnough, detail)
+}
+
+const cleanup = () => {
+  spawnSync(pbridgeBin, ['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
+  spawnSync('tmux', ['-L', tmuxSocket, 'kill-server'], { stdio: 'ignore' })
+  if (failures.length == 0) fs.rmSync(root, { recursive: true, force: true })
+  else console.log(`임시 폴더를 남겼다: ${root}`)
+}
+
+const main = async () => {
+  const tested = npm(['test'])
+  report('npm test', tested.status == 0, tested.status == 0 ? '' : `종료 코드 ${tested.status}`)
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'))
+  const packed = npm(['pack', '--pack-destination', root, '--json'])
+  const packInfo = packed.status == 0 ? Object.values(parsedJson(packed.stdout) ?? {})[0] : null
+  report('npm pack', Boolean(packInfo?.filename), packInfo ? `tarball ${packInfo.size} B · 파일 ${packInfo.entryCount}개` : firstLine(packed.stderr))
+  if (!packInfo?.filename) return
+  const installed = npm(['install', '--global', '--prefix', prefix, path.join(root, packInfo.filename), '--ignore-scripts', '--no-audit', '--no-fund'])
+  const version = installed.status == 0 ? pbridge(['--version']).stdout?.trim() : null
+  report(`tarball 의 pbridge --version 이 ${pkg.version} 이다`, version == pkg.version, version ?? firstLine(installed.stderr))
+  if (version == null) return
+
+  const started = pbridge(['daemon', 'start', '--json'])
+  report('임시 PBRIDGE_HOME 에서 pbridged 를 띄운다', started.status == 0, started.status == 0 ? '' : firstLine(started.stderr))
+  if (started.status != 0) return
+
+  await checkSpawnArgs()
+  if (!(await fillCardStore())) return
+  for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
+}
+
+process.once('exit', cleanup)
+await main()
+console.log(failures.length == 0 ? '릴리스 전 검사 통과' : `릴리스 전 검사 실패 ${failures.length}건`)
+process.exitCode = failures.length == 0 ? 0 : 1

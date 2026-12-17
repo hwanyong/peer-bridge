@@ -263,6 +263,7 @@ pbridge install all --project /path/to/repo --dry-run
 git clone https://github.com/hwanyong/peer-bridge.git
 cd peer-bridge
 npm test                                # 코어 단위·통합 테스트 (21개)
+npm run release:check                   # 릴리스 전 검사: npm pack 한 tarball 을 임시 prefix 에 설치해 spawn 인자와 파이프로 받은 --json 을 확인
 npm --prefix examples/ansi-snake test   # 쇼케이스 게임 테스트 (9개)
 ```
 

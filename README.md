@@ -299,6 +299,7 @@ Exposed MCP tools (`pbridge-mcp`, 9 tools): `list_peers`, `send_peer_message`, `
 git clone https://github.com/hwanyong/peer-bridge.git
 cd peer-bridge
 npm test                                # Core unit & integration test suite (21 tests)
+npm run release:check                   # Before a release: installs the npm pack tarball in a temp prefix, checks spawn args and --json read through a pipe
 npm --prefix examples/ansi-snake test   # Showcase game test suite (9 tests)
 ```
 
