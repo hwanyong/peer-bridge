@@ -10,7 +10,7 @@
 
 > **Keep Claude Code, Antigravity and Codex CLI as they are. Let them hand work to each other and review each other's code.**
 
-**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.2: 135 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
+**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.2: 136 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
 
 ![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 3 of 3](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
 
@@ -31,6 +31,8 @@ npm install -g peer-bridge --allow-scripts=peer-bridge
 That automatically installs both the `pbridge` CLI and the `peer-bridge` AI skill (`~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` when present). There are **zero config files to edit and zero hooks modified**.
 
 *(npm 12 and later run a package's `postinstall` script only when `--allow-scripts` names the package, and `pnpm` and `bun` skip it. If the skill was not installed, run `pbridge skills install` once.)*
+
+*(The install writes the skill only when its `pbridge` is the first `pbridge` on `PATH`, so `npm install -g --prefix <dir>` into a folder that is not on `PATH` leaves your skill copies as they are. npm 7 and later do not run uninstall scripts: to remove the skill, run `pbridge skills uninstall` before `npm uninstall -g peer-bridge`.)*
 
 ### Step 2 — Just Mention `peer-bridge` in Any AI Prompt
 Open **Claude Code**, **Antigravity**, or **Codex CLI** in any project and ask in plain language:

@@ -28,6 +28,8 @@ npm install -g peer-bridge --allow-scripts=peer-bridge
 
 *(npm 12 이상은 `--allow-scripts` 에 패키지 이름이 있을 때만 그 패키지의 `postinstall` 스크립트를 실행하고, `pnpm` · `bun` 은 실행하지 않습니다. 스킬이 설치되지 않았다면 `pbridge skills install` 을 한 번 실행해 주세요.)*
 
+*(설치는 그 설치의 `pbridge` 가 `PATH` 에서 처음 나오는 `pbridge` 일 때만 스킬을 씁니다. 그래서 `PATH` 에 없는 폴더에 `npm install -g --prefix <폴더>` 로 설치하면 기존 스킬 사본은 그대로 남습니다. npm 7 이상은 제거 스크립트를 실행하지 않으므로, 스킬을 지우려면 `npm uninstall -g peer-bridge` 전에 `pbridge skills uninstall` 을 실행해 주세요.)*
+
 ### 2단계 — 평소 쓰는 AI 프롬프트에 `peer-bridge`만 언급
 어느 프로젝트 폴더에서든 **Claude Code**, **Antigravity**, **Codex CLI**를 열고 자연어로 지시하세요:
 

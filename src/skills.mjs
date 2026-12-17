@@ -9,6 +9,43 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 export const MANAGED_SKILL_MARKER = '<!-- peer-bridge:managed-skill -->';
 export const CANONICAL_SKILL_PATH = path.join(REPO_ROOT, 'skills', 'peer-bridge', 'SKILL.md');
 
+// npm 전역 설치가 bin 링크를 만드는 폴더: Windows 는 prefix, 그 밖은 prefix/bin(npm 문서 「folders」)
+const npmGlobalBinDir = (prefix) => (process.platform == 'win32' ? prefix : path.join(prefix, 'bin'))
+
+// 셸이 pbridge 를 찾을 때 쓰는 파일 이름. Windows 는 PATHEXT 의 확장자를 붙인 이름(npm 이 만드는 pbridge.cmd)이다
+const pbridgeFileNames = (env) =>
+  process.platform == 'win32'
+    ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((ext) => `pbridge${ext.toLowerCase()}`)
+    : ['pbridge']
+
+// 두 폴더 경로가 같은 폴더인가. /tmp 와 /private/tmp 처럼 링크로 갈리는 이름은 realpath 로 맞춘다
+const sameDir = (a, b) => {
+  const real = (dir) => {
+    try {
+      return fs.realpathSync(dir)
+    } catch {
+      return path.resolve(dir)
+    }
+  }
+  const [x, y] = [real(a), real(b)]
+  return process.platform == 'win32' ? x.toLowerCase() == y.toLowerCase() : x == y
+}
+
+// npm 전역 설치의 postinstall 이 사용자 HOME 의 스킬 사본을 써도 되는가. 그 설치의 bin 링크 폴더가 PATH 에서
+// 처음 pbridge 를 내는 폴더일 때만 쓴다. 스킬 사본은 셸이 실행하는 pbridge 의 판을 따라야 하기 때문이다.
+// `npm install -g --prefix <임시 폴더>` 로 따로 설치한 판은 그 폴더가 PATH 에 없어 쓰지 않는다
+// (2026-12-16 npm 12.1.0 에서 lifecycle 스크립트의 PATH 에 prefix/bin 이 없고, bin 링크는 postinstall 전에 있는 것을 확인했다).
+// npm 전역 설치가 아니면 null 이고, 아니면 { binDir, pathDir, owns } 다. pathDir 은 PATH 에서 처음 pbridge 가 나온 폴더(없으면 null)다
+export const npmGlobalSkillOwner = (env = process.env) => {
+  const isGlobal = env.npm_config_global == 'true' || env.npm_config_location == 'global'
+  if (!isGlobal || !env.npm_config_prefix) return null
+  const binDir = npmGlobalBinDir(env.npm_config_prefix)
+  const names = pbridgeFileNames(env)
+  const pathDir =
+    (env.PATH || '').split(path.delimiter).find((dir) => dir && names.some((name) => fs.existsSync(path.join(dir, name)))) ?? null
+  return { binDir, pathDir, owns: pathDir != null && sameDir(pathDir, binDir) }
+}
+
 export function getSkillCandidateDirs(homeDir = os.homedir()) {
   return [
     { runtime: 'agents', parent: path.join(homeDir, '.agents'), dir: path.join(homeDir, '.agents', 'skills', 'peer-bridge'), always: true },
