@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { cardsDir, isRunningState, listCards } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { cleanSummary, makeHandle } from '../protocol.mjs';
@@ -962,6 +963,72 @@ export function scanAntigravityHostPeers(
   return peers;
 }
 
+// 카드 세션(pbridge card launch)의 표시 상태. idle 은 턴을 끝내고 다음 코멘트를 기다리는 상태라 cc 행의 done 과 같다
+const CARD_DISPLAY_STATE = { working: 'working', idle: 'done' }
+
+// 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다
+const cardFields = (card) => ({ short_id: card.shortId, session_id: card.sessionId, state: card.state, exit_reason: card.exitReason })
+
+// 서비스 세션 행이 없는 카드의 행. 서비스 세션이 생기기 전이거나, 그 세션 파일이 이 기계의 기본 폴더 밖에 있을 때다
+const cardRow = (card) => ({
+  id: `card:${card.sessionId}`,
+  peer_id: null,
+  handle: `${card.service}:${card.name}`,
+  runtime: card.service,
+  name: card.name,
+  session_id: card.serviceSessionId,
+  cwd: card.cwd,
+  origin: 'host',
+  exec_mode: 'background',
+  state: card.state,
+  display_state: CARD_DISPLAY_STATE[card.state] ?? 'stopped',
+  can_close: false,
+  pid: null,
+  model: card.model,
+  effort: card.effort,
+  summary: isRunningState(card.state) ? null : cleanSummary([card.state, card.exitReason, card.detail].filter(Boolean).join(' · '), 120),
+  updated_ms: card.endedAt ?? card.startedAt,
+  // 서비스 세션이 없으면 agy --continue · codex resume --last 가 다른 세션을 열므로 카드 기록을 보여 준다
+  ...(card.serviceSessionId ? {} : { open_command: `pbridge card tail ${card.shortId}` }),
+  source: 'card',
+  card: cardFields(card),
+})
+
+// 카드 세션을 host 행에 붙인다. 카드는 서비스(agy · codex)의 세션 파일로 이미 host 행이 되지만, 이름이 서비스 세션 id
+// 앞 8자리이고 agy 행에는 model 이 없어 어느 카드인지 알 수 없다. 서비스 세션 id 가 같은 행에 카드 이름 · model ·
+// effort · 상태를 붙이고, 행이 없는 카드는 카드 행을 더한다. model · effort 는 세션 파일이 적은 값이 있으면 그 값이다.
+// 같은 서비스 세션을 --resume 으로 이어 쓴 카드가 여럿이면 가장 늦게 시작한 카드다(listCards 는 startedAt 내림차순).
+// 이름은 끝난 카드도 붙인다. 막 끝난 세션의 host 행은 끝난 세션을 빼는 목록에도 done 으로 남기 때문이다.
+// 카드 행은 끝난 카드면 includeStopped 일 때만 더한다
+export const attachCardSessions = (hostPeers, cards, { includeStopped = true } = {}) => {
+  const newest = new Map()
+  for (const card of cards) {
+    const key = `${card.service}:${card.serviceSessionId}`
+    if (card.serviceSessionId && !newest.has(key)) newest.set(key, card)
+  }
+  const attached = new Set()
+  const rows = hostPeers.map((hp) => {
+    const card = newest.get(`${hp.runtime}:${hp.session_id}`)
+    if (!card) return hp
+    attached.add(card)
+    return {
+      ...hp,
+      name: card.name,
+      handle: `${hp.runtime}:${card.name}`,
+      model: hp.model || card.model,
+      effort: hp.effort || card.effort,
+      card: cardFields(card),
+    }
+  })
+  const unmatched = cards.filter((card) => {
+    if (attached.has(card)) return false
+    if (!includeStopped && !isRunningState(card.state)) return false
+    // 같은 서비스 세션의 더 늦은 카드가 있으면 그 카드가 행을 갖는다
+    return !card.serviceSessionId || newest.get(`${card.service}:${card.serviceSessionId}`) === card
+  })
+  return [...rows, ...unmatched.map(cardRow)]
+}
+
 export async function discoverHostPeers(config = {}, opts = {}) {
   const includeStopped = opts.includeStopped !== false;
   const ccPeers = scanClaudeHostPeers(config.claudeDir, {
@@ -978,7 +1045,8 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     includeStopped,
     nowMs: opts.nowMs || Date.now(),
   });
-  return [...ccPeers, ...agyPeers, ...codexPeers];
+  const cards = config.homeDir ? listCards(cardsDir(config), { all: true }) : []
+  return attachCardSessions([...ccPeers, ...agyPeers, ...codexPeers], cards, { includeStopped })
 }
 
 // peer.register 의 metadata.open_command: 그 peer 의 세션을 여는 셸 명령 한 줄. TUI 가 [c] 로 복사한다.

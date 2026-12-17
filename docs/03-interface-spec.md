@@ -250,6 +250,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
 - **파일.** `$PBRIDGE_HOME/cards/`(기본 `~/.peer-bridge/cards/`, 모드 0700)에 `<sessionId>.json`(상태) · `<sessionId>.jsonl`(대화 기록) · `<sessionId>.log`(로그)를 0600 으로 둡니다. 끝난 세션의 파일은 지우지 않습니다.
 - **한계.** 턴 한 번의 시간 제한은 없습니다. 감독 프로세스가 SIGKILL 로 끝나면 그 프로세스가 띄운 서비스 프로세스와 between-turns 명령이 남을 수 있고, `pbridge cards` 는 그 세션을 `failed` · `error` · `process_gone` 으로 냅니다.
+- **TUI.** `pbridge tui` 와 `pbridge tui --json` 은 카드 세션을 그 카드 이름으로 표시합니다. 카드의 서비스(agy · codex)는 자기 세션 파일을 남기므로 그 세션은 host 행(agy 는 `source: "agy-cli"`, codex 는 `"codex-session"`)으로도 나오지만 그 이름은 서비스 세션 id 앞 8자리라 어느 카드인지 알 수 없습니다. 그래서 host 탐색이 `$PBRIDGE_HOME/cards/` 를 `pbridge cards --all` 과 같은 규칙으로 읽고(파일은 바꾸지 않음), `serviceSessionId` 가 같은 host 행의 `name` · `handle` 을 카드 이름으로 바꾸고 `card`(`short_id` · `session_id` · `state` · `exit_reason`)를 붙입니다. 그 행에 `model` · `effort` 가 없으면 카드의 값을 씁니다(agy 는 세션 기록에 model 이 없음). 한 서비스 세션을 `--resume` 으로 이어 쓴 카드가 여럿이면 가장 늦게 시작한 카드의 이름입니다. host 행이 없는 카드(서비스 세션이 생기기 전이거나 세션 파일이 탐색 폴더 밖에 있음)는 `source: "card"` 행이 되고, `display_state` 는 `working` → `working`, `idle` → `done`, 끝난 state → `stopped`(History 에만 나옴)입니다. 이 행의 `summary` 는 끝난 카드면 `<state> · <exitReason> · <detail>` 이고, 서비스 세션 id 가 없으면 `open_command` 가 `pbridge card tail <shortId>` 입니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
