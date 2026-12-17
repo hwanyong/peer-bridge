@@ -462,18 +462,19 @@ export async function runTuiViewer(opts = {}) {
         state.confirmDeletion = null;
         // Only Shift+Y confirms. y / Enter are the copy keys and Backspace no longer opens the prompt,
         // so a stray copy keystroke cannot delete anything.
+        const archive = plan.action == 'archive'
         if (str !== 'Y') {
-          setStatus('info', 'Delete cancelled.', 2000);
+          setStatus('info', archive ? 'Archive cancelled.' : 'Delete cancelled.', 2000);
           draw();
           return;
         }
         draw();
         try {
           await executeDeletionPlan(plan, { config });
-          const label = plan.peer.origin === 'spawned' ? 'spawned worker' : 'external session';
-          setStatus('info', `Deleted ${label}: ${plan.peer.handle}`);
+          const label = archive ? 'card session' : plan.peer.origin === 'spawned' ? 'spawned worker' : 'external session';
+          setStatus('info', `${archive ? 'Archived' : 'Deleted'} ${label}: ${plan.peer.handle}`);
         } catch (err) {
-          setStatus('error', `Failed to delete ${plan.peer.handle}: ${err.message}`, 6000);
+          setStatus('error', `Failed to ${archive ? 'archive' : 'delete'} ${plan.peer.handle}: ${err.message}`, 6000);
         }
         await refresh();
         return;
@@ -581,7 +582,7 @@ export async function runTuiViewer(opts = {}) {
           const plan = await planPeerDeletion(peer, { config });
           state.confirmDeletion = { plan, lines: plan.steps.map(describeStep) };
         } catch (err) {
-          setStatus('error', `Cannot delete ${peer.handle}: ${err.message}`, 6000);
+          setStatus('error', `Cannot ${peer.card ? 'archive' : 'delete'} ${peer.handle}: ${err.message}`, 6000);
         }
         draw();
       }

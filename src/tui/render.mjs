@@ -457,19 +457,23 @@ export function renderFrame(
   if (state.confirmDeletion) {
     const p = state.confirmDeletion.plan.peer;
     const lines = state.confirmDeletion.lines;
+    const archive = state.confirmDeletion.plan.action == 'archive';
     const external = p.origin !== 'spawned';
     const live = p.display_state !== 'stopped';
-    const what = external
-      ? `${live ? 'Force stop & permanently delete' : 'Permanently delete'} external session ${p.handle}`
-      : `${live ? 'Stop & delete' : 'Delete'} spawned worker ${p.handle}`;
-    const paint = external && live ? S.red : S.yellow;
+    const what = archive
+      ? `Archive card session ${p.handle}`
+      : external
+        ? `${live ? 'Force stop & permanently delete' : 'Permanently delete'} external session ${p.handle}`
+        : `${live ? 'Stop & delete' : 'Delete'} spawned worker ${p.handle}`;
+    const paint = external && live && !archive ? S.red : S.yellow;
     footerLines.push(S.bold(paint(truncateVisual(`${what}: ${lines.length} step(s)`, cols))));
     const shown = lines.slice(0, 8);
     for (const line of shown) footerLines.push(truncateVisual(`  - ${line}`, cols));
     if (lines.length > shown.length) {
       footerLines.push(truncateVisual(`  … ${lines.length - shown.length} more step(s)`, cols));
     }
-    footerLines.push(S.bold(paint(truncateVisual('[Shift+Y] Delete permanently  [any other key] Cancel', cols))));
+    const confirmKey = archive ? '[Shift+Y] Archive  [any other key] Cancel' : '[Shift+Y] Delete permanently  [any other key] Cancel';
+    footerLines.push(S.bold(paint(truncateVisual(confirmKey, cols))));
   } else if (state.statusMessage?.text) {
     const lvl = state.statusMessage.level || 'info';
     const txt = truncateVisual(state.statusMessage.text, cols);
@@ -482,8 +486,8 @@ export function renderFrame(
   const ageToggleLabel = hideStopped ? '[a] +History' : '[a] Active only';
   const keyHints =
     cols >= 122
-      ? `[↑/↓,j/k] Navigate  [c/Enter] Copy cmd  [x] Delete  [p] Project/All  [f] Runtime  ${ageToggleLabel}  [r] Refresh  [q] Quit`
-      : '[j/k] Move [c] Copy [x] Delete [p] Project/All [f] Runtime [a] History [r] Refresh [q] Quit';
+      ? `[↑/↓,j/k] Navigate  [c/Enter] Copy cmd  [x] Delete/Archive  [p] Project/All  [f] Runtime  ${ageToggleLabel}  [r] Refresh  [q] Quit`
+      : '[j/k] Move [c] Copy [x] Delete/Archive [p] Project/All [f] Runtime [a] History [r] Refresh [q] Quit';
   footerLines.push(S.dim(truncateVisual(keyHints, cols)));
 
   // Viewport slicing

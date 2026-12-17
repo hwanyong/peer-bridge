@@ -110,7 +110,7 @@ sequenceDiagram
 | `[p]` / `--all` | Toggle **Current Project** ↔ **All Projects** (current project pinned on top) |
 | `[a]` / `--history` | Toggle **Active-only** default view ↔ **Stopped session history** |
 | `[c]` / `[y]` / `[Enter]` | **Copy direct open/resume command** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane`) to clipboard (`pbcopy` / `wl-copy` / `xclip` / `xsel` / `clip` / OSC 52 fallback); also included as `open_command` in `pbridge tui --json` |
-| `[x]` / `Del` | **Stop & clean up session**: shows the exact deletion plan first (processes to SIGTERM, files and directories to delete, CLI commands to run), then deletes only on **`Shift+Y`**; any other key cancels. Cleanly terminates `peer-bridge`-spawned workers (`[cc+]`, `[agy+]`, etc.) and allows explicit, permanent deletion of external or stopped host sessions (`cc`, `agy`, `codex`) |
+| `[x]` / `Del` | **Stop & clean up session**: shows the exact deletion plan first (processes to SIGTERM, files and directories to delete, CLI commands to run), then deletes only on **`Shift+Y`**; any other key cancels. Cleanly terminates `peer-bridge`-spawned workers (`[cc+]`, `[agy+]`, etc.) and allows explicit, permanent deletion of external or stopped host sessions (`cc`, `agy`, `codex`). On a card session row (`pbridge card launch`) it archives instead: the row is hidden and nothing is deleted (`pbridge card unarchive <id>` shows it again); a running card is refused |
 | `[d]` / `[r]` / `[q]` | Toggle compact view / refresh immediately / quit viewer |
 
 ### 3. Single Central Daemon, Per-Project Isolation (`[p]` Toggle)
@@ -249,6 +249,7 @@ pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
 pbridge card stop <id> | tail <id> [--follow]
+pbridge card archive <id> | unarchive <id>   # hide a finished card session from pbridge tui (nothing is deleted) / show it again
 pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
 
 # Standalone TUI monitor (alias: pbridge-tui)

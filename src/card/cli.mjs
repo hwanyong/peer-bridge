@@ -21,6 +21,7 @@ import {
   observedState,
   openCardFile,
   readState,
+  setCardsArchived,
   shortIdOf,
   statePathOf,
   transcriptPathOf,
@@ -28,7 +29,7 @@ import {
 } from './store.mjs'
 import { runCardSupervisor } from './supervisor.mjs'
 
-// pbridge card launch · stop · tail · supervise 와 pbridge cards. 인자와 종료 코드의 원본은 이 파일이다(실행기 계약 2).
+// pbridge card launch · stop · tail · archive · unarchive · supervise 와 pbridge cards. 인자와 종료 코드의 원본은 이 파일이다(실행기 계약 2).
 // 종료 코드: 0 성공 · 2 인자 오류(서비스 실행 파일 없음 포함) · 1 그 밖. pbridged 데몬 없이 돈다.
 
 class CardUsageError extends Error {}
@@ -50,7 +51,7 @@ const LAUNCH_FLAGS = [
   'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'profile', 'resume', 'env-json',
   'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'json',
 ]
-const FLAGS_OF = { launch: LAUNCH_FLAGS, stop: ['json'], tail: ['follow'], list: ['json', 'all'] }
+const FLAGS_OF = { launch: LAUNCH_FLAGS, stop: ['json'], tail: ['follow'], archive: ['json'], unarchive: ['json'], list: ['json', 'all'] }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -346,6 +347,17 @@ const tail = async (positionals, flags, config) => {
   return 0
 }
 
+// pbridge tui 에서 같은 서비스 세션을 쓰는 카드를 숨기거나(archive) 다시 보이게 한다(unarchive). TUI 의 [x] 와 같은 일이다.
+// 상태 파일의 archivedAt 만 바꾸고 파일은 지우지 않으며, cards --json 의 출력은 바뀌지 않는다
+const archive = (sub, positionals, flags, config) => {
+  const id = positionals[2]
+  if (!id) throw usage(`pbridge card ${sub} <sessionId|shortId>`)
+  const archived = sub == 'archive'
+  const shortIds = setCardsArchived(cardsDir(config), id, archived)
+  process.stdout.write(flags.json ? `${JSON.stringify({ archived, shortIds })}\n` : `${shortIds.join(' ')} ${archived ? 'archived' : 'unarchived'}\n`)
+  return 0
+}
+
 const list = (flags, config) => {
   const entries = listCards(cardsDir(config), { all: Boolean(flags.all) })
   if (flags.json) {
@@ -365,11 +377,12 @@ export const runCardCommand = async ({ cmd, positionals, flags, config }) => {
   const sub = cmd == 'cards' ? 'list' : positionals[1]
   if (sub == 'supervise') return runCardSupervisor({ config, sessionId: positionals[2] })
   try {
-    if (!FLAGS_OF[sub] || sub == 'list' && cmd != 'cards') throw usage(`pbridge card <launch|stop|tail> …, or pbridge cards; got "${sub ?? ''}"`)
+    if (!FLAGS_OF[sub] || sub == 'list' && cmd != 'cards') throw usage(`pbridge card <launch|stop|tail|archive|unarchive> …, or pbridge cards; got "${sub ?? ''}"`)
     rejectUnknownFlags(sub, flags)
     if (sub == 'launch') return await launch(flags, config)
     if (sub == 'stop') return await stop(positionals, flags, config)
     if (sub == 'tail') return await tail(positionals, flags, config)
+    if (sub == 'archive' || sub == 'unarchive') return archive(sub, positionals, flags, config)
     return list(flags, config)
   } catch (err) {
     process.stderr.write(`Error: ${err.message}\n`)

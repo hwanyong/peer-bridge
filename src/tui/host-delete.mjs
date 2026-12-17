@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
+import { cardsDir, cardsOfServiceSession, isRunningState, setCardsArchived } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs'
 import { callRpc, isDaemonRunning } from '../client/rpc.mjs'
 import { AGY_CONVERSATION_EXTS, findCodexSessionFiles } from '../runtime/host-discovery.mjs'
@@ -162,11 +163,22 @@ const hostSteps = (peer, config) => {
   return []
 }
 
+// 카드 세션(pbridge card launch)의 행은 지우지 않고 숨긴다. uk 의 recover · flow 가 끝난 카드의 기록과 대화 기록을 읽고
+// (실행기 계약 2절: 끝난 항목은 지우지 않는다), recover --force 는 서비스 세션을 이어 가기 때문이다. 도는 카드는 거절한다
+const cardArchiveSteps = (peer, config) => {
+  const cards = cardsOfServiceSession(cardsDir(config), peer.card.session_id)
+  const running = cards.find((card) => isRunningState(card.state))
+  if (running) throw new Error(`card ${running.shortId} is running; stop it first: pbridge card stop ${running.shortId}`)
+  return [{ kind: 'card-archive', sessionId: peer.card.session_id, shortIds: cards.map((card) => card.shortId) }]
+}
+
+// action 은 확인 화면 · 결과 줄의 동사다. delete(지움) 또는 archive(카드 세션을 숨김)
 export const planPeerDeletion = async (peer, { config }) => {
   if (!peer) throw new Error('No peer selected')
+  if (peer.card) return { peer, action: 'archive', steps: cardArchiveSteps(peer, config) }
   const broker = await brokerSteps(peer, config)
   const host = peer.peer_id && peer.origin == 'spawned' ? [] : hostSteps(peer, config)
-  return { peer, steps: [...broker, ...host] }
+  return { peer, action: 'delete', steps: [...broker, ...host] }
 }
 
 const home = os.homedir()
@@ -181,6 +193,9 @@ export const describeStep = (step) => {
   if (step.kind == 'write-json') return `rewrite ${shortPath(step.path)}: ${step.label}`
   if (step.kind == 'sql-delete') return `delete row ${step.conversationId} from ${shortPath(step.dbPath)}`
   if (step.kind == 'claude-rm-job') return `run claude rm ${step.jobId} (worktree job)`
+  if (step.kind == 'card-archive') {
+    return `hide card ${step.shortIds.join(', ')} from pbridge tui; card record, transcript and service session stay (undo: pbridge card unarchive ${step.shortIds[0]})`
+  }
   return step.kind
 }
 
@@ -237,6 +252,10 @@ const executeStep = async (step, { config }) => {
     }
     return
   }
+  if (step.kind == 'card-archive') {
+    setCardsArchived(cardsDir(config), step.sessionId, true)
+    return
+  }
   if (step.kind == 'claude-rm-job') {
     const target = resolveSpawnTarget(config.claudeBin || 'claude', ['rm', step.jobId])
     const res = spawnSync(target.command, target.args, { encoding: 'utf8', timeout: 8000, windowsHide: true })
@@ -257,5 +276,5 @@ export const executeDeletionPlan = async (plan, { config }) => {
     await executeStep(step, { config })
   }
   const peer = plan.peer
-  return { ok: true, deleted: peer.handle, origin: peer.peer_id && peer.origin == 'spawned' ? 'spawned' : peer.origin || 'host' }
+  return { ok: true, action: plan.action, deleted: peer.handle, origin: peer.peer_id && peer.origin == 'spawned' ? 'spawned' : peer.origin || 'host' }
 }

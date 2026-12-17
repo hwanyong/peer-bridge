@@ -108,7 +108,7 @@ sequenceDiagram
 | `[p]` / `--all` | **현재 프로젝트** ↔ **전체 프로젝트** 전환 (현재 프로젝트 최상단 고정) |
 | `[a]` / `--history` | **활성 세션 전용**(기본값) ↔ **종료된 히스토리 세션 포함** 전환 |
 | `[c]` / `[y]` / `[Enter]` | **세션 직접 열기/재개 명령어 클립보드 복사** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane` 등, `pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip`/OSC 52 자동 지원 · `pbridge tui --json`의 `open_command` 필드로도 제공) |
-| `[x]` / `Del` | **세션 종료 및 정리/삭제**: 먼저 삭제 계획(SIGTERM 을 보낼 프로세스, 지울 파일 · 디렉터리, 실행할 CLI 명령)을 보여 주고 **`Shift+Y`** 를 눌러야 삭제한다. 다른 키는 취소다. `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 종료하고, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`)을 명시적으로 영구 삭제한다 |
+| `[x]` / `Del` | **세션 종료 및 정리/삭제**: 먼저 삭제 계획(SIGTERM 을 보낼 프로세스, 지울 파일 · 디렉터리, 실행할 CLI 명령)을 보여 주고 **`Shift+Y`** 를 눌러야 삭제한다. 다른 키는 취소다. `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 종료하고, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`)을 명시적으로 영구 삭제한다. 카드 세션(`pbridge card launch`)의 행에서는 지우지 않고 아카이브한다. 행을 숨기기만 하고 파일은 남기며(`pbridge card unarchive <id>` 로 다시 보임), 도는 카드는 거절한다 |
 | `[d]` / `[r]` / `[q]` | 컴팩트 레이아웃 전환 / 즉시 새로고침 / 뷰어 종료 |
 
 ### 3. 단일 중앙 데몬 + 프로젝트별 스코프 분리 (`[p]` 키 전환)
@@ -216,6 +216,7 @@ pbridge skills status | install | uninstall
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
 pbridge card stop <id> | tail <id> [--follow]
+pbridge card archive <id> | unarchive <id>   # 끝난 카드 세션을 pbridge tui 에서 숨김(지우지 않음) / 다시 보이게 함
 pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계약 v1)
 
 # 독립 TUI 뷰어 (별칭: pbridge-tui)

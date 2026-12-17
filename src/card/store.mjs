@@ -160,13 +160,15 @@ const contractEntry = (e) => ({
   costUsd: e.costUsd ?? null,
 })
 
-// all 이 아니면 끝나지 않은 항목(state working · idle)만. 끝난 항목은 지우지 않는다(계약 2절).
-export const listCards = (dir, { all = false } = {}) =>
+// 상태 파일의 항목을 observedState 로 고쳐 startedAt 내림차순으로 낸다. archivedAt 처럼 계약 밖의 필드도 담는다
+export const listCardStates = (dir, { all = false } = {}) =>
   readAllStates(dir)
     .map((entry) => observedState(dir, entry))
     .filter((entry) => all || isRunningState(entry.state))
     .sort((a, b) => b.startedAt - a.startedAt)
-    .map(contractEntry)
+
+// all 이 아니면 끝나지 않은 항목(state working · idle)만. 끝난 항목은 지우지 않는다(계약 2절).
+export const listCards = (dir, opts) => listCardStates(dir, opts).map(contractEntry)
 
 // id 는 sessionId 또는 shortId
 export const findCard = (dir, id) => {
@@ -174,6 +176,28 @@ export const findCard = (dir, id) => {
   if (matches.length == 0) throw new Error(`No card session "${id}" in ${dir}`)
   if (matches.length > 1) throw new Error(`"${id}" matches ${matches.length} card sessions; give the full session id`)
   return matches[0]
+}
+
+// 같은 서비스 세션(service · serviceSessionId)을 쓰는 카드. --resume 으로 이어 쓴 카드가 함께 묶인다.
+// 서비스 세션 id 가 없는 카드는 그 카드 하나다. 항목은 observedState 로 고친 값이다
+export const cardsOfServiceSession = (dir, id) => {
+  const card = findCard(dir, id)
+  const cards = card.serviceSessionId
+    ? readAllStates(dir).filter((s) => s.service == card.service && s.serviceSessionId == card.serviceSessionId)
+    : [card]
+  return cards.map((entry) => observedState(dir, entry))
+}
+
+// pbridge tui 에서 카드 세션을 숨기거나(archived true) 다시 보이게 한다(false). 같은 서비스 세션을 쓰는 카드를 함께 바꾼다.
+// 상태 파일의 archivedAt 에만 적으므로 카드 기록 · 대화 기록 · 서비스 세션은 그대로이고, cards --json 의 항목(계약 2절의 필드)도
+// 바뀌지 않는다. 도는 카드가 있으면 거절한다. 감독 프로세스가 그 상태 파일을 다시 쓰기 때문이다. 반환: 바꾼 카드의 shortId
+export const setCardsArchived = (dir, id, archived) => {
+  const cards = cardsOfServiceSession(dir, id)
+  const running = cards.find((card) => isRunningState(card.state))
+  if (running) throw new Error(`Card session ${running.shortId} (${running.name}) is running; stop it first: pbridge card stop ${running.shortId}`)
+  const archivedAt = archived ? Date.now() : null
+  for (const card of cards) writeState(dir, { ...readState(dir, card.sessionId), archivedAt })
+  return cards.map((card) => card.shortId)
 }
 
 // shortId 도 겹치지 않게 고른다
