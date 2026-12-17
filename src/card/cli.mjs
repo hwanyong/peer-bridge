@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CODEX_PROVIDER_ID, codexProfileProblem } from '../protocol.mjs'
+import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
 import {
   CARD_EXECUTOR,
   CARD_SCHEMA_VERSION,
@@ -45,8 +45,6 @@ const STOP_WAIT_MS = 15_000
 const TAIL_POLL_MS = 500
 const POLL_MS = 100
 const RESUME_DEFAULT_PROMPT = 'Continue the task from where it stopped.'
-// codex 의 -c model_reasoning_effort=<값> 처럼 값이 인자 식 안에 들어가므로 글자만 본다. 값의 목록은 호출하는 쪽이 갖는다.
-const EFFORT_VALUE = /^[A-Za-z0-9_-]+$/
 
 const LAUNCH_FLAGS = [
   'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'profile', 'resume', 'env-json',

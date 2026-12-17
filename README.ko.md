@@ -231,6 +231,7 @@ pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json 
 pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <규칙>(CLI · RPC 만, MCP 는 받지 않음)
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge spawn codex --name omlx-tester --profile ccswitch-omlx   # codex exec -p ccswitch-omlx($CODEX_HOME/ccswitch-omlx.config.toml), resume 턴에도 넘김
+pbridge spawn codex --name deep-reviewer --effort high   # codex -c model_reasoning_effort=high(agy · cc 는 --effort high)
 pbridge send cc:code-reviewer "src/engine.mjs 엣지 케이스 점검" --wait-reply
 pbridge send cc:other-project/code-reviewer "API 스키마 변경 공유"
 pbridge task delegate agy:ui-author "src/widget.mjs 구현" --artifact src/widget.mjs --require-artifacts --wait

@@ -99,6 +99,10 @@ const MCP_TOOLS = [
           type: 'string',
           description: 'Model alias or full model ID.',
         },
+        effort: {
+          type: 'string',
+          description: 'Reasoning effort, passed as `--effort <value>` to agy and claude and as `-c model_reasoning_effort=<value>` to codex. Each CLI checks the value (agy: none|low|medium|high|xhigh|max).',
+        },
         provider: {
           type: 'string',
           description: 'runtime "codex" only: id of a model provider defined in ~/.codex/config.toml ([model_providers.<id>]) or built into Codex, passed as `codex exec -c model_provider=<id>` on every turn.',
@@ -480,6 +484,7 @@ export function startMcpServer(options = {}) {
             name: args.name,
             cwd: args.cwd || cwd,
             model: args.model || undefined,
+            effort: args.effort || undefined,
             provider: args.provider || undefined,
             profile: args.profile || undefined,
             initial_prompt: args.initial_prompt || undefined,

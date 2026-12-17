@@ -1101,6 +1101,8 @@ export function mergeAllPeers(
 
   const merged = [...normalizedBroker];
   const seenHostIds = new Set();
+  // host 행이 provider · model · effort 를 채운 broker 행. spawn 때 적은 effort 가 있어도 transcript 를 읽을지는 이것으로 가른다
+  const filledByHost = new Set()
 
   for (const hp of hostPeers) {
     if (seenHostIds.has(hp.id)) continue;
@@ -1123,6 +1125,7 @@ export function mergeAllPeers(
       for (const key of ['provider', 'model', 'effort']) {
         if (hp[key]) match[key] = hp[key];
       }
+      if (hp.model) filledByHost.add(match)
       if (!match.summary && hp.summary) {
         match.summary = hp.summary;
       }
@@ -1147,7 +1150,7 @@ export function mergeAllPeers(
 
   // A cc broker row whose claude process has exited has no host row: read its transcript directly.
   for (const p of merged) {
-    if (p.runtime !== 'cc' || p.source !== 'broker' || p.effort || !p.session_id) continue;
+    if (p.runtime !== 'cc' || p.source !== 'broker' || filledByHost.has(p) || !p.session_id) continue;
     const { model, effort } = readClaudeRequestModel(claudeTranscriptPath(claudeDir, p.cwd, p.session_id));
     if (!model) continue;
     p.model = model;

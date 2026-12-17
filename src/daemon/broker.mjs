@@ -7,6 +7,7 @@ import {
   CLOSE_POLICIES,
   CODEX_PROVIDER_ID,
   codexProfileProblem,
+  EFFORT_VALUE,
   EXEC_MODES,
   MESSAGE_KINDS,
   ORIGINS,
@@ -42,6 +43,16 @@ function readCodexModelProvider(value, runtime) {
     throw new RpcError('INVALID_PARAMS', `"provider" must be a codex model provider id (letters, digits, "_" or "-"), got ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+// peer.spawn 의 effort: agy · cc 는 --effort <값>, codex 는 -c model_reasoning_effort=<값> 으로 넘긴다.
+// 값이 그 CLI 가 받지 않는 것이면 첫 턴에서 그 CLI 가 실패한다
+const readEffort = (value) => {
+  if (value == null || value == '') return null
+  if (typeof value != 'string' || !EFFORT_VALUE.test(value)) {
+    throw new RpcError('INVALID_PARAMS', `"effort" must be letters, digits, "_" or "-", got ${JSON.stringify(value)}`)
+  }
+  return value
 }
 
 // peer.spawn 의 profile: codex 워커가 모든 턴에 `codex exec -p <name>` 으로 넘기는 프로필 이름.
@@ -1031,6 +1042,7 @@ export class PeerBroker extends EventEmitter {
     const claudeAllowedTools = readClaudeAllowedTools(params.allowed_tools, runtime);
     const codexProvider = readCodexModelProvider(params.provider, runtime);
     const codexProfile = readCodexProfile(params.profile, runtime, { ...process.env, ...(params.env || {}) })
+    const effort = readEffort(params.effort)
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
     if (existing && !params.replace) {
@@ -1089,6 +1101,8 @@ export class PeerBroker extends EventEmitter {
         claude_allowed_tools: claudeAllowedTools,
         provider: codexProvider,
         codex_profile: codexProfile,
+        // 요청한 effort. model 과 같이, 세션 기록이 그 턴에 쓰인 값을 알려 주면 그 값으로 바뀐다(codex model_info · cc transcript)
+        effort,
       },
     });
 
@@ -1105,6 +1119,7 @@ export class PeerBroker extends EventEmitter {
           peerId: peer.peer_id,
           sessionId,
           model,
+          effort,
           modelProvider: codexProvider,
           profile: codexProfile,
           settingsPath: claudeSettings,
@@ -1204,7 +1219,7 @@ export class PeerBroker extends EventEmitter {
     let bin = this.config.claudeBin;
     if (runtime === 'agy') {
       bin = this.config.agyBin;
-      args = sessionId ? ['--conversation', sessionId] : [];
+      args = [...(sessionId ? ['--conversation', sessionId] : []), ...(effort ? ['--effort', effort] : [])];
     } else if (runtime === 'cc') {
       bin = this.config.claudeBin;
       args = [
@@ -1212,6 +1227,7 @@ export class PeerBroker extends EventEmitter {
         name,
         ...(claudeSettings ? ['--settings', claudeSettings] : []),
         ...(claudeAllowedTools ? ['--allowedTools', ...claudeAllowedTools] : []),
+        ...(effort ? ['--effort', effort] : []),
       ];
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
@@ -1221,6 +1237,7 @@ export class PeerBroker extends EventEmitter {
         cwd,
         ...(model ? ['-m', model] : []),
         ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : []),
+        ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
       ];
     }
     const pane = await spawnTmuxPane({

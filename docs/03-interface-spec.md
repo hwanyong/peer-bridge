@@ -122,6 +122,7 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
   - 헤드리스 워커의 stderr: 워커가 stderr 에 쓴 줄 가운데 서로 다른 마지막 5줄(줄마다 500자까지)을 peer metadata `stderr_lines` 에 둡니다. `pbridge peers --json` 에 나오고, TUI 는 그 마지막 줄을 피어 행 바로 아래 줄 `stderr <줄>` 로 표시합니다. 이미 있는 줄은 다시 적지 않으므로 codex 가 턴마다 쓰는 같은 경고는 한 번만 남습니다. 여기 남는 예는 위 claude 의 경고입니다. 카드 실행기(§5.6)는 같은 줄을 로그에 `[stderr] <줄>` 로 적습니다.
   - `provider`(`runtime="codex"` 전용): `~/.codex/config.toml` 의 `[model_providers.<id>]` 표 이름 또는 Codex 내장 provider id(`openai` · `lmstudio` 등)입니다. 첫 턴(`codex exec`)과 이어지는 턴(`codex exec resume`), 분할 패인 모두 `-c model_provider=<id>` 로 넘깁니다. Codex 는 대화를 시작한 provider 와 다른 provider 로 이어 가는 요청을 `Cannot change this thread's model provider` 로 거절하므로, TUI 의 세션 열기 명령도 세션 기록의 provider 로 `codex resume -c model_provider=<id> <session id>` 를 만듭니다. 영문자 · 숫자 · `_` · `-` 밖의 글자가 있거나 `codex` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다.
   - `profile`(`runtime="codex"` 전용): Codex 프로필 파일 `$CODEX_HOME/<name>.config.toml`(`CODEX_HOME` 이 없으면 `~/.codex`)의 `<name>` 입니다. `codex -p <name>` 은 이 파일을 기본 `config.toml` 위에 덧씌우므로, claude-switch 의 `ccswitch-omlx` 처럼 provider 표를 이 파일에만 둔 provider 는 `provider` 로는 고를 수 없고 이 인자로만 쓸 수 있습니다. 첫 턴은 `codex exec -p <name>`, 이어지는 턴은 `codex exec -p <name> resume` 으로 넘깁니다. Codex 는 `codex exec resume -p` 를 `unexpected argument '-p'` 로 거절하고, 프로필 없이 resume 하면 기본 `config.toml` 로 돌아갑니다(2026-12-16 codex-cli 0.177.4 측정). 분할 패인은 `codex -p <name>` 으로 띄웁니다. 받은 값을 peer metadata `codex_profile` 에 둡니다. Codex 세션 파일은 프로필 이름을 적지 않으므로(`session_meta` 에는 해석된 `model_provider` 만 있음) TUI 의 세션 열기 명령은 이 값으로 `codex -p <name> resume <session id>` 를 만듭니다. `provider` 와 함께 주면 `-c model_provider=<id>` 가 프로필의 값을 덮어씁니다. 이름에 영문자 · 숫자 · `_` · `-` 밖의 글자가 있거나, 워커가 받을 env 의 `CODEX_HOME` 에 그 파일이 없거나, `codex` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다.
+  - `effort`(세 runtime 공통, CLI `--effort` · RPC `peer.spawn` · MCP 도구 `spawn_peer` 가 받음): reasoning effort 값입니다. agy 와 claude 에는 `--effort <값>`, codex 에는 `-c model_reasoning_effort=<값>` 으로 넘깁니다. 헤드리스는 모든 턴에 넘기고(codex 는 `codex exec` 와 `codex exec resume` 둘 다), 분할 패인은 띄우는 명령에 넘깁니다. 값의 목록은 각 CLI 가 갖습니다(agy 1.5.29 `--help`: `none|low|medium|high|xhigh|max`). 영문자 · 숫자 · `_` · `-` 밖의 글자가 있으면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 그 CLI 가 받지 않는 값이면 첫 턴에서 그 CLI 가 실패합니다. 받은 값을 peer metadata `effort` 에 두고, 세션 기록이 그 턴에 쓰인 값을 알려 주면 그 값으로 바뀝니다(§5.4).
 
 ### 5.2 MCP 도구: `ClosePeer`
 - **입력 스키마**:
@@ -161,6 +162,8 @@ TUI 와 `pbridge tui --json` 은 peer 마다 `provider` · `model` · `effort` �
 | `cc` | 대화 기록의 마지막 `api-request` 줄의 `params.model` · `params.output_config.effort`. `provider` 는 실행 중인 `claude` 프로세스 argv 의 `--settings` 파일 이름(확장자 제외)이고, 없으면 `claude-*` model 일 때 `anthropic` |
 | `codex` | 세션 파일 첫 줄 `session_meta.model_provider`, 마지막 `turn_context` 의 `model` · `effort`. daemon 이 띄운 headless worker 는 턴이 끝날 때마다 같은 세 값을 그 peer 의 `model` · `metadata.provider` · `metadata.effort` 에 저장하므로, `PBRIDGE_CODEX_DIR` 이 그 세션 파일을 담지 않아도 표시된다 |
 | 등록한 peer(`custom` 등) | `peer.register` 의 `model` 과 `metadata.provider` · `metadata.effort` · `metadata.engine` |
+
+daemon 이 띄운 peer 는 `peer.spawn` 이 받은 `model` 과 `effort` 를 먼저 저장하고, 위 표의 곳에 값이 있으면 그 값을 씁니다. `agy` 는 쓴 model · effort 를 세션 기록에 남기지 않으므로 spawn 때 받은 값이 표시됩니다.
 
 `metadata.engine` 이 있으면 TUI 배지가 runtime 대신 그 값을 씁니다(claude-peer 는 `[claude-peer]`).
 
@@ -263,7 +266,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 ### 통합 CLI (`pbridge`)
 - `pbridge daemon start|status|stop` — 로컬 브로커 데몬(`pbridged`) 수명 주기 관리
 - `pbridge peers [--runtime cc|agy|codex|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
-- `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
+- `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
 - `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리

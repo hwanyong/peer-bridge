@@ -34,6 +34,10 @@ export const codexProfileProblem = (name, env = process.env) => {
   if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return `codex profile "${name}" has no file ${file}`
   return null
 }
+// effort 값: agy · claude 는 --effort <값>, codex 는 -c model_reasoning_effort=<값> 으로 넘긴다. codex 쪽은 값이 인자 식
+// 안에 들어가므로 글자만 본다. 값의 목록은 각 CLI 가 갖는다(agy 1.5.29 --help: none|low|medium|high|xhigh|max).
+// peer.spawn 과 card launch 가 같이 쓴다
+export const EFFORT_VALUE = /^[A-Za-z0-9_-]+$/
 export const WORKFLOW_TEMPLATES = new Set(['cross-review', 'fanout-join']);
 
 export function makeId(prefix) {

@@ -30,6 +30,8 @@ pbridge peers --json
 pbridge spawn cc --name reviewer --no-mcp --mode headless --json
 pbridge spawn agy --name author --model flash --mode headless --json
 pbridge spawn codex --name auditor --mode headless --json
+# --effort sets reasoning effort for any runtime (agy/cc: --effort, codex: -c model_reasoning_effort)
+pbridge spawn codex --name deep-auditor --effort high --mode headless --json
 ```
 *Tip*: Instruct headless workers to run non-interactive tests/checks only (no interactive TTY prompts).
 
