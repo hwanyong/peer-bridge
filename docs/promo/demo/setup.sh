@@ -3,7 +3,8 @@
 #   home/          temporary HOME for the npm install only: the postinstall writes its SKILL.md copies here,
 #                  not into the real ~/.agents, ~/.claude or ~/.codex
 #   cache/         empty npm cache
-#   prefix/        npm global prefix with peer-bridge from the registry ($PBDEMO_VERSION, default 0.11.1)
+#   prefix/        npm global prefix with peer-bridge $PBDEMO_VERSION: a registry version (default 0.11.1), or
+#                  file:<path to .tgz> for a build that is not published yet (npm pack --pack-destination <dir>)
 #   state/         PBRIDGE_HOME of the demo daemon
 #   empty/*/       host-discovery folders for the TUI
 #   duration-app/  the git repository the agents work in. Its .claude/skills/peer-bridge/SKILL.md is the
@@ -17,6 +18,10 @@ case "$PBDEMO_DIR" in
   *) print -u2 "PBDEMO_DIR must be under /tmp: $PBDEMO_DIR"; exit 2 ;;
 esac
 VERSION=${PBDEMO_VERSION:-0.11.1}
+SPEC="peer-bridge@$VERSION"
+# npm's allowScripts lets a registry package run its postinstall by name, and a tarball only by its file: spec.
+ALLOW=peer-bridge
+[[ $VERSION == file:* ]] && ALLOW=$VERSION
 
 rm -rf "$PBDEMO_DIR"
 # No -p: if another account created $PBDEMO_DIR after the rm, mkdir fails and set -e stops here.
@@ -24,7 +29,7 @@ mkdir -m 700 "$PBDEMO_DIR"
 mkdir -p "$PBDEMO_DIR"/{home/.codex,cache,prefix,state,empty/claude,empty/codex,empty/gemini,duration-app}
 
 /usr/bin/time -p env HOME="$PBDEMO_DIR/home" npm_config_cache="$PBDEMO_DIR/cache" \
-  npm install -g --prefix "$PBDEMO_DIR/prefix" --no-fund --no-audit --allow-scripts=peer-bridge "peer-bridge@$VERSION"
+  npm install -g --prefix "$PBDEMO_DIR/prefix" --no-fund --no-audit --allow-scripts="$ALLOW" "$SPEC"
 
 cd "$PBDEMO_DIR/duration-app"
 git init -q

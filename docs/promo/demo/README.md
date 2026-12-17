@@ -11,7 +11,7 @@ The recording is real time, not sped up.
 |---|---|
 | `claude`, `agy`, `codex` binaries and their logins | the machine's own install, real `HOME` |
 | `/tmp/pbdemo` itself | created by `setup.sh` with mode 700; `env.sh` puts `prefix/bin` on `PATH` only when this account owns the folder, it is not a symlink and its mode is 700, because `/tmp` is shared by every account |
-| peer-bridge | `npm install -g` from the registry into `/tmp/pbdemo/prefix` (`PBDEMO_VERSION`, default 0.11.1) |
+| peer-bridge | `npm install -g` into `/tmp/pbdemo/prefix`: a registry version (`PBDEMO_VERSION`, default 0.11.1), or a tarball from `npm pack` (`PBDEMO_VERSION=file:<path>`, take 7) |
 | daemon state (`PBRIDGE_HOME`) | `/tmp/pbdemo/state`, a separate socket from any `pbridged` already running |
 | TUI host discovery (`PBRIDGE_CLAUDE_DIR`, `PBRIDGE_CODEX_DIR`, `PBRIDGE_GEMINI_DIR`) | empty folders under `/tmp/pbdemo/empty`, so the TUI lists only the demo's peers |
 | Antigravity IDE variables | `env.sh` unsets `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_PROJECT_ID`, which pbridge reads as a language server address and its token |
@@ -50,11 +50,21 @@ PBRIDGE_HOME=/tmp/pbdemo/state /tmp/pbdemo/prefix/bin/pbridge daemon stop
 ffmpeg -i /tmp/pbdemo/demo.mp4 -vf "fps=4,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" demo.gif
 ```
 
+For a version that is not on the registry yet, pack the repository and pass the tarball. The TUI
+screenshot `docs/assets/01-tui-all-peers.png` is the top 360 px of one frame:
+
+```sh
+npm pack --pack-destination /tmp
+PBDEMO_VERSION=file:/tmp/peer-bridge-0.11.2.tgz zsh docs/promo/demo/setup.sh
+vhs docs/promo/demo/demo.tape
+ffmpeg -ss 40 -i /tmp/pbdemo/demo.mp4 -frames:v 1 -vf "crop=1600:360:0:0" docs/assets/01-tui-all-peers.png
+```
+
 Agents choose their own commands, so each run differs in wording, test count and timing.
 
 ## Runs on 2026-12-16 (macOS arm64)
 
-Versions: Claude Code 2.1.346 for takes 1 to 4 and 2.1.348 for takes 5 and 6 (`claude-opus-5-5`),
+Versions: Claude Code 2.1.346 for takes 1 to 4, 2.1.348 for takes 5 and 6 and 2.1.350 for take 7 (`claude-opus-5-5`),
 agy 1.5.32 (`--model flash`, the peer-bridge default), codex-cli 0.177.4 (model `gpt-6-luna` from
 its session file).
 
@@ -65,7 +75,8 @@ its session file).
 | 3 | 0.11.0 | wider allowlist, `--append-system-prompt` naming it | 44 s | 26.8 s | APPROVED, round 1 of 2 | 2 of 2 | $0.19 | no: agy replied in Korean (104 Hangul syllables) |
 | 4 | 0.11.0 | prompt asks for English replies | 43 s | 27.2 s | APPROVED, round 1 of 2 | 5 of 5 | $0.17 | until take 6 |
 | 5 | 0.11.1 | `bin/pbridge`, narrowed allowlist, daemon started by `run-demo.sh` | 52 s | 39.2 s | APPROVED, round 2 of 2 | 4 of 4 | $0.16 | no: the round 1 change request was wrong for JavaScript (see below) |
-| 6 | 0.11.1 | - | 37 s | 24.3 s | APPROVED, round 1 of 2 | 3 of 3 | $0.14 | yes |
+| 6 | 0.11.1 | - | 37 s | 24.3 s | APPROVED, round 1 of 2 | 3 of 3 | $0.14 | yes: the GIF |
+| 7 | 0.11.2, `npm pack` at `b0b09b1` | the TUI shows provider, model and effort on the peer row (`4505fe1`) | 74 s | 62.0 s | APPROVED, round 1 of 2 | 3 of 3 | $0.25 | yes: `docs/assets/01-tui-all-peers.png` |
 
 Take 6 in detail: `npm install` took 2.65 s on an empty cache (`setup.sh`). The prompt started at
 23:09:45Z, the workflow ran from 23:09:53.972Z to 23:10:18.315Z (author task 13.3 s, review task
@@ -75,6 +86,13 @@ line "I didn't read the code myself" in its report is true. The approved `parseD
 5400 for `"1h30m"` and 3605 for `"1h0m5s"`, and threw `RangeError` for `""`, `"30m1h"`, `"1h1h"`,
 `"45s\n"`, `" 45s"`, `"1H"`, `"h"`, `"1.5h"`, `"-1s"`, `45` and `null`.
 The GIF made with the command above at 1600 px wide is 1,420,191 bytes, 162 frames, 40.5 s.
+
+Take 7 in detail: recorded before 0.11.2 was published, only for the TUI screenshot. `npm install` of
+the tarball took 2.94 s. The workflow ran from 00:19:39.048Z to 00:20:41.082Z on 2026-12-17 UTC
+(author task 26.4 s, both artifacts present, review task 35.6 s), and Claude Code reported 74.2 s,
+10 turns and $0.249. 0 Hangul syllables, no Read call. The screenshot is the frame at 40 s: the
+Codex reviewer is Working, the Antigravity author is Done. The daemon stored no model for the Codex
+worker (`model=-` in `demo-summary.mjs`), so its model column shows `-`.
 
 ## Permissions checks before take 5
 
