@@ -1219,12 +1219,19 @@ export class PeerBroker extends EventEmitter {
     let bin = this.config.claudeBin;
     if (runtime === 'agy') {
       bin = this.config.agyBin;
-      args = [...(sessionId ? ['--conversation', sessionId] : []), ...(effort ? ['--effort', effort] : [])];
+      // 헤드리스와 같은 CLI 모델 이름을 넘긴다. 넘기지 않으면 agy 기본 모델로 떠서 peer 에 적은 model 과 달라진다
+      args = [
+        ...(sessionId ? ['--conversation', sessionId] : []),
+        '--model',
+        resolveAgyModels(model).cliModel,
+        ...(effort ? ['--effort', effort] : []),
+      ];
     } else if (runtime === 'cc') {
       bin = this.config.claudeBin;
       args = [
         '--name',
         name,
+        ...(model ? ['--model', model] : []),
         ...(claudeSettings ? ['--settings', claudeSettings] : []),
         ...(claudeAllowedTools ? ['--allowedTools', ...claudeAllowedTools] : []),
         ...(effort ? ['--effort', effort] : []),
