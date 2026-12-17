@@ -969,7 +969,8 @@ const CARD_DISPLAY_STATE = { working: 'working', idle: 'done' }
 // 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다
 const cardFields = (card) => ({ short_id: card.shortId, session_id: card.sessionId, state: card.state, exit_reason: card.exitReason })
 
-// 서비스 세션 행이 없는 카드의 행. 서비스 세션이 생기기 전이거나, 그 세션 파일이 이 기계의 기본 폴더 밖에 있을 때다
+// 서비스 세션 행이 없는 카드의 행. 서비스 세션이 아직 없거나, 위 탐색이 그 세션을 행으로 내지 않을 때다
+// (codex 는 14일 안의 세션 파일 가운데 최근 15개만 읽고, codex · agy 모두 끝난 세션의 작업 폴더가 없어졌으면 뺀다)
 const cardRow = (card) => ({
   id: `card:${card.sessionId}`,
   peer_id: null,
