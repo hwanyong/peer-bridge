@@ -159,7 +159,9 @@ function createIsolatedFixture() {
     ].join('\n') + '\n',
   );
 
-  const config = getConfig({ homeDir, claudeDir, codexDir });
+  // 이 기계의 claude-peer 카드 세션(claude-peer cards --json)이 섞이지 않게 없는 실행 파일을 준다
+  const claudePeerBin = path.join(root, 'bin', 'claude-peer');
+  const config = getConfig({ homeDir, claudeDir, codexDir, claudePeerBin });
   return { root, config, projA, projB, now };
 }
 
@@ -389,9 +391,11 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
   const prevHome = process.env.PBRIDGE_HOME;
   const prevClaude = process.env.PBRIDGE_CLAUDE_DIR;
   const prevCodex = process.env.PBRIDGE_CODEX_DIR;
+  const prevClaudePeer = process.env.PBRIDGE_CLAUDE_PEER_BIN;
   process.env.PBRIDGE_HOME = config.homeDir;
   process.env.PBRIDGE_CLAUDE_DIR = config.claudeDir;
   process.env.PBRIDGE_CODEX_DIR = config.codexDir;
+  process.env.PBRIDGE_CLAUDE_PEER_BIN = config.claudePeerBin;
   t.after(() => {
     if (prevHome === undefined) delete process.env.PBRIDGE_HOME;
     else process.env.PBRIDGE_HOME = prevHome;
@@ -399,6 +403,8 @@ test('Ownership protection + CLI tui --once / agents --json + spawned close', as
     else process.env.PBRIDGE_CLAUDE_DIR = prevClaude;
     if (prevCodex === undefined) delete process.env.PBRIDGE_CODEX_DIR;
     else process.env.PBRIDGE_CODEX_DIR = prevCodex;
+    if (prevClaudePeer === undefined) delete process.env.PBRIDGE_CLAUDE_PEER_BIN;
+    else process.env.PBRIDGE_CLAUDE_PEER_BIN = prevClaudePeer;
   });
 
   let captured = '';
@@ -1026,6 +1032,7 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
     claudeDir: config.claudeDir,
     codexDir: config.codexDir,
     geminiDir,
+    claudePeerBin: config.claudePeerBin,
   });
   const snap = await collectMonitorSnapshot(cfgWithGemini, {
     noDaemon: true,

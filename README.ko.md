@@ -97,7 +97,7 @@ sequenceDiagram
 
 ### 2. 전체 프로젝트 · 멀티 런타임 실시간 통합 모니터 (`pbridge tui --all`)
 
-`pbridge tui`(별칭 `pbridge-tui`)는 **브로커 스폰 워커**(`[cc+]`, `[agy+]`, `[codex+]`), **연결된 대화형 세션**, 그리고 **로컬 호스트 세션**(Claude Code `~/.claude`, Google Antigravity CLI `~/.gemini/antigravity-cli`, Codex CLI `~/.codex`)을 한 화면에 보여줍니다. **LLM 토큰 소비는 `0`** 이며, 삭제된 트랜스크립트·종료된 잔존 작업·고아 Claude `team-lead` 스텁·삭제된 작업 디렉터리를 자동 필터링해 **기본적으로 실제 활성 세션만 깔끔하게 표시**합니다.
+`pbridge tui`(별칭 `pbridge-tui`)는 **브로커 스폰 워커**(`[cc+]`, `[agy+]`, `[codex+]`), **연결된 대화형 세션**, **로컬 호스트 세션**(Claude Code `~/.claude`, Google Antigravity CLI `~/.gemini/antigravity-cli`, Codex CLI `~/.codex`), 그리고 **claude-peer 카드 세션**(`claude-peer card`. `claude-peer cards --json` 을 실행해 읽고 배지는 `[claude-peer]`)을 한 화면에 보여줍니다. **LLM 토큰 소비는 `0`** 이며, 삭제된 트랜스크립트·종료된 잔존 작업·고아 Claude `team-lead` 스텁·삭제된 작업 디렉터리를 자동 필터링해 **기본적으로 실제 활성 세션만 깔끔하게 표시**합니다.
 
 ![pbridge tui --all 멀티 런타임 통합 터미널 모니터](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/01-tui-all-peers.png)
 
@@ -107,8 +107,8 @@ sequenceDiagram
 | :--- | :--- |
 | `[p]` / `--all` | **현재 프로젝트** ↔ **전체 프로젝트** 전환 (현재 프로젝트 최상단 고정) |
 | `[a]` / `--history` | **활성 세션 전용**(기본값) ↔ **종료된 히스토리 세션 포함** 전환 |
-| `[c]` / `[y]` / `[Enter]` | **세션 직접 열기/재개 명령어 클립보드 복사** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, `tmux select-pane` 등, `pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip`/OSC 52 자동 지원 · `pbridge tui --json`의 `open_command` 필드로도 제공) |
-| `[x]` / `Del` | **세션 종료 및 정리/삭제**: 먼저 삭제 계획(SIGTERM 을 보낼 프로세스, 지울 파일 · 디렉터리, 실행할 CLI 명령)을 보여 주고 **`Shift+Y`** 를 눌러야 삭제한다. 다른 키는 취소다. `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 종료하고, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`)을 명시적으로 영구 삭제한다. 카드 세션(`pbridge card launch`)의 행에서는 지우지 않고 아카이브한다. 행을 숨기기만 하고 파일은 남기며(`pbridge card unarchive <id>` 로 다시 보임), 도는 카드는 거절한다 |
+| `[c]` / `[y]` / `[Enter]` | **세션 직접 열기/재개 명령어 클립보드 복사** (`claude attach`, `cd <cwd> && claude --resume`, `cd <cwd> && agy --resume`, `cd <cwd> && codex resume`, 도는 claude-peer 카드의 `claude-peer attach <sessionId>`, `tmux select-pane` 등, `pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip`/OSC 52 자동 지원 · `pbridge tui --json`의 `open_command` 필드로도 제공) |
+| `[x]` / `Del` | **세션 종료 및 정리/삭제**: 먼저 삭제 계획(SIGTERM 을 보낼 프로세스, 지울 파일 · 디렉터리, 실행할 CLI 명령)을 보여 주고 **`Shift+Y`** 를 눌러야 삭제한다. 다른 키는 취소다. `peer-bridge` 스폰 워커(`[cc+]`, `[agy+]` 등)를 종료하고, 외부 세션이나 종료된 호스트 세션(`cc`, `agy`, `codex`)을 명시적으로 영구 삭제한다. 카드 세션(`pbridge card launch`)의 행에서는 지우지 않고 아카이브한다. 행을 숨기기만 하고 파일은 남기며(`pbridge card unarchive <id>` 로 다시 보임), 도는 카드는 거절한다. claude-peer 카드의 행은 거절한다. 그 기록은 claude-peer 의 것이고 `pbridge card archive` 는 `pbridge card launch` 로 띄운 카드만 숨기기 때문이다 |
 | `[d]` / `[r]` / `[q]` | 컴팩트 레이아웃 전환 / 즉시 새로고침 / 뷰어 종료 |
 
 ### 3. 단일 중앙 데몬 + 프로젝트별 스코프 분리 (`[p]` 키 전환)

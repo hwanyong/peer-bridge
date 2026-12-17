@@ -14,7 +14,8 @@ import { renderFrame } from './render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PBRIDGE_BIN = path.resolve(__dirname, '../../bin/pbridge.mjs');
-const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'custom'];
+// [f] 가 차례로 고르는 runtime 값. claude-peer 는 claude-peer 카드 세션의 행이다(runtime/host-discovery.mjs 의 listClaudePeerCards)
+const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'custom', 'claude-peer'];
 
 function quoteShellArg(val, platform = process.platform) {
   const s = String(val);

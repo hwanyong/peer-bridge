@@ -164,8 +164,12 @@ const hostSteps = (peer, config) => {
 }
 
 // 카드 세션(pbridge card launch)의 행은 지우지 않고 숨긴다. uk 의 recover · flow 가 끝난 카드의 기록과 대화 기록을 읽고
-// (실행기 계약 2절: 끝난 항목은 지우지 않는다), recover --force 는 서비스 세션을 이어 가기 때문이다. 도는 카드는 거절한다
+// (실행기 계약 2절: 끝난 항목은 지우지 않는다), recover --force 는 서비스 세션을 이어 가기 때문이다. 도는 카드는 거절한다.
+// 숨김 표시(archivedAt)는 pbridge 의 상태 파일에 적으므로 다른 실행기(claude-peer)의 카드는 거절한다. 그 상태 파일은 claude-peer 의 것이다
 const cardArchiveSteps = (peer, config) => {
+  if (peer.card.executor != 'peer-bridge') {
+    throw new Error(`${peer.card.executor} card ${peer.card.short_id} is not a pbridge card; pbridge card archive hides only cards started with pbridge card launch`)
+  }
   const cards = cardsOfServiceSession(cardsDir(config), peer.card.session_id)
   const running = cards.find((card) => isRunningState(card.state))
   if (running) throw new Error(`card ${running.shortId} is running; stop it first: pbridge card stop ${running.shortId}`)

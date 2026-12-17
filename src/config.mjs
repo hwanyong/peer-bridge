@@ -130,6 +130,12 @@ export function getConfig(overrides = {}) {
       explicit: overrides.codexBin,
       envVal: process.env.PBRIDGE_CODEX_BIN,
     }),
+    // host 탐색이 claude-peer 카드 세션을 `claude-peer cards --json` 으로 읽을 때 쓴다(runtime/host-discovery.mjs 의 listClaudePeerCards)
+    claudePeerBin: resolveRuntimeBin('claude-peer', {
+      ...binOpts,
+      explicit: overrides.claudePeerBin,
+      envVal: process.env.PBRIDGE_CLAUDE_PEER_BIN,
+    }),
     tmuxBin: resolveRuntimeBin('tmux', {
       ...binOpts,
       explicit: overrides.tmuxBin,

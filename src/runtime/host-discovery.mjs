@@ -1,12 +1,14 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util'
 import { cardsDir, isRunningState, listCardStates } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { cleanSummary, makeHandle } from '../protocol.mjs';
+import { resolveSpawnTarget } from './spawn-target.mjs'
 
 function safeReadJson(filePath) {
   try {
@@ -963,14 +965,29 @@ export function scanAntigravityHostPeers(
   return peers;
 }
 
-// 카드 세션(pbridge card launch)의 표시 상태. idle 은 턴을 끝내고 다음 코멘트를 기다리는 상태라 cc 행의 done 과 같다
+// 카드 세션(pbridge card launch · claude-peer card)의 표시 상태. idle 은 턴을 끝내고 다음 코멘트를 기다리는 상태라 cc 행의 done 과 같다
 const CARD_DISPLAY_STATE = { working: 'working', idle: 'done' }
 
-// 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다
-const cardFields = (card) => ({ short_id: card.shortId, session_id: card.sessionId, state: card.state, exit_reason: card.exitReason })
+// 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다.
+// executor 는 그 카드를 띄운 실행기(실행기 상태 계약 v1 의 executor 값)다. TUI 의 [x] 는 pbridge 카드만 숨길 수 있다(tui/host-delete.mjs)
+const cardFields = (card) => ({
+  executor: card.executor,
+  short_id: card.shortId,
+  session_id: card.sessionId,
+  state: card.state,
+  exit_reason: card.exitReason,
+})
+
+// 카드 행을 열 명령. claude-peer 카드는 도는 세션에만 `claude-peer attach` 로 붙을 수 있다(끝난 세션은 null 이라 TUI 가 cd 명령을 만든다).
+// 서비스 세션 id 가 없는 pbridge 카드는 agy --continue · codex resume --last 가 다른 세션을 열므로 카드 기록을 보여 준다
+const cardOpenCommand = (card) => {
+  if (card.executor == 'claude-peer') return isRunningState(card.state) ? `claude-peer attach ${card.sessionId}` : null
+  return card.serviceSessionId ? null : `pbridge card tail ${card.shortId}`
+}
 
 // 서비스 세션 행이 없는 카드의 행. 서비스 세션이 아직 없거나, 위 탐색이 그 세션을 행으로 내지 않을 때다
-// (codex 는 14일 안의 세션 파일 가운데 최근 15개만 읽고, codex · agy 모두 끝난 세션의 작업 폴더가 없어졌으면 뺀다)
+// (codex 는 14일 안의 세션 파일 가운데 최근 15개만 읽고, codex · agy 모두 끝난 세션의 작업 폴더가 없어졌으면 뺀다).
+// claude-peer 카드는 언제나 이 행이다(listClaudePeerCards)
 const cardRow = (card) => ({
   id: `card:${card.sessionId}`,
   peer_id: null,
@@ -989,8 +1006,7 @@ const cardRow = (card) => ({
   effort: card.effort,
   summary: isRunningState(card.state) ? null : cleanSummary([card.state, card.exitReason, card.detail].filter(Boolean).join(' · '), 120),
   updated_ms: card.endedAt ?? card.startedAt,
-  // 서비스 세션이 없으면 agy --continue · codex resume --last 가 다른 세션을 열므로 카드 기록을 보여 준다
-  ...(card.serviceSessionId ? {} : { open_command: `pbridge card tail ${card.shortId}` }),
+  open_command: cardOpenCommand(card),
   source: 'card',
   card: cardFields(card),
 })
@@ -1032,6 +1048,61 @@ export const attachCardSessions = (hostPeers, cards, { includeStopped = true } =
   return [...rows, ...unmatched.map(cardRow)]
 }
 
+const execFileAsync = promisify(execFile)
+// claude-peer cards --json 한 번의 제한 시간. TUI 는 2.5초마다 다시 읽는다(tui/viewer.mjs 의 pollTimer).
+// 2026-12-17 이 Mac 에서 항목 30개를 낸 실행이 0.20 ~ 0.33초였다(/usr/bin/time -p 6회)
+const CLAUDE_PEER_CARDS_TIMEOUT_MS = 2000
+const CLAUDE_PEER_CARDS_MAX_BUFFER = 16 * 1024 * 1024
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+// 계약 2절 표에서 행을 만드는 데 쓰는 필드. sessionId 는 claude-peer attach 명령에 넣으므로 UUID 만 받는다
+const isClaudePeerCard = (entry) =>
+  entry != null &&
+  typeof entry == 'object' &&
+  entry.schemaVersion == 1 &&
+  entry.executor == 'claude-peer' &&
+  typeof entry.service == 'string' &&
+  UUID.test(entry.sessionId) &&
+  typeof entry.shortId == 'string' &&
+  typeof entry.name == 'string' &&
+  typeof entry.cwd == 'string' &&
+  typeof entry.state == 'string' &&
+  Number.isInteger(entry.startedAt)
+
+// claude-peer cards --json 의 stdout. 실행 파일이 없거나(ENOENT), 제한 시간을 넘기거나, 종료 코드가 0 이 아니면 null 이다
+const runClaudePeerCards = async (bin, args) => {
+  try {
+    const target = resolveSpawnTarget(bin, args)
+    const { stdout } = await execFileAsync(target.command, target.args, {
+      encoding: 'utf8',
+      timeout: CLAUDE_PEER_CARDS_TIMEOUT_MS,
+      maxBuffer: CLAUDE_PEER_CARDS_MAX_BUFFER,
+      windowsHide: true,
+    })
+    return stdout
+  } catch {
+    return null
+  }
+}
+
+// claude-peer 카드 세션(`claude-peer card`)의 항목. claude-peer 는 카드 세션을 broker 에 등록하지 않고(claude-peer README 의
+// card 절) 그 세션 파일을 자기 CLAUDE_CONFIG_DIR(~/.claude-peer/claude-config)에 두므로 위의 cc · agy · codex 탐색에는 행이 없다.
+// 실행기 상태 계약 v1(skill-kanban docs/executor-contract.md) 1절대로 claude-peer 의 상태 폴더를 읽지 않고 `cards --json` 의 출력만 읽는다.
+// all 이면 끝난 항목까지 읽는다(--all). claude-peer 를 설치하지 않은 기계에서도 TUI 가 돌아야 하므로 명령이 실패하거나
+// stdout 이 JSON 배열이 아니면 항목이 없고, 위 필드가 계약과 다른 항목은 뺀다
+export const listClaudePeerCards = async (bin, { all = false } = {}) => {
+  if (!bin) return []
+  const stdout = await runClaudePeerCards(bin, ['cards', '--json', ...(all ? ['--all'] : [])])
+  if (stdout == null) return []
+  try {
+    const list = JSON.parse(stdout)
+    return Array.isArray(list) ? list.filter(isClaudePeerCard) : []
+  } catch (error) {
+    if (error instanceof SyntaxError) return []
+    throw error
+  }
+}
+
 export async function discoverHostPeers(config = {}, opts = {}) {
   const includeStopped = opts.includeStopped !== false;
   const ccPeers = scanClaudeHostPeers(config.claudeDir, {
@@ -1049,7 +1120,8 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     nowMs: opts.nowMs || Date.now(),
   });
   const cards = config.homeDir ? listCardStates(cardsDir(config), { all: true }) : []
-  return attachCardSessions([...ccPeers, ...agyPeers, ...codexPeers], cards, { includeStopped })
+  const claudePeerCards = await listClaudePeerCards(config.claudePeerBin, { all: includeStopped })
+  return attachCardSessions([...ccPeers, ...agyPeers, ...codexPeers], [...cards, ...claudePeerCards], { includeStopped })
 }
 
 // peer.register 의 metadata.open_command: 그 peer 의 세션을 여는 셸 명령 한 줄. TUI 가 [c] 로 복사한다.

@@ -267,7 +267,9 @@ function formatBadge(peer, S, width) {
       return S.cyan(padded);
     case 'codex':
       return S.green(padded);
+    // claude-peer 카드 세션의 행은 broker 에 등록한 claude-peer(custom, 배지는 engine 값)와 같은 배지 글자라 같은 색이다
     case 'custom':
+    case 'claude-peer':
       return S.magenta(padded);
     default:
       return S.gray(padded);
