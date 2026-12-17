@@ -16,6 +16,25 @@
 
 ---
 
+## 접근 방식: 공식 도구를 조합한다
+
+peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. 그러나 이 가운데 어느 것도 한 회사의 에이전트가 다른 회사의 에이전트에게 작업을 넘기게 하지는 않습니다. peer-bridge 는 그 한 가지만 더하고 나머지는 공식 도구에 맡깁니다.
+
+| 필요한 것 | 제공하는 곳 |
+| :--- | :--- |
+| 내 컴퓨터의 Claude Code 세션을 폰 · 브라우저에서 조작 | Claude Code [Remote Control](https://code.claude.com/docs/en/remote-control) (`claude remote-control`, `/remote-control`) 과 iOS · Android 용 Claude 앱, 또는 claude.ai/code |
+| 내 컴퓨터의 Codex 를 폰에서 조작 | iOS · Android 용 [ChatGPT 앱의 Codex](https://developers.openai.com/codex/remote). 그 컴퓨터의 ChatGPT 데스크톱 앱과 연결합니다 |
+| Antigravity 를 폰이나 브라우저에서 조작 | [Antigravity Remote Control](https://antigravity.google/docs/remote-control) (`agy --remote-control`, `agy remote-control start`), 접속은 antigravity.google.com |
+| 노트북을 닫아도 계속 도는 작업 | Claude Code [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web), Codex cloud tasks, Antigravity [Remote Agents](https://antigravity.google/docs/remote-agents) |
+| 세션마다 git worktree | `claude --worktree`, `claude remote-control --spawn worktree` |
+| 데스크톱 GUI 앱 조작 | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` 또는 CLI), 어느 에이전트에서나 |
+| 한 에이전트가 다른 회사의 에이전트에게 작업을 넘김: 교차 리뷰, `fanout` | **peer-bridge** |
+| 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
+
+**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 137 kB 패키지(0.11.2)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
+
+---
+
 ## 빠른 시작 (2단계 · 설정 0개)
 
 **Node.js `>= 22.13.0`** 이 필요합니다(내장 `node:sqlite` 사용, 외부 npm 의존성 `0개`).
@@ -150,7 +169,8 @@ npm start            # node src/main.mjs 와 같습니다
 
 - **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 예상한 산출물 파일이 디스크에 있는지 확인하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
-- **풀스택 ADE(예: Paseo)와 병행할 때**: 모바일 원격 제어, 클라우드 릴레이, 시각적 Git 워크트리 GUI가 필요할 때입니다. 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
+- **모바일 · 원격 접속, 클라우드 실행, worktree 가 필요할 때는 각 회사의 도구를 씁니다** ([접근 방식](#접근-방식-공식-도구를-조합한다) 참고): Claude Code Remote Control 과 Claude 앱, ChatGPT 앱의 Codex, Antigravity Remote Control 입니다. peer-bridge 는 같은 터미널 세션에서 이 도구들과 함께 동작합니다.
+- **풀스택 ADE(예: Paseo)도 연결할 수 있습니다**: 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
 
 ---
 
