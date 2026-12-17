@@ -28,7 +28,9 @@ rm -rf "$PBDEMO_DIR"
 mkdir -m 700 "$PBDEMO_DIR"
 mkdir -p "$PBDEMO_DIR"/{home/.codex,cache,prefix,state,empty/claude,empty/codex,empty/gemini,duration-app}
 
-/usr/bin/time -p env HOME="$PBDEMO_DIR/home" npm_config_cache="$PBDEMO_DIR/cache" \
+# prefix/bin goes first on PATH because peer-bridge 0.11.2 and later write the skill copies only when the
+# installed pbridge is the first pbridge on PATH; run-demo.sh puts the same folder first (pbdemo_use_prefix).
+/usr/bin/time -p env HOME="$PBDEMO_DIR/home" PATH="$PBDEMO_DIR/prefix/bin:$PATH" npm_config_cache="$PBDEMO_DIR/cache" \
   npm install -g --prefix "$PBDEMO_DIR/prefix" --no-fund --no-audit --allow-scripts="$ALLOW" "$SPEC"
 
 cd "$PBDEMO_DIR/duration-app"
