@@ -138,12 +138,22 @@ export function readCodexSessionMeta(filePath) {
   return { sessionId, cwd, timestamp, modelProvider };
 }
 
-// Codex session files whose session id equals sessionId exactly.
+// Codex session files whose session id equals sessionId exactly, the most recently written first.
 export function findCodexSessionFiles(codexDir, sessionId) {
   if (!codexDir || !sessionId) return [];
   const files = [];
   collectJsonlFiles(path.join(codexDir, 'sessions'), 0, 4, files);
-  return files.map((f) => f.path).filter((p) => readCodexSessionMeta(p).sessionId === sessionId);
+  return files
+    .filter((f) => readCodexSessionMeta(f.path).sessionId === sessionId)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .map((f) => f.path);
+}
+
+// 세션 파일 하나가 기록한 provider · model · effort: 첫 줄 session_meta.model_provider 와 마지막 turn_context 의
+// model · effort 다. 기록이 없는 값은 null 이다. TUI 의 codex 행과 broker 의 codex headless worker 가 같이 쓴다
+export const readCodexSessionModel = (filePath) => {
+  const turn = findLastJsonLine(filePath, '"type":"turn_context"')?.payload || {}
+  return { provider: readCodexSessionMeta(filePath).modelProvider, model: turn.model || null, effort: turn.effort || null }
 }
 
 function normalizeClaudeState(job, session, sessionAlive, { skipPidCheck = false } = {}) {
@@ -195,7 +205,9 @@ function extractClaudeSummary(displayState, job, session) {
 // Read from the files each CLI writes, so a row shows the value that was used, not the one requested.
 //   cc     the last "api-request" line of the transcript: params.model, params.output_config.effort
 //          (Claude Code 2.1.341 writes it before every API call); provider from claudeProviderName
-//   codex  session_meta.model_provider, and the last turn_context line: model, effort
+//   codex  session_meta.model_provider, and the last turn_context line: model, effort (readCodexSessionModel).
+//          A headless codex worker also stores them on its broker row after each turn (CodexExecWorker
+//          "model_info"), so the row keeps them when PBRIDGE_CODEX_DIR does not list that session
 // A value nothing records is null, which the TUI shows as "-".
 
 // Results of findLastJsonLine, keyed by file and needle. An entry is reused while the file's size and
@@ -676,7 +688,7 @@ export function scanCodexHostPeers(
     if (displayState === 'stopped' && cwd && !fs.existsSync(cwd)) continue;
 
     const name = String(sessionId).slice(0, 8);
-    const turn = findLastJsonLine(file.path, '"type":"turn_context"')?.payload || {};
+    const used = readCodexSessionModel(file.path)
     peers.push({
       id: `host:codex:${sessionId}`,
       peer_id: null,
@@ -691,9 +703,9 @@ export function scanCodexHostPeers(
       display_state: displayState,
       can_close: false,
       pid: null,
-      provider: meta.modelProvider,
-      model: turn.model || null,
-      effort: turn.effort || null,
+      provider: used.provider,
+      model: used.model,
+      effort: used.effort,
       summary: lastSummary || (displayState === 'stopped' ? 'stopped' : 'codex session'),
       updated_ms: Math.max(slice.mtimeMs, createdMs),
       source: 'codex-session',

@@ -1145,6 +1145,18 @@ export class PeerBroker extends EventEmitter {
           this.db.updatePeerState(peer.peer_id, cur.state, { session_id: sid });
         }
       });
+      // codex worker 가 턴마다 세션 파일에서 읽은 provider · model · effort. 요청한 값이 아니라 그 턴에 쓰인 값이므로
+      // spawn 때 적은 값을 덮어쓴다. TUI 가 같은 세션 파일을 찾으면 같은 값이 나온다
+      worker.on('model_info', ({ provider, model, effort }) => {
+        if (this.closed) return
+        const cur = this.db.getPeer(peer.peer_id)
+        if (!cur) return
+        this.db.updatePeerState(peer.peer_id, cur.state, {
+          ...(model ? { model } : {}),
+          metadata: { ...(provider ? { provider } : {}), ...(effort ? { effort } : {}) },
+        })
+        this._emitMonitorEvent('peer.updated', { peer_id: peer.peer_id })
+      })
       worker.on('exit', () => {
         this.workers.delete(peer.peer_id);
         if (this.closed) return;

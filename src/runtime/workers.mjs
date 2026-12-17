@@ -1,10 +1,12 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
 import { resolveSpawnTarget } from './spawn-target.mjs';
+import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
 const execFileAsync = promisify(execFile);
 
@@ -360,6 +362,19 @@ export class CodexExecWorker extends EventEmitter {
     return this.profile ? ['-p', this.profile] : []
   }
 
+  // 이 턴을 처리한 provider · model · effort 를 codex 가 쓴 세션 파일에서 읽어 "model_info" 로 알린다.
+  // `codex exec --json` 의 이벤트에는 이 값이 없고, -m · -c 로 주지 않은 값은 config.toml 의 값이 쓰이기 때문이다.
+  // 세션 파일은 codex 가 받은 env 의 CODEX_HOME(없으면 $HOME/.codex) 아래에 있다. PBRIDGE_CODEX_DIR 과는 관계없다
+  _emitModelInfo() {
+    if (!this.sessionId) return
+    const codexDir = this.env.CODEX_HOME || path.join(this.env.HOME || os.homedir(), '.codex')
+    const [file] = findCodexSessionFiles(codexDir, this.sessionId)
+    if (!file) return
+    const info = readCodexSessionModel(file)
+    if (!info.provider && !info.model && !info.effort) return
+    this.emit('model_info', info)
+  }
+
   _buildArgs() {
     if (!this.sessionId) {
       const args = [
@@ -498,6 +513,7 @@ export class CodexExecWorker extends EventEmitter {
           const isError = Boolean(turnError) || (code !== null && code !== 0) || Boolean(signal);
           const errorMsg =
             turnError || (isError ? stderr.trim() || `codex exited (code=${code}, signal=${signal})` : null);
+          this._emitModelInfo()
           finish(null, {
             status: isError ? 'ERROR' : 'DONE',
             is_error: isError,

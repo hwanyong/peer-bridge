@@ -159,7 +159,7 @@ TUI 와 `pbridge tui --json` 은 peer 마다 `provider` · `model` · `effort` �
 | runtime | 읽는 곳 |
 |---|---|
 | `cc` | 대화 기록의 마지막 `api-request` 줄의 `params.model` · `params.output_config.effort`. `provider` 는 실행 중인 `claude` 프로세스 argv 의 `--settings` 파일 이름(확장자 제외)이고, 없으면 `claude-*` model 일 때 `anthropic` |
-| `codex` | 세션 파일 첫 줄 `session_meta.model_provider`, 마지막 `turn_context` 의 `model` · `effort` |
+| `codex` | 세션 파일 첫 줄 `session_meta.model_provider`, 마지막 `turn_context` 의 `model` · `effort`. daemon 이 띄운 headless worker 는 턴이 끝날 때마다 같은 세 값을 그 peer 의 `model` · `metadata.provider` · `metadata.effort` 에 저장하므로, `PBRIDGE_CODEX_DIR` 이 그 세션 파일을 담지 않아도 표시된다 |
 | 등록한 peer(`custom` 등) | `peer.register` 의 `model` 과 `metadata.provider` · `metadata.effort` · `metadata.engine` |
 
 `metadata.engine` 이 있으면 TUI 배지가 runtime 대신 그 값을 씁니다(claude-peer 는 `[claude-peer]`).
