@@ -56,6 +56,9 @@
     "postinstall": "node scripts/postinstall.mjs",
     "test": "node --test test/unit/*.test.mjs",
     "test:e2e": "node --test test/e2e/*.test.mjs",
-    "release:check": "node tools/release-check.mjs"
+    "release:check": "node tools/release-check.mjs",
+    "docs:figure": "node tools/readme-figure.mjs",
+    "docs:figure:check": "node tools/readme-figure.mjs --check",
+    "docs:figure:fit": "node tools/readme-figure-fit.mjs"
   }
 }

@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 784" width="1000" height="784" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">Official tools and peer-bridge</title>
+<desc id="desc">Architecture diagram: where peer-bridge sits among the official tools, in three zones. Vendor cloud, where a task keeps running while the laptop is closed: Claude Code cloud sessions, Codex cloud tasks and Antigravity Remote Agents; the Claude app or claude.ai/code, the ChatGPT app and antigravity.google.com drive their vendor's cloud run. Phone or browser: the same three clients drive the agents on your computer through Remote Control (claude remote-control), Codex in the ChatGPT app (with the ChatGPT desktop app) and Antigravity Remote Control (agy --remote-control). Your computer: Claude Code (claude, a git worktree with --worktree), Codex (codex) and Antigravity (agy). Any of them calls pbridge spawn, send or workflow through the peer-bridge skill; the peer-bridge daemon pbridged runs a headless worker of another vendor (claude -p, codex exec, or agy with stream-json input and output) and returns the reply to the caller. The highlighted path is one example: Claude Code hands a review to a Codex worker. pbridge tui --all reads pbridged and the session files in ~/.claude/sessions, ~/.codex/sessions and ~/.gemini/antigravity*, and lists every agent session with 0 LLM tokens. Any agent calls Cua Driver (cua-driver mcp or its CLI), which operates desktop GUI apps. The blue boxes and arrows are what peer-bridge adds: pbridged with its calls, runs and reads, and pbridge tui --all. Every gray box, the headless workers included, is an official tool used as it is.</desc>
+<rect x="0.5" y="0.5" width="999" height="783" rx="12" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="20" y="20" width="712" height="108" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="36" y="44" font-size="12.5" font-weight="600" fill="#59636e" text-anchor="start">Vendor cloud: a task keeps running while the laptop is closed</text>
+<rect x="20" y="172" width="712" height="108" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="36" y="196" font-size="12.5" font-weight="600" fill="#59636e" text-anchor="start">Phone or browser</text>
+<rect x="20" y="372" width="960" height="392" rx="10" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="36" y="396" font-size="12.5" font-weight="600" fill="#59636e" text-anchor="start">Your computer</text>
+<path d="M216 208 L216 119" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M216 112 l-5 8 h10 z" fill="#818b98" fill-opacity="1"/>
+<path d="M448 208 L448 119" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M448 112 l-5 8 h10 z" fill="#818b98" fill-opacity="1"/>
+<path d="M680 208 L680 119" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M680 112 l-5 8 h10 z" fill="#818b98" fill-opacity="1"/>
+<path d="M144 264 L144 401" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M144 408 l-5 -8 h10 z" fill="#818b98" fill-opacity="1"/>
+<path d="M376 264 L376 401" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M376 408 l-5 -8 h10 z" fill="#818b98" fill-opacity="1"/>
+<path d="M608 264 L608 401" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M608 408 l-5 -8 h10 z" fill="#818b98" fill-opacity="1"/>
+<text x="224" y="154" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<text x="456" y="154" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<text x="688" y="154" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<text x="152" y="290" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<text x="384" y="290" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<text x="616" y="290" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">drives</text>
+<rect x="37" y="304" width="214" height="46" rx="23" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="144" y="323" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Remote Control</text>
+<text x="144" y="340" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">claude remote-control</tspan></text>
+<rect x="269" y="304" width="214" height="46" rx="23" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="376" y="323" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Codex in the ChatGPT app</text>
+<text x="376" y="340" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">with the ChatGPT desktop app</text>
+<rect x="501" y="304" width="214" height="46" rx="23" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="608" y="323" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Antigravity Remote Control</text>
+<text x="608" y="340" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">agy --remote-control</tspan></text>
+<rect x="36" y="56" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="52" y="80" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Claude Code</text>
+<text x="52" y="99" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">cloud sessions</text>
+<rect x="268" y="56" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="284" y="80" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Codex</text>
+<text x="284" y="99" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">cloud tasks</text>
+<rect x="500" y="56" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="516" y="80" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Antigravity</text>
+<text x="516" y="99" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Remote Agents</text>
+<rect x="36" y="208" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="52" y="232" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Claude app</text>
+<text x="52" y="251" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">or claude.ai/code</text>
+<rect x="268" y="208" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="284" y="232" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">ChatGPT app</text>
+<text x="284" y="251" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">iOS, Android</text>
+<rect x="500" y="208" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="516" y="232" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">antigravity.google.com</text>
+<text x="516" y="251" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">a phone or any browser</text>
+<path d="M144 480 L144 541" stroke="#0969da" stroke-width="2.5" stroke-opacity="1" fill="none"/>
+<path d="M144 548 l-5 -8 h10 z" fill="#0969da" fill-opacity="1"/>
+<path d="M376 480 L376 541" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M376 548 l-5 -8 h10 z" fill="#0969da" fill-opacity="0.45"/>
+<path d="M608 480 L608 541" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M608 548 l-5 -8 h10 z" fill="#0969da" fill-opacity="0.45"/>
+<path d="M144 604 L144 665" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M144 672 l-5 -8 h10 z" fill="#0969da" fill-opacity="0.45"/>
+<path d="M376 604 L376 665" stroke="#0969da" stroke-width="2.5" stroke-opacity="1" fill="none"/>
+<path d="M376 672 l-5 -8 h10 z" fill="#0969da" fill-opacity="1"/>
+<path d="M608 604 L608 665" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M608 672 l-5 -8 h10 z" fill="#0969da" fill-opacity="0.45"/>
+<rect x="226" y="492" width="300" height="44" rx="22" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="376" y="511" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">calls <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">pbridge spawn</tspan> · <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">send</tspan> · <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">workflow</tspan></text>
+<text x="376" y="528" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">through the peer-bridge skill</text>
+<rect x="484" y="616" width="248" height="44" rx="22" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="608" y="635" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">runs headless</text>
+<text x="608" y="652" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">and returns the reply to the caller</text>
+<rect x="36" y="408" width="216" height="72" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="52" y="432" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Claude Code</text>
+<text x="52" y="451" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">claude</tspan></text>
+<text x="52" y="470" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">git worktree: <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">--worktree</tspan></text>
+<rect x="268" y="408" width="216" height="72" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="284" y="432" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Codex</text>
+<text x="284" y="451" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">codex</tspan></text>
+<rect x="500" y="408" width="216" height="72" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="516" y="432" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Antigravity</text>
+<text x="516" y="451" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">agy</tspan></text>
+<rect x="36" y="548" width="680" height="56" rx="8" fill="#ddf4ff" stroke="#0969da"/>
+<text x="52" y="572" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">peer-bridge <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">pbridged</tspan></text>
+<text x="52" y="591" font-size="13" font-weight="400" fill="#0a3069" text-anchor="start">Hands work from one agent to another vendor's agent: cross-review, fan-out</text>
+<rect x="36" y="672" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="52" y="696" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">claude -p</tspan></text>
+<text x="52" y="715" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Claude Code, headless</text>
+<rect x="268" y="672" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="284" y="696" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">codex exec</tspan></text>
+<text x="284" y="715" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Codex, headless</text>
+<rect x="500" y="672" width="216" height="56" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="516" y="696" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">agy</tspan></text>
+<text x="516" y="715" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Antigravity, stream-json</text>
+<path d="M716 444 L749 444" stroke="#818b98" stroke-width="1.5" stroke-opacity="1" fill="none"/>
+<path d="M756 444 l-8 -5 v10 z" fill="#818b98" fill-opacity="1"/>
+<text x="736" y="436" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">calls</text>
+<rect x="756" y="408" width="208" height="92" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="772" y="432" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Cua Driver</text>
+<text x="772" y="451" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">operates desktop GUI apps</text>
+<text x="772" y="470" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">cua-driver mcp</tspan> or CLI</text>
+<text x="772" y="489" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">called by any agent</text>
+<path d="M756 576 L723 576" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M716 576 l8 -5 v10 z" fill="#0969da" fill-opacity="0.45"/>
+<text x="736" y="568" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">reads</text>
+<path d="M860 620 L860 653" stroke="#0969da" stroke-width="1.5" stroke-opacity="0.45" fill="none"/>
+<path d="M860 660 l-5 -8 h10 z" fill="#0969da" fill-opacity="0.45"/>
+<text x="868" y="644" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">reads</text>
+<rect x="756" y="548" width="208" height="72" rx="8" fill="#ddf4ff" stroke="#0969da"/>
+<text x="772" y="572" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">pbridge tui --all</tspan></text>
+<text x="772" y="591" font-size="13" font-weight="400" fill="#0a3069" text-anchor="start">lists every agent session</text>
+<text x="772" y="610" font-size="13" font-weight="400" fill="#0a3069" text-anchor="start">with 0 LLM tokens</text>
+<rect x="756" y="660" width="208" height="88" rx="8" fill="#ffffff" stroke="#c8d1da"/>
+<text x="772" y="684" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Session files</text>
+<text x="772" y="703" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">~/.claude/sessions</tspan></text>
+<text x="772" y="722" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">~/.codex/sessions</tspan></text>
+<text x="772" y="741" font-size="13" font-weight="400" fill="#59636e" text-anchor="start"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">~/.gemini/antigravity*</tspan></text>
+<rect x="748" y="20" width="232" height="124" rx="10" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="764" y="39" width="24" height="14" rx="3" fill="#ffffff" stroke="#c8d1da"/>
+<text x="798" y="50" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Official tool</text>
+<rect x="764" y="67" width="24" height="14" rx="3" fill="#ddf4ff" stroke="#0969da"/>
+<text x="798" y="78" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Added by peer-bridge</text>
+<path d="M764 102 L781 102" stroke="#0969da" stroke-width="2.5" stroke-opacity="1" fill="none"/>
+<path d="M788 102 l-8 -5 v10 z" fill="#0969da" fill-opacity="1"/>
+<text x="798" y="106" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Example: Claude Code</text>
+<text x="798" y="123" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">hands a review to Codex</text>
+</svg>

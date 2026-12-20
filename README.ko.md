@@ -20,6 +20,11 @@
 
 peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. 그러나 이 가운데 어느 것도 한 회사의 에이전트가 다른 회사의 에이전트에게 작업을 넘기게 하지는 않습니다. peer-bridge 는 그 한 가지만 더하고 나머지는 공식 도구에 맡깁니다.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.ko.dark.svg">
+  <img alt="공식 도구 사이에서 peer-bridge 가 차지하는 자리를 영역 세 곳으로 나눠 그린 구성도. 각 회사의 클라우드(노트북을 닫아도 계속 도는 작업): Claude Code cloud sessions, Codex cloud tasks, Antigravity Remote Agents. Claude 앱이나 claude.ai/code, ChatGPT 앱, antigravity.google.com 이 각 회사의 클라우드 작업을 조작한다. 폰 · 브라우저: 같은 클라이언트 세 개가 Remote Control(claude remote-control), ChatGPT 앱의 Codex(ChatGPT 데스크톱 앱과 연결), Antigravity Remote Control(agy --remote-control)로 내 컴퓨터의 에이전트를 조작한다. 내 컴퓨터: Claude Code(claude, --worktree 로 git worktree), Codex(codex), Antigravity(agy). 이 가운데 어느 것이든 peer-bridge 스킬로 pbridge spawn · send · workflow 를 호출하고, peer-bridge 데몬 pbridged 는 다른 회사의 헤드리스 worker(claude -p, codex exec, stream-json 입출력의 agy)를 실행해 응답을 호출한 쪽에 돌려준다. 강조한 경로는 한 가지 예로, Claude Code 가 Codex worker 에게 리뷰를 넘긴다. pbridge tui --all 은 pbridged 와 ~/.claude/sessions · ~/.codex/sessions · ~/.gemini/antigravity* 의 세션 파일을 읽어 모든 에이전트 세션을 LLM 토큰 0 으로 보여 준다. 어느 에이전트든 Cua Driver(cua-driver mcp 또는 CLI)를 호출하고, Cua Driver 는 데스크톱 GUI 앱을 조작한다. 파란 상자와 화살표가 peer-bridge 가 더하는 것이다: pbridged 와 그 호출 · 실행 · 읽음, pbridge tui --all. 회색 상자는 헤드리스 worker 를 포함해 모두 그대로 쓰는 공식 도구다." src="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.ko.light.svg">
+</picture>
+
 | 필요한 것 | 제공하는 곳 |
 | :--- | :--- |
 | 내 컴퓨터의 Claude Code 세션을 폰 · 브라우저에서 조작 | Claude Code [Remote Control](https://code.claude.com/docs/en/remote-control) (`claude remote-control`, `/remote-control`) 과 iOS · Android 용 Claude 앱, 또는 claude.ai/code |

@@ -26,5 +26,8 @@ jobs:
       - name: Run peer-bridge test suite
         run: npm test
 
+      - name: Check the README figures against tools/readme-figure.mjs
+        run: npm run docs:figure:check
+
       - name: Run example showcase test suite
         run: npm --prefix examples/ansi-snake test
