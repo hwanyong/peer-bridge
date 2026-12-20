@@ -307,10 +307,11 @@ function readClaudeCommands(records) {
   const live = records.filter((r) => r.alive && r.pid);
   const missing = live.filter((r) => !claudeCommandCache.has(keyOf(r)));
   const read = readCommandLines(missing.map((r) => r.pid));
-  for (const r of missing) claudeCommandCache.set(keyOf(r), read.get(r.pid) ?? null);
+  // A failed read (null) is not cached, so the next refresh reads again
+  if (read) for (const r of missing) claudeCommandCache.set(keyOf(r), read.get(r.pid) ?? null);
   const liveKeys = new Set(live.map(keyOf));
   for (const key of claudeCommandCache.keys()) if (!liveKeys.has(key)) claudeCommandCache.delete(key);
-  return new Map(live.map((r) => [r.pid, claudeCommandCache.get(keyOf(r))]));
+  return new Map(live.map((r) => [r.pid, claudeCommandCache.get(keyOf(r)) ?? null]));
 }
 
 // The value of --settings in a claude command line. A path with spaces is cut at the first space.

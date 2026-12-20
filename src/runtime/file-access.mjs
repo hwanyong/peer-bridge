@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { parseJsonArray, runPowerShell } from './powershell.mjs'
+import { parseJsonArray, runPowerShell } from './windows-tools.mjs'
 
 // 파일을 실행 중인 사용자 밖의 누가 읽을 수 있는지. 비밀 값을 담은 파일(card launch 의 --env-json)을 받기 전에 본다.
 // 반환값은 읽을 수 있는 쪽의 이름 목록이고, 빈 배열이면 실행 중인 사용자만 읽을 수 있다.
@@ -21,8 +21,8 @@ ConvertTo-Json -Compress -InputObject @($rows | Select-Object -Unique)`
 
 export const readOtherReaders = (file) => {
   if (process.platform == 'win32') {
-    const text = runPowerShell(ACL_SCRIPT, { env: { PBRIDGE_ACL_FILE: file } })
-    return text.trim().startsWith('[') ? parseJsonArray(text).map(String) : ['(ACL not readable)']
+    const readers = parseJsonArray(runPowerShell(ACL_SCRIPT, { env: { PBRIDGE_ACL_FILE: file } }))
+    return readers == null ? ['(ACL not readable)'] : readers.map(String)
   }
   const mode = fs.statSync(file).mode
   return [

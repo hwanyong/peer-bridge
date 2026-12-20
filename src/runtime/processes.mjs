@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process'
 import { isProcessAlive } from '../config.mjs'
-import { parseJsonArray, runPowerShell } from './powershell.mjs'
+import { parseJsonArray, runPowerShell, systemExe } from './windows-tools.mjs'
 
 // 다른 프로세스의 정보를 OS 의 도구로 읽고, 프로세스를 그 자손과 함께 끝낸다.
 //   macOS · Linux: ps · lsof · 프로세스 그룹 신호
 //   Windows: PowerShell 의 Win32_Process(CIM) · tasklist · Restart Manager(rstrtmgr.dll 의 RmGetList) · taskkill /T /F
-// 읽는 함수는 도구가 없거나 실패하면 빈 값을 반환한다. 호출하는 쪽은 그 정보 없이 계속한다.
+// 읽는 함수는 도구가 없거나 실패하면 null(readCommandLines) 또는 빈 값을 반환한다. 호출하는 쪽은 그 정보 없이 계속한다.
 //
 // Windows 에서 자손까지 끝내야 하는 이유: Node 의 process.kill 은 Windows 에서 신호와 상관없이 TerminateProcess 이므로
 // 그 프로세스의 SIGTERM 처리기(자손 정리)가 실행되지 않는다. libuv 는 Node 가 띄운 직계 자식을 job object 에 넣어
@@ -23,9 +23,9 @@ const readCommandLinesPs = (pids) => {
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: 2000,
   })
-  const lines = typeof res.stdout == 'string' ? res.stdout.split('\n') : []
+  if (res.error) return null
   return new Map(
-    lines.flatMap((line) => {
+    res.stdout.split('\n').flatMap((line) => {
       const m = line.match(/^\s*(\d+)\s+(.*)$/)
       return m ? [[Number(m[1]), m[2]]] : []
     }),
@@ -39,14 +39,15 @@ const readCommandLinesCim = (pids) => {
     `$rows = @(Get-CimInstance Win32_Process -Filter '${filter}' | ForEach-Object { @{ pid = [int]$_.ProcessId; command = [string]$_.CommandLine } })`,
     'ConvertTo-Json -Compress -InputObject $rows',
   ].join('\n')
+  const rows = parseJsonArray(runPowerShell(script))
+  if (rows == null) return null
   return new Map(
-    parseJsonArray(runPowerShell(script))
-      .filter((row) => Number.isInteger(row?.pid) && typeof row.command == 'string' && row.command != '')
-      .map((row) => [row.pid, row.command]),
+    rows.filter((row) => Number.isInteger(row?.pid) && typeof row.command == 'string' && row.command != '').map((row) => [row.pid, row.command]),
   )
 }
 
-// pid 마다 명령줄(인자를 공백으로 이은 것). 끝난 pid · 명령줄을 읽을 수 없는 pid 는 빠진다
+// pid 마다 명령줄(인자를 공백으로 이은 것). 끝난 pid · 명령줄을 읽을 수 없는 pid 는 빠진다.
+// ps · PowerShell 을 실행하지 못했으면 null 이다. 빈 Map(그 pid 가 모두 끝났다)과 구분한다
 export const readCommandLines = (pids) => {
   const list = validPids(pids)
   if (list.length == 0) return new Map()
@@ -62,7 +63,7 @@ export const readProcessName = (pid) => {
     return res.stdout.trim() || null
   }
   // "node.exe","1234","Console","1","45,000 K". 맞는 프로세스가 없으면 따옴표로 시작하지 않는 안내 줄 하나다(언어마다 다르다)
-  const res = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 5000, windowsHide: true })
+  const res = spawnSync(systemExe('tasklist.exe'), ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 5000, windowsHide: true })
   if (res.error || res.status != 0) return null
   const m = res.stdout.match(/^"([^"]*)","(\d+)"/m)
   return m && Number(m[2]) == pid ? m[1] : null
@@ -123,13 +124,13 @@ const readLsof = (file) => {
 
 // 그 파일을 열어 둔 프로세스의 pid. Windows 는 Add-Type 이 C# 을 컴파일하므로 한 번에 수 초가 걸린다
 export const readFileHolders = (file) => {
-  const text = isWindows ? runPowerShell(RESTART_MANAGER_SCRIPT, { env: { PBRIDGE_HOLDER_FILE: file }, timeoutMs: 30_000 }) : readLsof(file)
+  const text = isWindows ? runPowerShell(RESTART_MANAGER_SCRIPT, { env: { PBRIDGE_HOLDER_FILE: file }, timeoutMs: 30_000 }) ?? '' : readLsof(file)
   return validPids(text.split(/\r?\n/).map((line) => Number(line.trim())))
 }
 
 // taskkill 은 실행 중인 프로세스의 부모 pid 로 트리를 찾는다. 끝난 pid 면 0 이 아닌 종료 코드로 끝나므로, 그때는 pid 가 끝났는지 본다
 const killTree = (pid) => {
-  const res = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8', timeout: 10_000, windowsHide: true })
+  const res = spawnSync(systemExe('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8', timeout: 10_000, windowsHide: true })
   if (res.status == 0 || !isProcessAlive(pid)) return
   throw new Error(`taskkill /PID ${pid} /T /F exited ${res.status ?? res.error?.code}: ${(res.stdout + res.stderr).trim()}`)
 }

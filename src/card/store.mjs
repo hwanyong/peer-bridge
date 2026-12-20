@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
 import { readCommandLines } from '../runtime/processes.mjs'
+import { systemExe } from '../runtime/windows-tools.mjs'
 
 // pbridge card 의 파일. 형식은 skill-kanban 저장소 docs/executor-contract.md(실행기 상태 계약 v1)를 따른다.
 //   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · profile · betweenTurns 등)
@@ -40,8 +41,7 @@ const readMachineId = () => {
   }
   if (process.platform == 'linux') return fs.readFileSync('/etc/machine-id', 'utf8')
   if (process.platform != 'win32') return null
-  const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
-  return run(reg, ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid']).match(/MachineGuid\s+REG_SZ\s+(\S+)/)?.[1]
+  return run(systemExe('reg.exe'), ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid']).match(/MachineGuid\s+REG_SZ\s+(\S+)/)?.[1]
 }
 
 const hostnameId = () => `hostname:${os.hostname().toLowerCase()}`
@@ -124,15 +124,18 @@ const readAllStates = (dir) => {
 const confirmedSupervisors = new Set()
 
 // pid 가 남은 상태 파일은 다른 프로세스의 pid 일 수 있으므로, 명령줄에 sessionId 가 있어야 이 카드의 감독 프로세스다.
-// commands 는 readCommandLines 의 결과다. 여러 카드를 볼 때 한 번에 읽어 넘긴다
-export const isSupervisorAlive = (pid, sessionId, commands = null) => {
+// commands 는 readCommandLines 의 결과다. 여러 카드를 볼 때 한 번에 읽어 넘긴다.
+// 명령줄을 읽지 못했으면(null) pid 가 살아 있는 것으로 판정한다. 실행 중인 카드를 failed 로 내지 않는다
+export const isSupervisorAlive = (pid, sessionId, commands = undefined) => {
   const key = `${pid}:${sessionId}`
   if (!isProcessAlive(pid)) {
     confirmedSupervisors.delete(key)
     return false
   }
   if (confirmedSupervisors.has(key)) return true
-  const confirmed = ((commands ?? readCommandLines([pid])).get(pid) ?? '').includes(sessionId)
+  const read = commands === undefined ? readCommandLines([pid]) : commands
+  if (read == null) return true
+  const confirmed = (read.get(pid) ?? '').includes(sessionId)
   if (confirmed) confirmedSupervisors.add(key)
   return confirmed
 }
@@ -147,7 +150,7 @@ const readSupervisorCommands = (entries) =>
 
 // 목록에 낼 상태(계약 3절). 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
 // 그래도 working · idle 이면 failed · error · process_gone 이다. 다른 기계의 항목은 적힌 그대로 낸다. 파일은 바꾸지 않는다.
-export const observedState = (dir, entry, commands = null) => {
+export const observedState = (dir, entry, commands = undefined) => {
   if (!isThisHost(entry.host)) return entry
   if (isSupervisorAlive(entry.pid, entry.sessionId, commands)) return entry
   const current = isRunningState(entry.state) ? readState(dir, entry.sessionId) : entry

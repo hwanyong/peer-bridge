@@ -8,6 +8,7 @@ import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs';
 import { detectDefaultProjectCwd, getProjectLabel, normalizeProjectPath } from '../project.mjs';
 import { callRpc, isDaemonRunning, subscribeMonitor } from '../client/rpc.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
+import { systemExe } from '../runtime/windows-tools.mjs';
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { describeStep, executeDeletionPlan, planPeerDeletion } from './host-delete.mjs';
 import { renderFrame } from './render.mjs';
@@ -105,7 +106,7 @@ export function copyTextToClipboard(
     candidates = [['pbcopy', []]];
     childEnv = { ...env, LANG: env.LANG || 'en_US.UTF-8' };
   } else if (platform === 'win32') {
-    candidates = [['clip', []]];
+    candidates = [[systemExe('clip.exe'), []]];
   } else {
     candidates = [
       ...(env.WAYLAND_DISPLAY ? [['wl-copy', []]] : []),

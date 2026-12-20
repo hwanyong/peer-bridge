@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { readOtherReaders } from '../src/runtime/file-access.mjs'
 import { readCommandLines, readFileHolders, readProcessName, terminateChild } from '../src/runtime/processes.mjs'
+import { systemExe } from '../src/runtime/windows-tools.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const isAlive = (pid) => {
@@ -42,16 +43,27 @@ timed('readFileHolders(held)', () => readFileHolders(held))
 timed('readFileHolders(unheld)', () => readFileHolders(unheld))
 timed('readOtherReaders(held)', () => readOtherReaders(held))
 if (process.platform == 'win32') {
-  const grant = spawnSync('icacls', [held, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
+  const grant = spawnSync(systemExe('icacls.exe'), [held, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
   console.log(`icacls /grant 종료 코드 ${grant.status}`)
 } else {
   fs.chmodSync(held, 0o644)
 }
 timed('readOtherReaders(held) after grant', () => readOtherReaders(held))
+if (process.platform == 'win32') {
+  // 원인 확인: 부모의 PSModulePath 를 넘길 때와 넘기지 않을 때 Get-Acl 의 결과
+  const diag = "$ErrorActionPreference = 'Stop'; (Get-Acl -LiteralPath $env:PROBE_FILE).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { \"$($_.IdentityReference.Value) $($_.AccessControlType) $([int]$_.FileSystemRights)\" }"
+  const powershell = systemExe('WindowsPowerShell', 'v1.0', 'powershell.exe')
+  console.log(`PSModulePath ${process.env.PSModulePath}`)
+  for (const keep of [true, false]) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => keep || key.toUpperCase() != 'PSMODULEPATH'))
+    const res = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', diag], { env: { ...env, PROBE_FILE: held }, encoding: 'utf8' })
+    console.log(`Get-Acl with PSModulePath ${keep ? 'kept' : 'removed'}: 종료 코드 ${res.status} · stdout ${JSON.stringify(res.stdout.trim())} · stderr ${JSON.stringify(res.stderr.trim().slice(0, 400))}`)
+  }
+}
 holder.kill()
 
 if (process.platform == 'win32') {
-  const res = spawnSync('taskkill', ['/PID', '4194300', '/T', '/F'], { encoding: 'utf8' })
+  const res = spawnSync(systemExe('taskkill.exe'), ['/PID', '4194300', '/T', '/F'], { encoding: 'utf8' })
   console.log(`taskkill on ended pid: 종료 코드 ${res.status} · ${(res.stdout + res.stderr).trim()}`)
 }
 

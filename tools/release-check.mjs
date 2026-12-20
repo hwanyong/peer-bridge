@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url'
 import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
 import { resolveAgyModels } from '../src/protocol.mjs'
 import { resolveSpawnTarget } from '../src/runtime/spawn-target.mjs'
+import { systemExe } from '../src/runtime/windows-tools.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PIPE_BUFFER = 65_536
@@ -314,7 +315,7 @@ const checkReusedPid = () => {
 // 다른 사용자가 읽을 수 있게 하는 방법: macOS · Linux 는 mode 644, Windows 는 Users(S-1-5-32-545)에 읽기 권한
 const openToOthers = (file) => {
   if (process.platform != 'win32') return fs.chmodSync(file, 0o644)
-  const res = spawnSync('icacls', [file, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
+  const res = spawnSync(systemExe('icacls.exe'), [file, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
   if (res.status != 0) throw new Error(`icacls ${file} /grant 가 종료 코드 ${res.status} 로 끝났다: ${res.stdout}${res.stderr}`)
 }
 
