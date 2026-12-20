@@ -468,9 +468,17 @@ const checkAgyPresenceLock = async () => {
     holder.kill()
     return
   }
-  const snapshot = parsedJson(pbridge(['tui', '--once', '--json', '--all', '--history']).stdout)
+  // tui --once 는 Windows 에서 띄워 둔 PowerShell 프로세스(runtime/windows-tools.mjs)에 묻는다. 그 프로세스의 파이프가
+  // 이벤트 루프를 붙잡으면 tui 가 끝나지 않고 spawnSync 의 timeout 으로 죽으므로 종료 코드도 본다
+  const started = Date.now()
+  const tui = pbridge(['tui', '--once', '--json', '--all', '--history'])
+  const snapshot = parsedJson(tui.stdout)
   const stateOf = (id) => findObject(snapshot, (o) => o.session_id == id)?.display_state ?? '행 없음'
-  report(name, stateOf(held) == 'done' && stateOf(free) == 'stopped', `잠금 건 대화 ${stateOf(held)} · 잠금 없는 대화 ${stateOf(free)}`)
+  report(
+    name,
+    tui.status == 0 && stateOf(held) == 'done' && stateOf(free) == 'stopped',
+    `잠금 건 대화 ${stateOf(held)} · 잠금 없는 대화 ${stateOf(free)} · tui 종료 코드 ${tui.status} · ${Date.now() - started} ms`,
+  )
   holder.kill()
 }
 
