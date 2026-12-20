@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { isProcessGroupAlive, signalProcessGroup } from '../runtime/processes.mjs'
 import { createHeadlessWorker } from '../runtime/workers.mjs'
 import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
@@ -51,29 +52,20 @@ const applyEnv = (values) => {
   }
 }
 
-// between-turns 명령은 자기 프로세스 그룹을 이끈다. win32 에는 그룹 신호가 없어 그 프로세스에만 보낸다.
+// between-turns 명령은 자기 프로세스 그룹을 이끈다(macOS · Linux 에서 detached). Windows 는 그 명령과 자손을 taskkill /T /F 로 끝낸다
 const signalGroup = (pid, signal) => {
   try {
-    process.kill(process.platform == 'win32' ? pid : -pid, signal)
+    signalProcessGroup(pid, signal)
   } catch {
-    // 이미 끝났다
-  }
-}
-
-const isGroupAlive = (pid) => {
-  try {
-    process.kill(process.platform == 'win32' ? pid : -pid, 0)
-    return true
-  } catch {
-    return false
+    // 이미 끝났거나 끝낼 권한이 없다. terminateGroup 이 isProcessGroupAlive 로 다시 본다
   }
 }
 
 const terminateGroup = async (pid, signal) => {
   signalGroup(pid, signal)
   const deadline = Date.now() + KILL_GRACE_MS
-  while (isGroupAlive(pid) && Date.now() < deadline) await sleep(POLL_MS)
-  if (isGroupAlive(pid)) signalGroup(pid, 'SIGKILL')
+  while (isProcessGroupAlive(pid) && Date.now() < deadline) await sleep(POLL_MS)
+  if (isProcessGroupAlive(pid)) signalGroup(pid, 'SIGKILL')
 }
 
 // between-turns 명령을 한 번 실행한다(셸 없이, cwd 에서, 이 프로세스의 env 로).

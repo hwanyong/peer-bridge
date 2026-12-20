@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
@@ -27,6 +28,8 @@ import {
   transcriptPathOf,
   writeState,
 } from './store.mjs'
+import { readOtherReaders } from '../runtime/file-access.mjs'
+import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
 import { runCardSupervisor } from './supervisor.mjs'
 
 // pbridge card launch · stop · tail · archive · unarchive · supervise 와 pbridge cards. 인자와 종료 코드의 원본은 이 파일이다(실행기 계약 2).
@@ -93,7 +96,7 @@ const readBetweenTurns = (flags) => {
   return argv
 }
 
-// 계약 7절: JSON 객체 하나, 값은 문자열 또는 null. 그룹 · 다른 사용자 권한 비트가 있으면 거절한다(win32 는 보지 않는다).
+// 계약 7절: JSON 객체 하나, 값은 문자열 또는 null. 다른 사용자가 읽을 수 있으면 거절한다(readOtherReaders).
 // 오류 메시지에는 경로와 오류 코드만 넣는다. 파일 내용(비밀 값)을 내지 않는다.
 const readEnvJson = (file) => {
   if (file == null) return {}
@@ -104,7 +107,11 @@ const readEnvJson = (file) => {
       throw usage(`Cannot read --env-json ${file}: ${err.code || 'read error'}`)
     }
   })()
-  if (process.platform != 'win32' && (stat.mode & 0o077) != 0) {
+  const readers = readOtherReaders(file)
+  if (readers.length > 0 && process.platform == 'win32') {
+    throw usage(`--env-json ${file} can be read by ${readers.join(', ')}; only you may read it (icacls "${file}" /inheritance:r /grant:r "${os.userInfo().username}:F")`)
+  }
+  if (readers.length > 0) {
     throw usage(`--env-json ${file} has mode ${(stat.mode & 0o777).toString(8)}; group and other permission bits must be off (chmod 600)`)
   }
   const values = (() => {
@@ -285,8 +292,10 @@ const launch = async (flags, config) => {
   return 0
 }
 
-// 감독 프로세스에 SIGTERM. 감독 프로세스가 between-turns 명령과 서비스 프로세스를 멈추고 state stopped 를 적는다.
-// STOP_WAIT_MS 안에 끝나지 않으면 그 프로세스 그룹(감독 프로세스와 서비스 프로세스)에 SIGKILL 을 보내고 여기서 stopped 를 적는다.
+// 감독 프로세스에 멈춤을 요청한다(requestTermination). macOS · Linux 는 SIGTERM 이라 감독 프로세스가 between-turns 명령과
+// 서비스 프로세스를 멈추고 state stopped 를 적는다. Windows 는 감독 프로세스와 그 자손을 taskkill /T /F 로 끝낸다.
+// STOP_WAIT_MS 안에 끝나지 않거나 감독 프로세스가 state 를 적지 못했으면(Windows) 여기서 stopped 를 적는다.
+// 끝나지 않으면 그 프로세스 그룹(감독 프로세스와 서비스 프로세스)에 SIGKILL 을 보낸다.
 const stop = async (positionals, flags, config) => {
   const id = positionals[2]
   if (!id) throw usage('pbridge card stop <sessionId|shortId>')
@@ -298,12 +307,12 @@ const stop = async (positionals, flags, config) => {
     return 0
   }
   if (!isSupervisorAlive(card.pid, card.sessionId)) return print(observedState(dir, card))
-  process.kill(card.pid, 'SIGTERM')
+  requestTermination(card.pid)
   const deadline = Date.now() + STOP_WAIT_MS
   while (isSupervisorAlive(card.pid, card.sessionId) && Date.now() < deadline) await sleep(POLL_MS)
   if (isSupervisorAlive(card.pid, card.sessionId)) {
     try {
-      process.kill(process.platform == 'win32' ? card.pid : -card.pid, 'SIGKILL')
+      signalProcessGroup(card.pid, 'SIGKILL')
     } catch {
       process.kill(card.pid, 'SIGKILL')
     }

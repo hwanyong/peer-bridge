@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { cardsDir, isRunningState, listCardStates } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
+import { readCommandLines } from './processes.mjs'
 import { cleanSummary, makeHandle } from '../protocol.mjs';
 import { resolveSpawnTarget } from './spawn-target.mjs'
 
@@ -297,27 +298,19 @@ function claudeTranscriptPath(claudeDir, cwd, sessionId) {
   return fs.existsSync(file) ? file : null;
 }
 
-// Command line (argv joined by spaces) of each running pid, from one `ps` call. Empty on win32.
-// A pid that has exited is left out; ps then exits 1 but still prints the others.
-function readProcessCommands(pids) {
-  const commands = new Map();
-  const list = [...new Set(pids.filter((p) => Number.isInteger(p) && p > 0))];
-  if (list.length === 0 || process.platform === 'win32') return commands;
-  let text = '';
-  try {
-    text = execFileSync('ps', ['-o', 'pid=,command=', '-p', list.join(',')], {
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-  } catch (err) {
-    text = typeof err.stdout === 'string' ? err.stdout : '';
-  }
-  for (const line of text.split('\n')) {
-    const m = line.match(/^\s*(\d+)\s+(.*)$/);
-    if (m) commands.set(Number(m[1]), m[2]);
-  }
-  return commands;
+// Command line of each live claude session, read once per session file. A process keeps its argv,
+// and on Windows one read starts PowerShell (about a second), so pbridge tui does not read it on every
+// refresh. The key holds startedAt so a pid reused by a later session is read again.
+const claudeCommandCache = new Map();
+function readClaudeCommands(records) {
+  const keyOf = (r) => `${r.pid}:${r.data.startedAt ?? r.mtimeMs}`;
+  const live = records.filter((r) => r.alive && r.pid);
+  const missing = live.filter((r) => !claudeCommandCache.has(keyOf(r)));
+  const read = readCommandLines(missing.map((r) => r.pid));
+  for (const r of missing) claudeCommandCache.set(keyOf(r), read.get(r.pid) ?? null);
+  const liveKeys = new Set(live.map(keyOf));
+  for (const key of claudeCommandCache.keys()) if (!liveKeys.has(key)) claudeCommandCache.delete(key);
+  return new Map(live.map((r) => [r.pid, claudeCommandCache.get(keyOf(r))]));
 }
 
 // The value of --settings in a claude command line. A path with spaces is cut at the first space.
@@ -399,7 +392,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
 
   // provider · model · effort of a cc row. The --settings profile comes from the argv of a running
   // claude process, so a row whose process has exited shows the provider only for claude-* models.
-  const commands = readProcessCommands(liveSessions.filter((r) => r.alive).map((r) => r.pid));
+  const commands = readClaudeCommands(liveSessions);
   const modelFields = (sid, pid) => {
     const { model, effort } = readClaudeRequestModel(transcripts?.get(sid) || null);
     return { provider: claudeProviderName(claudeSettingsArg(commands.get(pid)), model), model, effort };

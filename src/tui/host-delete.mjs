@@ -7,6 +7,7 @@ import { cardsDir, cardsOfServiceSession, isRunningState, setCardsArchived } fro
 import { isProcessAlive } from '../config.mjs'
 import { callRpc, isDaemonRunning } from '../client/rpc.mjs'
 import { AGY_CONVERSATION_EXTS, findCodexSessionFiles } from '../runtime/host-discovery.mjs'
+import { TERMINATION_NAME, readFileHolders, readProcessName, requestTermination } from '../runtime/processes.mjs'
 import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
 import { StateDB } from '../storage/db.mjs'
 import { assertSafeId, resolveInside } from '../paths.mjs'
@@ -14,16 +15,9 @@ import { assertSafeId, resolveInside } from '../paths.mjs'
 // TUI 의 [x] 삭제는 두 단계다. planPeerDeletion 이 지울 파일 · 종료할 프로세스 · 실행할 명령을 단계 목록으로 만들고,
 // 확인 화면이 그 목록을 보여 준 뒤, executeDeletionPlan 이 같은 목록을 실행한다. 보여 준 것과 실행하는 것이 같다.
 
-const processName = (pid) => {
-  if (process.platform == 'win32') return null
-  const res = spawnSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 1000 })
-  if (res.error || res.status != 0) return null
-  return res.stdout.trim() || null
-}
-
 const killStep = (pid, label) => {
   if (!Number.isInteger(pid) || pid <= 0 || pid == process.pid || !isProcessAlive(pid)) return []
-  return [{ kind: 'kill', pid, label, name: processName(pid) }]
+  return [{ kind: 'kill', pid, label, name: readProcessName(pid) }]
 }
 
 const rmStep = (target, recursive = false) => (fs.existsSync(target) ? [{ kind: 'rm', path: target, recursive }] : [])
@@ -114,13 +108,8 @@ const claudeSteps = (peer, config) => [
 ]
 
 const lockHolderSteps = (lockPath) => {
-  if (process.platform == 'win32' || !fs.existsSync(lockPath)) return []
-  const res = spawnSync('lsof', ['-t', lockPath], { encoding: 'utf8', timeout: 1000 })
-  if (res.error || !res.stdout) return []
-  return res.stdout
-    .split(/\r?\n/)
-    .map((line) => Number(line.trim()))
-    .flatMap((pid) => killStep(pid, `holder of ${path.basename(lockPath)}`))
+  if (!fs.existsSync(lockPath)) return []
+  return readFileHolders(lockPath).flatMap((pid) => killStep(pid, `holder of ${path.basename(lockPath)}`))
 }
 
 const antigravitySteps = (peer, config) => {
@@ -191,7 +180,7 @@ const shortPath = (p) => (p.startsWith(home) ? `~${p.slice(home.length)}` : p)
 export const describeStep = (step) => {
   if (step.kind == 'broker-close') return `close broker peer ${step.peer_id}`
   if (step.kind == 'broker-mark-deleted') return `mark broker peer ${step.peer_id} deleted`
-  if (step.kind == 'kill') return `SIGTERM pid ${step.pid}${step.name ? ` (${step.name})` : ''}: ${step.label}`
+  if (step.kind == 'kill') return `${TERMINATION_NAME} pid ${step.pid}${step.name ? ` (${step.name})` : ''}: ${step.label}`
   if (step.kind == 'run') return `run ${step.argv.join(' ')}`
   if (step.kind == 'rm') return `delete ${shortPath(step.path)}${step.recursive ? '/ (directory)' : ''}`
   if (step.kind == 'write-json') return `rewrite ${shortPath(step.path)}: ${step.label}`
@@ -227,12 +216,8 @@ const executeStep = async (step, { config }) => {
     return
   }
   if (step.kind == 'kill') {
-    try {
-      process.kill(step.pid, 'SIGTERM')
-    } catch (err) {
-      // 계획한 뒤 이미 끝난 프로세스만 넘긴다. 권한 없음(EPERM)은 그대로 알린다
-      if (err.code != 'ESRCH') throw err
-    }
+    // 계획한 뒤 이미 끝난 프로세스는 넘기고, 권한 없음은 throw 한다
+    requestTermination(step.pid)
     return
   }
   if (step.kind == 'run') {

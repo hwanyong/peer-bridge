@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureHomeDir, getConfig, isProcessAlive } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
+import { requestTermination } from '../runtime/processes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
@@ -210,8 +211,7 @@ export async function stopDaemon(options = {}) {
     const pid = Number(fs.readFileSync(config.pidPath, 'utf8').trim());
     if (pid && isProcessAlive(pid)) {
       try {
-        if (process.platform === 'win32') process.kill(pid);
-        else process.kill(pid, 'SIGTERM');
+        requestTermination(pid);
       } catch {
         // ignore
       }

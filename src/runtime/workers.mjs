@@ -5,6 +5,7 @@ import path from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
+import { terminateChild } from './processes.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs';
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
@@ -142,7 +143,7 @@ class BaseStreamWorker extends EventEmitter {
 
     if (!graceful && !this.closed) {
       try {
-        this.proc.kill('SIGTERM');
+        terminateChild(this.proc, 'SIGTERM');
       } catch {
         // ignore
       }
@@ -152,7 +153,7 @@ class BaseStreamWorker extends EventEmitter {
       ]);
       if (!termed && !this.closed) {
         try {
-          this.proc.kill('SIGKILL');
+          terminateChild(this.proc, 'SIGKILL');
         } catch {
           // ignore
         }
@@ -446,7 +447,7 @@ export class CodexExecWorker extends EventEmitter {
 
         const timer = setTimeout(() => {
           try {
-            proc.kill('SIGTERM');
+            terminateChild(proc, 'SIGTERM');
           } catch {
             // ignore
           }
@@ -486,7 +487,7 @@ export class CodexExecWorker extends EventEmitter {
               reconnectErrors++;
               if (reconnectErrors >= 3) {
                 try {
-                  proc.kill('SIGTERM');
+                  terminateChild(proc, 'SIGTERM');
                 } catch {
                   // ignore
                 }
@@ -544,7 +545,7 @@ export class CodexExecWorker extends EventEmitter {
     this.activeProc = null;
     if (proc && !proc.killed) {
       try {
-        proc.kill('SIGTERM');
+        terminateChild(proc, 'SIGTERM');
       } catch {
         // ignore
       }

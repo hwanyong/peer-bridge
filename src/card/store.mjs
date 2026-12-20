@@ -1,9 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
+import { readCommandLines } from '../runtime/processes.mjs'
 
 // pbridge card 의 파일. 형식은 skill-kanban 저장소 docs/executor-contract.md(실행기 상태 계약 v1)를 따른다.
 //   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · profile · betweenTurns 등)
@@ -117,19 +118,38 @@ const readAllStates = (dir) => {
     })
 }
 
-// pid 가 남은 상태 파일은 다른 프로세스의 pid 일 수 있으므로, 명령줄에 sessionId 가 있어야 이 카드의 감독 프로세스다
-export const isSupervisorAlive = (pid, sessionId) => {
-  if (!isProcessAlive(pid)) return false
-  if (process.platform == 'win32') return true
-  const ps = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' })
-  return ps.status == 0 && ps.stdout.includes(sessionId)
+// 감독 프로세스로 확인한 pid 와 sessionId. 프로세스가 살아 있는 동안에는 그 pid 가 다른 프로세스로 바뀌지 않으므로,
+// 끝난 것을 볼 때까지 명령줄을 다시 읽지 않는다(Windows 는 읽을 때마다 PowerShell 을 띄운다). 감독 프로세스가 끝나고
+// 다음 확인 전에 그 pid 를 다른 프로세스가 받으면 이 확인은 그것을 놓친다
+const confirmedSupervisors = new Set()
+
+// pid 가 남은 상태 파일은 다른 프로세스의 pid 일 수 있으므로, 명령줄에 sessionId 가 있어야 이 카드의 감독 프로세스다.
+// commands 는 readCommandLines 의 결과다. 여러 카드를 볼 때 한 번에 읽어 넘긴다
+export const isSupervisorAlive = (pid, sessionId, commands = null) => {
+  const key = `${pid}:${sessionId}`
+  if (!isProcessAlive(pid)) {
+    confirmedSupervisors.delete(key)
+    return false
+  }
+  if (confirmedSupervisors.has(key)) return true
+  const confirmed = ((commands ?? readCommandLines([pid])).get(pid) ?? '').includes(sessionId)
+  if (confirmed) confirmedSupervisors.add(key)
+  return confirmed
 }
+
+// 이 호스트의 항목 중 아직 확인하지 않은 살아 있는 pid 의 명령줄을 한 번에 읽는다
+const readSupervisorCommands = (entries) =>
+  readCommandLines(
+    entries
+      .filter((e) => isThisHost(e.host) && isProcessAlive(e.pid) && !confirmedSupervisors.has(`${e.pid}:${e.sessionId}`))
+      .map((e) => e.pid),
+  )
 
 // 목록에 낼 상태(계약 3절). 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
 // 그래도 working · idle 이면 failed · error · process_gone 이다. 다른 기계의 항목은 적힌 그대로 낸다. 파일은 바꾸지 않는다.
-export const observedState = (dir, entry) => {
+export const observedState = (dir, entry, commands = null) => {
   if (!isThisHost(entry.host)) return entry
-  if (isSupervisorAlive(entry.pid, entry.sessionId)) return entry
+  if (isSupervisorAlive(entry.pid, entry.sessionId, commands)) return entry
   const current = isRunningState(entry.state) ? readState(dir, entry.sessionId) : entry
   if (!isRunningState(current.state)) return { ...current, pid: null, status: null }
   return { ...current, pid: null, status: null, state: 'failed', exitReason: 'error', detail: 'process_gone' }
@@ -161,11 +181,14 @@ const contractEntry = (e) => ({
 })
 
 // 상태 파일의 항목을 observedState 로 고쳐 startedAt 내림차순으로 낸다. archivedAt 처럼 계약 밖의 필드도 담는다
-export const listCardStates = (dir, { all = false } = {}) =>
-  readAllStates(dir)
-    .map((entry) => observedState(dir, entry))
+export const listCardStates = (dir, { all = false } = {}) => {
+  const entries = readAllStates(dir)
+  const commands = readSupervisorCommands(entries)
+  return entries
+    .map((entry) => observedState(dir, entry, commands))
     .filter((entry) => all || isRunningState(entry.state))
     .sort((a, b) => b.startedAt - a.startedAt)
+}
 
 // all 이 아니면 끝나지 않은 항목(state working · idle)만. 끝난 항목은 지우지 않는다(계약 2절).
 export const listCards = (dir, opts) => listCardStates(dir, opts).map(contractEntry)
@@ -185,7 +208,8 @@ export const cardsOfServiceSession = (dir, id) => {
   const cards = card.serviceSessionId
     ? readAllStates(dir).filter((s) => s.service == card.service && s.serviceSessionId == card.serviceSessionId)
     : [card]
-  return cards.map((entry) => observedState(dir, entry))
+  const commands = readSupervisorCommands(cards)
+  return cards.map((entry) => observedState(dir, entry, commands))
 }
 
 // pbridge tui 에서 카드 세션을 숨기거나(archived true) 다시 보이게 한다(false). 같은 서비스 세션을 쓰는 카드를 함께 바꾼다.
