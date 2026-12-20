@@ -49,8 +49,3 @@ jobs:
       - name: Run the release check (packed tarball, spawn arguments, --json through a pipe)
         run: npm run release:check
 
-      # 임시: windows-powershell-host 브랜치에서만 쓴다. main 에 합치기 전에 지운다
-      - name: Measure PowerShell per call and in a running host
-        if: always()
-        run: node tools/powershell-probe.mjs
-
