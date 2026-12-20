@@ -34,6 +34,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
 import { resolveAgyModels } from '../src/protocol.mjs'
+import { readOtherReaders } from '../src/runtime/file-access.mjs'
 import { resolveSpawnTarget } from '../src/runtime/spawn-target.mjs'
 import { systemExe } from '../src/runtime/windows-tools.mjs'
 
@@ -345,10 +346,43 @@ const checkReusedPid = () => {
 }
 
 // 다른 사용자가 읽을 수 있게 하는 방법: macOS · Linux 는 mode 644, Windows 는 Users(S-1-5-32-545)에 읽기 권한
-const openToOthers = (file) => {
-  if (process.platform != 'win32') return fs.chmodSync(file, 0o644)
-  const res = spawnSync(systemExe('icacls.exe'), [file, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
-  if (res.status != 0) throw new Error(`icacls ${file} /grant 가 종료 코드 ${res.status} 로 끝났다: ${res.stdout}${res.stderr}`)
+// 파일 · 폴더를 다른 사용자도 읽게 한다. Windows 는 Users(S-1-5-32-545)에 읽기를 주고, 폴더면 그 아래가 물려받게 한다((OI)(CI))
+const openToOthers = (target) => {
+  const isDir = fs.statSync(target).isDirectory()
+  if (process.platform != 'win32') return fs.chmodSync(target, isDir ? 0o755 : 0o644)
+  const grant = isDir ? '*S-1-5-32-545:(OI)(CI)(R)' : '*S-1-5-32-545:(R)'
+  const res = spawnSync(systemExe('icacls.exe'), [target, '/grant', grant], { encoding: 'utf8' })
+  if (res.status != 0) throw new Error(`icacls ${target} /grant 가 종료 코드 ${res.status} 로 끝났다: ${res.stdout}${res.stderr}`)
+}
+
+// pbridge 가 처음 만든 PBRIDGE_HOME 과 그 아래 cards 폴더를 다른 사용자가 읽지 못한다. 상위 폴더를 다른 사용자가 읽을 수 있어도 같다.
+// macOS · Linux 는 mode 0700 이다. Windows 의 mkdir 은 상위 폴더의 ACL 을 물려받으므로 pbridge 가 상속을 끊어야 한다.
+// daemon start 와 card launch 가 각각 home 을 처음 만드는 경우를 본다
+const checkHomeAccess = async () => {
+  const shared = dir('shared')
+  openToOthers(shared)
+  const promptFile = path.join(root, 'prompt.md')
+  fs.writeFileSync(promptFile, 'release check\n')
+  const cases = [
+    ['daemon-start', ['daemon', 'start', '--json']],
+    ['card-launch', ['card', 'launch', '--service', 'codex', '--name', 'rc-home', '--prompt-file', promptFile, '--cwd', proj, '--json']],
+  ]
+  for (const [label, args] of cases) {
+    const home = path.join(shared, label)
+    const caseEnv = { ...env, PBRIDGE_HOME: home }
+    const caseRun = (caseArgs) => run(caseArgs, { env: caseEnv, cwd: proj, encoding: 'utf8', timeout: 120_000 })
+    const res = caseRun(args)
+    const deadline = Date.now() + CARD_END_WAIT_MS
+    while (label == 'card-launch' && Date.now() < deadline && parsedJson(caseRun(['cards', '--json']).stdout)?.length != 0) await sleep(500)
+    const dirs = [home, path.join(home, 'cards')].filter((d) => fs.existsSync(d))
+    const readers = dirs.map((d) => [path.basename(d), readOtherReaders(d)])
+    report(
+      `${label.replace('-', ' ')} 가 처음 만든 PBRIDGE_HOME 을 다른 사용자가 읽지 못한다`,
+      res.status == 0 && readers.every(([, list]) => list.length == 0),
+      `종료 코드 ${res.status} · ${readers.map(([name, list]) => `${name}: ${list.join(', ') || '없음'}`).join(' · ') || firstLine(res.stderr)}`,
+    )
+    if (label == 'daemon-start') caseRun(['daemon', 'stop'])
+  }
 }
 
 const checkEnvJson = () => {
@@ -485,6 +519,7 @@ const main = async () => {
   await checkSpawnArgs()
   await checkPaneClose()
   await checkAgyPresenceLock()
+  await checkHomeAccess()
   if (!(await fillCardStore())) return
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
   await checkCardStop()
