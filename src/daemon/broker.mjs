@@ -28,7 +28,8 @@ import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
 import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
-import { MockStreamWorker, createHeadlessWorker, killTmuxPane, spawnTmuxPane } from '../runtime/workers.mjs';
+import { MockStreamWorker, createHeadlessWorker } from '../runtime/workers.mjs';
+import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { resolveTarget } from './resolver.mjs';
 
@@ -1214,7 +1215,7 @@ export class PeerBroker extends EventEmitter {
       };
     }
 
-    // mode === 'pane' (tmux)
+    // mode === 'pane' (tmux · Windows Terminal: runtime/panes.mjs)
     let args = [];
     let bin = this.config.claudeBin;
     if (runtime === 'agy') {
@@ -1247,8 +1248,8 @@ export class PeerBroker extends EventEmitter {
         ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
       ];
     }
-    const pane = await spawnTmuxPane({
-      tmuxBin: this.config.tmuxBin,
+    const { pane, metadata: paneMetadata } = await openPane({
+      config: this.config,
       runtime,
       bin,
       args,
@@ -1258,7 +1259,7 @@ export class PeerBroker extends EventEmitter {
     });
     peer = this.db.updatePeerState(peer.peer_id, 'idle', {
       pane_id: pane.paneId,
-      metadata: { ...peer.metadata, tmux_session: pane.tmuxSession, tmux_socket: pane.tmuxSocket },
+      metadata: { ...peer.metadata, ...paneMetadata },
     });
 
     return { peer: sanitizePeerForClient(peer), pane };
@@ -1348,14 +1349,10 @@ export class PeerBroker extends EventEmitter {
       workerStopped = true;
     }
 
-    // Close tmux pane if spawned pane
+    // Close the tmux pane or Windows Terminal tab of a spawned pane peer
     let paneClosed = false;
     if (peer.pane_id && (peer.origin === 'spawned' || force)) {
-      await killTmuxPane({
-        tmuxBin: this.config.tmuxBin,
-        paneId: peer.pane_id,
-        tmuxSocket: peer.metadata?.tmux_socket || null,
-      });
+      await closePane({ config: this.config, paneId: peer.pane_id, metadata: peer.metadata });
       paneClosed = true;
     }
 

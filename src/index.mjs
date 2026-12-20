@@ -17,9 +17,8 @@ export {
   CcStreamWorker,
   CodexExecWorker,
   MockStreamWorker,
-  spawnTmuxPane,
-  killTmuxPane,
 } from './runtime/workers.mjs';
+export { closePane, killTmuxPane, openPane, spawnTmuxPane } from './runtime/panes.mjs';
 export { WorkflowOrchestrator } from './orchestrator/workflows.mjs';
 export {
   callRpc,

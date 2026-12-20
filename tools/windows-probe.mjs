@@ -63,6 +63,10 @@ if (process.platform == 'win32') {
 holder.kill()
 
 if (process.platform == 'win32') {
+  const wt = path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps', 'wt.exe')
+  console.log(`wt.exe alias ${wt}: ${fs.existsSync(wt) ? 'exists' : 'missing'} · WT_SESSION ${process.env.WT_SESSION ?? '-'}`)
+}
+if (process.platform == 'win32') {
   const res = spawnSync(systemExe('taskkill.exe'), ['/PID', '4194300', '/T', '/F'], { encoding: 'utf8' })
   console.log(`taskkill on ended pid: 종료 코드 ${res.status} · ${(res.stdout + res.stderr).trim()}`)
 }

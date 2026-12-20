@@ -8,6 +8,7 @@ import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs';
 import { detectDefaultProjectCwd, getProjectLabel, normalizeProjectPath } from '../project.mjs';
 import { callRpc, isDaemonRunning, subscribeMonitor } from '../client/rpc.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
+import { isWindowsTerminalPane, startInWindowsTerminal } from '../runtime/panes.mjs';
 import { systemExe } from '../runtime/windows-tools.mjs';
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { describeStep, executeDeletionPlan, planPeerDeletion } from './host-delete.mjs';
@@ -34,6 +35,9 @@ function withCwdPrefix(cwd, cmd, platform = process.platform) {
 
 export function buildOpenSessionCommand(peer, { platform = process.platform } = {}) {
   if (!peer) return null;
+  // A Windows Terminal tab has no command that focuses it (wt.exe focuses tabs by index only). It is the tab
+  // titled <runtime>-<name> in the Windows Terminal window named pbridge.
+  if (peer.exec_mode === 'pane' && isWindowsTerminalPane(peer.pane_id)) return null;
 
   if (peer.exec_mode === 'pane' && peer.display_state !== 'stopped' && (peer.tmux_session || peer.pane_id)) {
     const target = peer.tmux_session
@@ -217,14 +221,8 @@ export async function collectMonitorSnapshot(config, opts = {}) {
   };
 }
 
-function launchInTmux(config, opts) {
-  if (!process.env.TMUX) {
-    const msg =
-      '--tmux-split / --tmux-popup requires an active tmux session. Run `pbridge tui` directly in a standard terminal.\n';
-    process.stderr.write(msg);
-    return { ok: false, reason: 'not_in_tmux' };
-  }
-  const forwardArgs = [config.nodeBin, PBRIDGE_BIN, 'tui'];
+function tuiForwardArgs(opts) {
+  const forwardArgs = ['tui'];
   if (opts.runtime && opts.runtime !== 'all') forwardArgs.push('--runtime', String(opts.runtime));
   if (opts.allProjects) forwardArgs.push('--all');
   if (opts.cwd) forwardArgs.push('--cwd', String(opts.cwd));
@@ -233,7 +231,37 @@ function launchInTmux(config, opts) {
     opts.hideStopped !== undefined ? Boolean(opts.hideStopped) : !opts.showHistory;
   if (!initialHideStopped) forwardArgs.push('--history');
   else forwardArgs.push('--active');
+  return forwardArgs;
+}
 
+// On Windows, --tmux-split opens the TUI in a Windows Terminal split pane beside the current one and
+// --tmux-popup in a new tab of the current window (Windows Terminal has no popup).
+async function launchInWindowsTerminal(config, opts) {
+  if (!process.env.WT_SESSION) {
+    process.stderr.write('--tmux-split / --tmux-popup on Windows requires Windows Terminal. Run `pbridge tui` directly.\n');
+    return { ok: false, reason: 'not_in_windows_terminal' };
+  }
+  const placement = opts.tmuxPopup ? ['new-tab'] : ['split-pane', '-V', '-s', '0.48'];
+  await startInWindowsTerminal({
+    config,
+    window: '0',
+    placement,
+    bin: config.nodeBin,
+    args: [PBRIDGE_BIN, ...tuiForwardArgs(opts)],
+    cwd: process.cwd(),
+  });
+  return { ok: true, status: 0 };
+}
+
+function launchInTmux(config, opts) {
+  if (process.platform === 'win32') return launchInWindowsTerminal(config, opts);
+  if (!process.env.TMUX) {
+    const msg =
+      '--tmux-split / --tmux-popup requires an active tmux session. Run `pbridge tui` directly in a standard terminal.\n';
+    process.stderr.write(msg);
+    return { ok: false, reason: 'not_in_tmux' };
+  }
+  const forwardArgs = [config.nodeBin, PBRIDGE_BIN, ...tuiForwardArgs(opts)];
   const tmuxArgs = opts.tmuxPopup
     ? ['display-popup', '-E', '-d', process.cwd(), '-w', '88%', '-h', '82%', ...forwardArgs]
     : ['split-window', '-h', '-c', process.cwd(), '-l', '48%', ...forwardArgs];

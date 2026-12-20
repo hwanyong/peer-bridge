@@ -3,7 +3,9 @@
 //
 // 이 저장소를 npm pack 한 tarball 을 임시 prefix 에 설치하고, 그 pbridge 를 다른 도구가 실행하는 방식 그대로 실행한다.
 // macOS · Linux · Windows 에서 실행한다(CI 가 세 OS 에서 실행한다). npm 은 npm run 이 넘기는 npm_execpath 로 부르므로
-// Windows 에서는 npm run release:check 로 실행한다. Windows 에는 tmux 가 없어 pane 모드 확인을 건너뛴다(README 의 OS 표).
+// Windows 에서는 npm run release:check 로 실행한다. pane 모드는 macOS · Linux 에서 tmux 로, Windows 에서는 wt.exe 대역으로
+// 본다. GitHub 의 Windows 러너에는 Windows Terminal 이 없으므로, 대역이 받은 인자대로 pane-host.mjs 를 실행한다.
+// 실제 Windows Terminal 의 탭은 이 검사가 보지 않는다.
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
@@ -12,7 +14,8 @@
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
 // 3. spawn 이 runtime(cc · agy · codex) × mode(headless · pane) 마다 model 과 effort 를 서비스 인자로 넘긴다.
-//    0.11.3 까지 pane 의 agy · cc 가 --model 을 넘기지 않았다. 그때 바꾼 플래그만 확인해서 보지 못했다
+//    0.11.3 까지 pane 의 agy · cc 가 --model 을 넘기지 않았다. 그때 바꾼 플래그만 확인해서 보지 못했다.
+//    close 가 pane 모드 peer 의 CLI 를 끝내는지도 본다
 // 4. uk · claude-peer 가 읽는 --json 출력이 spawnSync 파이프로 끝까지 오고 JSON 으로 읽힌다. 명령마다 다섯 번 받는다.
 //    v0.6.0 부터 bin/pbridge.mjs 의 process.exit 가 파이프로 받은 stdout 을 65,536 B 에서 버렸다. 출력을 파일로 받아
 //    확인해서 보지 못했다. 그래서 카드 기록을 파이프 버퍼(64 KiB)의 두 배보다 크게 만든 뒤 받는다
@@ -51,7 +54,9 @@ const SERVICE_ARGS = {
   codex: { bin: 'codex', pairs: (model, effort) => [['-m', model], ['-c', `model_reasoning_effort=${effort}`]] },
 }
 // mode 마다 다른 값을 넘긴다. 앞 mode 의 대역이 늦게 기록한 줄로 뒤 mode 가 통과하지 않게 하려는 것이다
-const MODES = process.platform == 'win32' ? ['headless'] : ['headless', 'pane']
+const MODES = ['headless', 'pane']
+// 이 이름으로 띄운 pane 의 CLI 대역은 끝나지 않고 pid 를 파일에 적는다(close 확인)
+const HOLD_NAME = 'rc-hold'
 const MODE_VALUES = {
   headless: { model: { cc: 'sonnet', agy: 'flash', codex: 'gpt-rc-headless' }, effort: 'low' },
   pane: { model: { cc: 'opus', agy: 'pro', codex: 'gpt-rc-pane' }, effort: 'high' },
@@ -100,14 +105,39 @@ const tmuxSocket = `pbrc-${process.pid}`
 // npm 이 global prefix 에 두는 실행 파일: Windows 는 prefix 바로 아래의 cmd-shim, 그 밖은 prefix/bin 의 symlink
 const pbridgeBin = process.platform == 'win32' ? path.join(prefix, 'pbridge.cmd') : path.join(prefix, 'bin', 'pbridge')
 
+const holdPidFile = path.join(root, `${HOLD_NAME}.pid`)
+
 // 받은 인자를 argv.jsonl 에 한 줄로 적는 대역 실행 파일. macOS · Linux 는 shebang 으로, Windows 는 resolveSpawnTarget 이
-// .mjs 를 node 로 실행한다
+// .mjs 를 node 로 실행한다. 인자에 HOLD_NAME 이 있으면 pid 를 적고 끝나지 않는다
 const standIn = (name) => {
   const file = path.join(binDir, `${name}.mjs`)
   const body = [
     `#!${process.execPath}`,
     "import fs from 'node:fs'",
     `fs.appendFileSync(${JSON.stringify(argvLog)}, \`\${JSON.stringify([${JSON.stringify(name)}, ...process.argv.slice(2)])}\\n\`)`,
+    `if (process.argv.includes(${JSON.stringify(HOLD_NAME)})) {`,
+    `  fs.writeFileSync(${JSON.stringify(holdPidFile)}, String(process.pid))`,
+    '  setInterval(() => {}, 1000)',
+    '}',
+    '',
+  ]
+  fs.writeFileSync(file, body.join('\n'), { mode: 0o755 })
+  return file
+}
+
+// wt.exe 대역: 인자를 argv.jsonl 에 적고, -d 다음의 폴더에서 그 뒤의 명령줄(node pane-host.mjs <spec>)을 실행하고 바로 끝난다.
+// wt.exe 처럼 \; 를 ; 로 읽는다
+const wtStandIn = () => {
+  const file = path.join(binDir, 'wt.mjs')
+  const body = [
+    `#!${process.execPath}`,
+    "import { spawn } from 'node:child_process'",
+    "import fs from 'node:fs'",
+    "const args = process.argv.slice(2).map((arg) => arg.replace(/\\\\;/g, ';'))",
+    `fs.appendFileSync(${JSON.stringify(argvLog)}, \`\${JSON.stringify(['wt', ...args])}\\n\`)`,
+    "const at = args.indexOf('-d')",
+    "const [command, ...rest] = args.slice(at + 2)",
+    "spawn(command, rest, { cwd: args[at + 1], detached: true, stdio: 'ignore' }).unref()",
     '',
   ]
   fs.writeFileSync(file, body.join('\n'), { mode: 0o755 })
@@ -127,6 +157,7 @@ const env = {
   PBRIDGE_AGY_BIN: standIn('agy'),
   PBRIDGE_CLAUDE_BIN: standIn('claude'),
   PBRIDGE_CODEX_BIN: standIn('codex'),
+  PBRIDGE_WT_BIN: wtStandIn(),
 }
 // Claude Code 세션 안에서 돌려도 그 세션의 peer 로 등록되지 않게 한다
 delete env.CLAUDE_CODE_SESSION_ID
@@ -159,7 +190,7 @@ const waitArgv = async (bin, from) => {
 }
 
 const checkSpawnArgs = async () => {
-  if (!MODES.includes('pane')) console.log('skip spawn --mode pane: Windows 에는 tmux 가 없다(pane 모드는 WSL2 에서만 쓴다)')
+  if (process.platform == 'win32') console.log('note spawn --mode pane: wt.exe 대역으로 본다(러너에 Windows Terminal 이 없다)')
   for (const mode of MODES) {
     for (const [runtime, service] of Object.entries(SERVICE_ARGS)) {
       const model = MODE_VALUES[mode].model[runtime]
@@ -356,6 +387,23 @@ const checkClaudeProvider = async () => {
   child.kill()
 }
 
+// close 가 pane 모드 peer 의 CLI 를 끝낸다. macOS · Linux 는 tmux kill-pane, Windows 는 runtime/panes.mjs 의 closePane 이다
+const checkPaneClose = async () => {
+  const name = 'close 가 pane 모드 peer 의 CLI 를 끝낸다'
+  const spawned = parsedJson(
+    pbridge(['spawn', 'cc', '--name', HOLD_NAME, '--cwd', proj, '--mode', 'pane', '--tmux-socket', tmuxSocket, '-p', 'release check', '--no-wait', '--json']).stdout,
+  )
+  const pid = await waitFile(holdPidFile)
+  if (!spawned?.peer?.handle || pid == null) {
+    report(name, false, `pane 이 시작되지 않음 · peer ${spawned?.peer?.handle} · CLI pid ${pid}`)
+    return
+  }
+  const closed = pbridge(['close', spawned.peer.handle, '--json'])
+  const left = await waitGone([pid])
+  report(name, closed.status == 0 && left.length == 0, `pane ${spawned.peer.pane_id} · close 종료 코드 ${closed.status} · CLI pid ${pid} ${left.length ? '남음' : '끝남'}`)
+  for (const leftPid of left) process.kill(leftPid, 'SIGKILL')
+}
+
 const cleanup = () => {
   run(['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
   spawnSync('tmux', ['-L', tmuxSocket, 'kill-server'], { stdio: 'ignore' })
@@ -382,6 +430,7 @@ const main = async () => {
   if (started.status != 0) return
 
   await checkSpawnArgs()
+  await checkPaneClose()
   if (!(await fillCardStore())) return
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
   await checkCardStop()

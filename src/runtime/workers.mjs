@@ -2,14 +2,11 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, execFile, execFileSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn, execFileSync } from 'node:child_process';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
 import { terminateChild } from './processes.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs';
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
-
-const execFileAsync = promisify(execFile);
 
 // Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).
 function spawnPortable(bin, args, { cwd, env, stdio = ['pipe', 'pipe', 'pipe'] }) {
@@ -646,60 +643,3 @@ export function createHeadlessWorker({
   throw new Error(`No headless worker for runtime "${runtime}"`);
 }
 
-function shellQuote(arg) {
-  return `'${String(arg).replace(/'/g, `'\\''`)}'`;
-}
-
-export async function spawnTmuxPane({ tmuxBin, runtime, bin, args, cwd, name, tmuxSocket }) {
-  const socketArgs = tmuxSocket ? ['-L', tmuxSocket] : [];
-  const cmdStr = [bin, ...args].map(shellQuote).join(' ');
-  const sessionName = 'pbridge';
-
-  const hasSession = await execFileAsync(tmuxBin, [...socketArgs, 'has-session', '-t', sessionName])
-    .then(() => true)
-    .catch(() => false);
-
-  let paneId;
-  if (!hasSession) {
-    const { stdout } = await execFileAsync(tmuxBin, [
-      ...socketArgs,
-      'new-session',
-      '-d',
-      '-s',
-      sessionName,
-      '-n',
-      `${runtime}-${name}`,
-      '-c',
-      cwd,
-      '-P',
-      '-F',
-      '#{pane_id}',
-      cmdStr,
-    ]);
-    paneId = stdout.trim();
-  } else {
-    const { stdout } = await execFileAsync(tmuxBin, [
-      ...socketArgs,
-      'new-window',
-      '-t',
-      sessionName,
-      '-n',
-      `${runtime}-${name}`,
-      '-c',
-      cwd,
-      '-P',
-      '-F',
-      '#{pane_id}',
-      cmdStr,
-    ]);
-    paneId = stdout.trim();
-  }
-
-  return { paneId, tmuxSession: sessionName, tmuxSocket: tmuxSocket || null };
-}
-
-export async function killTmuxPane({ tmuxBin, paneId, tmuxSocket }) {
-  if (!paneId) return;
-  const socketArgs = tmuxSocket ? ['-L', tmuxSocket] : [];
-  await execFileAsync(tmuxBin, [...socketArgs, 'kill-pane', '-t', paneId]).catch(() => {});
-}

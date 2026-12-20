@@ -141,6 +141,12 @@ export function getConfig(overrides = {}) {
       explicit: overrides.tmuxBin,
       envVal: process.env.PBRIDGE_TMUX_BIN,
     }),
+    // Windows 의 pane 모드가 쓰는 Windows Terminal(runtime/panes.mjs). wt.exe 는 실행 별칭(app execution alias)이라
+    // PATH 탐색(resolveRuntimeBin)의 stat 으로 파일을 확인하지 못할 수 있어 별칭의 경로를 그대로 쓴다
+    wtBin:
+      overrides.wtBin ||
+      process.env.PBRIDGE_WT_BIN ||
+      p.join(process.env.LOCALAPPDATA || p.join(os.homedir(), 'AppData', 'Local'), 'Microsoft', 'WindowsApps', 'wt.exe'),
     defaultMaxHops: Number(overrides.defaultMaxHops ?? process.env.PBRIDGE_MAX_HOPS ?? 6),
     defaultWaitTimeoutMs: Number(overrides.defaultWaitTimeoutMs ?? 600_000),
   };
