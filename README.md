@@ -2,6 +2,9 @@
 
 **English** | [한국어](README.ko.md)
 
+> [!WARNING]
+> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows ([Desktop OS Compatibility](#desktop-os-compatibility)), but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
+
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -211,11 +214,30 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 ## Desktop OS Compatibility
 
-| Operating System | IPC Transport (`pbridged`) | CLI & Headless Workers | Standalone Viewer (`pbridge tui`) | Optional `tmux` Modes |
-| :--- | :--- | :---: | :---: | :---: |
-| **macOS** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | Full | Full | Supported (`--tmux-split`, `--tmux-popup`) |
-| **Linux** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | Full | Full | Supported (`--tmux-split`, `--tmux-popup`) |
-| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`) | Full (`.cmd`/`.exe`/`.mjs` aware) | Full (Windows Terminal / PowerShell) | WSL2 only |
+| Operating System | IPC Transport (`pbridged`) | Optional `tmux` Modes |
+| :--- | :--- | :--- |
+| **macOS** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
+| **Linux** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
+| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` / `.exe` / `.mjs` binaries | WSL2 only |
+
+**What CI checks.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request, with Node.js 22.13.0 (the minimum in `engines`) and the current Node.js LTS:
+
+| Check | macOS | Linux | Windows |
+| :--- | :---: | :---: | :---: |
+| `npm test`: 21 unit tests. The daemon talks over the real Unix domain socket or named pipe; the workers are stand-ins | ✓ | ✓ | ✓ |
+| `npm run release:check`: installs the packed tarball, checks the arguments `pbridge spawn` passes in headless and `tmux` pane mode, and reads every `--json` output through a pipe. `claude`, `codex` and `agy` are stand-ins that record their arguments | ✓ | ✓ | ✓ (no pane mode) |
+| The real `claude`, `codex` and `agy` | - | - | - |
+
+The runners are GitHub's `macos-latest`, `ubuntu-latest` and `windows-latest` images (`macos-26-arm64`, `ubuntu-26.04` and `windows-2025-vs2026` on 2026-12-19). Windows 10 / 11 desktop editions, other Linux distributions and Intel Macs are not run. The real CLIs need your logins, so they run only by hand: `npm run test:e2e` (Claude Code and Antigravity) and the demo recording above (macOS). peer-bridge is MIT-licensed and comes without warranty.
+
+**Windows limits.** Four checks call `ps`, `lsof`, or `perl` / `python3` `flock` on macOS and Linux and are skipped on Windows:
+
+| Where | What is missing on Windows |
+| :--- | :--- |
+| `pbridge tui`, Claude Code rows | The provider of a `--settings` profile, read from the command line of the running `claude` process. Only `claude-*` models show a provider |
+| `pbridge tui`, Antigravity rows | The presence lock check that tells a running Antigravity session from a stopped one |
+| `pbridge tui`, `[x]` delete | The process name and the processes that hold the session's lock file, shown before deleting |
+| Card sessions | The command-line check of a card's supervisor process. A live pid counts as the supervisor, so a reused pid can show an ended card as running |
 
 ---
 
@@ -234,7 +256,7 @@ No. The default zero-config installation **never touches `~/.claude/settings.jso
 Yes. `pbridged` scopes active peer uniqueness and routing by Git/project root (`cwd`). You can run `cc:reviewer` in `project-a` and `cc:reviewer` in `project-b` simultaneously on one daemon without collisions. Commands run inside `project-a` resolve `cc:reviewer` to `project-a`, while cross-project messages use `<runtime>:<project>/<name>` (e.g., `cc:project-b/reviewer`).
 
 ### Does `peer-bridge` work natively on Windows, macOS, and Linux?
-Yes. The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Only optional `tmux` pane flags require macOS, Linux, or WSL2.
+Yes, with the Windows limits and the CI coverage listed in [Desktop OS Compatibility](#desktop-os-compatibility). The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Only optional `tmux` pane flags require macOS, Linux, or WSL2.
 
 ### Does `peer-bridge` support other agent tools such as Paseo, T3, herdr, or hermes?
 Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, and `codex`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`, the `pid` of its own process), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. When the process with that `pid` ends without `peer.close`, the daemon marks the peer `closed`, so a message to a session registered again under the same name does not fail with `AMBIGUOUS_TARGET`. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).

@@ -2,6 +2,9 @@
 
 [English](README.md) | **한국어**
 
+> [!WARNING]
+> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만([데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)), Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
+
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -181,11 +184,30 @@ npm start            # node src/main.mjs 와 같습니다
 
 ## 데스크탑 OS 지원 현황
 
-| 운영체제 | IPC 전송 계층 (`pbridged`) | CLI & 헤드리스 워커 | 독립 뷰어 (`pbridge tui`) | `tmux` 부가 옵션 |
-| :--- | :--- | :---: | :---: | :---: |
-| **macOS** | Unix Socket (`~/.peer-bridge/broker.sock`) | 완전 지원 | 완전 지원 | 지원 (`--tmux-split`, `--tmux-popup`) |
-| **Linux** | Unix Socket (`~/.peer-bridge/broker.sock`) | 완전 지원 | 완전 지원 | 지원 (`--tmux-split`, `--tmux-popup`) |
-| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`) | 완전 지원 (`.cmd`/`.exe`/`.mjs` 자동 처리) | 완전 지원 (Windows Terminal / PowerShell) | WSL2 전용 |
+| 운영체제 | IPC 전송 계층 (`pbridged`) | `tmux` 부가 옵션 |
+| :--- | :--- | :--- |
+| **macOS** | Unix Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
+| **Linux** | Unix Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
+| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` · `.exe` · `.mjs` 실행 파일 | WSL2 전용 |
+
+**CI 가 확인하는 것.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 은 `main` 에 push 할 때와 pull request 마다 Node.js 22.13.0(`engines` 의 최소 판본)과 현재 Node.js LTS 로 실행됩니다.
+
+| 검사 | macOS | Linux | Windows |
+| :--- | :---: | :---: | :---: |
+| `npm test`: 단위 테스트 21개. 데몬은 실제 Unix 도메인 소켓 · Named Pipe 로 통신하고 worker 는 대역입니다 | ✓ | ✓ | ✓ |
+| `npm run release:check`: 패킹한 tarball 을 설치하고, `pbridge spawn` 이 헤드리스 · `tmux` pane 모드에서 넘기는 인자를 확인하고, 모든 `--json` 출력을 파이프로 받아 읽습니다. `claude` · `codex` · `agy` 는 받은 인자를 기록하는 대역입니다 | ✓ | ✓ | ✓ (pane 모드 제외) |
+| 실제 `claude` · `codex` · `agy` | - | - | - |
+
+러너는 GitHub 의 `macos-latest` · `ubuntu-latest` · `windows-latest` 이미지입니다(2026-12-19 기준 `macos-26-arm64` · `ubuntu-26.04` · `windows-2025-vs2026`). Windows 10 / 11 데스크톱판, 다른 Linux 배포판, Intel Mac 은 실행하지 않습니다. 실제 CLI 는 로그인이 필요해 손으로만 실행합니다: `npm run test:e2e`(Claude Code · Antigravity)와 위의 데모 녹화(macOS). peer-bridge 는 MIT 라이선스이며 보증하지 않습니다.
+
+**Windows 의 제한.** macOS · Linux 에서 `ps` · `lsof` · `perl` / `python3` 의 `flock` 을 호출하는 확인 네 가지를 Windows 에서는 건너뜁니다.
+
+| 자리 | Windows 에서 빠지는 것 |
+| :--- | :--- |
+| `pbridge tui` 의 Claude Code 행 | 실행 중인 `claude` 프로세스의 명령줄에서 읽는 `--settings` 프로필의 provider. `claude-*` 모델만 provider 가 보입니다 |
+| `pbridge tui` 의 Antigravity 행 | 실행 중인 Antigravity 세션과 멈춘 세션을 가르는 presence lock 확인 |
+| `pbridge tui` 의 `[x]` 삭제 | 지우기 전에 보여 주는 프로세스 이름과 세션 잠금 파일을 쥔 프로세스 |
+| 카드 세션 | 카드 감독 프로세스의 명령줄 확인. 살아 있는 pid 를 감독 프로세스로 보므로, pid 가 재사용되면 끝난 카드가 실행 중으로 보일 수 있습니다 |
 
 ---
 

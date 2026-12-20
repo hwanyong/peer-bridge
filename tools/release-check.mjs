@@ -2,6 +2,8 @@
 // 릴리스 전 검사(npm run release:check). 종료 코드가 0 이 아니면 릴리스하지 않는다.
 //
 // 이 저장소를 npm pack 한 tarball 을 임시 prefix 에 설치하고, 그 pbridge 를 다른 도구가 실행하는 방식 그대로 실행한다.
+// macOS · Linux · Windows 에서 실행한다(CI 가 세 OS 에서 실행한다). npm 은 npm run 이 넘기는 npm_execpath 로 부르므로
+// Windows 에서는 npm run release:check 로 실행한다. Windows 에는 tmux 가 없어 pane 모드 확인을 건너뛴다(README 의 OS 표).
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
@@ -20,6 +22,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
 import { resolveAgyModels } from '../src/protocol.mjs'
+import { resolveSpawnTarget } from '../src/runtime/spawn-target.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PIPE_BUFFER = 65_536
@@ -37,6 +40,7 @@ const SERVICE_ARGS = {
   codex: { bin: 'codex', pairs: (model, effort) => [['-m', model], ['-c', `model_reasoning_effort=${effort}`]] },
 }
 // mode 마다 다른 값을 넘긴다. 앞 mode 의 대역이 늦게 기록한 줄로 뒤 mode 가 통과하지 않게 하려는 것이다
+const MODES = process.platform == 'win32' ? ['headless'] : ['headless', 'pane']
 const MODE_VALUES = {
   headless: { model: { cc: 'sonnet', agy: 'flash', codex: 'gpt-rc-headless' }, effort: 'low' },
   pane: { model: { cc: 'opus', agy: 'pro', codex: 'gpt-rc-pane' }, effort: 'high' },
@@ -81,28 +85,30 @@ const proj = dir('p')
 const prefix = dir('n')
 const binDir = dir('b')
 const argvLog = path.join(root, 'argv.jsonl')
-const recorder = path.join(binDir, 'record-argv.mjs')
 const tmuxSocket = `pbrc-${process.pid}`
-const pbridgeBin = path.join(prefix, 'bin', 'pbridge')
+// npm 이 global prefix 에 두는 실행 파일: Windows 는 prefix 바로 아래의 cmd-shim, 그 밖은 prefix/bin 의 symlink
+const pbridgeBin = process.platform == 'win32' ? path.join(prefix, 'pbridge.cmd') : path.join(prefix, 'bin', 'pbridge')
 
-fs.writeFileSync(
-  recorder,
-  [
-    "import fs from 'node:fs'",
-    'const [log, name, ...args] = process.argv.slice(2)',
-    'fs.appendFileSync(log, `${JSON.stringify([name, ...args])}\\n`)',
-    '',
-  ].join('\n'),
-)
+// 받은 인자를 argv.jsonl 에 한 줄로 적는 대역 실행 파일. macOS · Linux 는 shebang 으로, Windows 는 resolveSpawnTarget 이
+// .mjs 를 node 로 실행한다
 const standIn = (name) => {
-  const file = path.join(binDir, name)
-  fs.writeFileSync(file, `#!/bin/sh\nexec '${process.execPath}' '${recorder}' '${argvLog}' ${name} "$@"\n`, { mode: 0o755 })
+  const file = path.join(binDir, `${name}.mjs`)
+  const body = [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'",
+    `fs.appendFileSync(${JSON.stringify(argvLog)}, \`\${JSON.stringify([${JSON.stringify(name)}, ...process.argv.slice(2)])}\\n\`)`,
+    '',
+  ]
+  fs.writeFileSync(file, body.join('\n'), { mode: 0o755 })
   return file
 }
 
+// Windows 의 os.homedir() 는 HOME 이 아니라 USERPROFILE 을 읽는다
+const userHome = dir('u')
 const env = {
   ...process.env,
-  HOME: dir('u'),
+  HOME: userHome,
+  USERPROFILE: userHome,
   PBRIDGE_HOME: home,
   PBRIDGE_CLAUDE_DIR: dir('c'),
   PBRIDGE_CODEX_DIR: dir('x'),
@@ -115,8 +121,16 @@ const env = {
 delete env.CLAUDE_CODE_SESSION_ID
 delete env.PBRIDGE_PEER_NAME
 
-const npm = (args) => spawnSync('npm', args, { cwd: REPO, encoding: 'utf8' })
-const pbridge = (args) => spawnSync(pbridgeBin, args, { env, cwd: proj, encoding: 'utf8', timeout: 120_000 })
+const npm = (args) => {
+  const cli = process.env.npm_execpath
+  if (cli?.endsWith('.js')) return spawnSync(process.execPath, [cli, ...args], { cwd: REPO, encoding: 'utf8' })
+  return spawnSync('npm', args, { cwd: REPO, encoding: 'utf8' })
+}
+const run = (args, options) => {
+  const target = resolveSpawnTarget(pbridgeBin, args)
+  return spawnSync(target.command, target.args, options)
+}
+const pbridge = (args) => run(args, { env, cwd: proj, encoding: 'utf8', timeout: 120_000 })
 
 const readArgv = () =>
   fs.existsSync(argvLog)
@@ -134,7 +148,8 @@ const waitArgv = async (bin, from) => {
 }
 
 const checkSpawnArgs = async () => {
-  for (const mode of Object.keys(MODE_VALUES)) {
+  if (!MODES.includes('pane')) console.log('skip spawn --mode pane: Windows 에는 tmux 가 없다(pane 모드는 WSL2 에서만 쓴다)')
+  for (const mode of MODES) {
     for (const [runtime, service] of Object.entries(SERVICE_ARGS)) {
       const model = MODE_VALUES[mode].model[runtime]
       const effort = MODE_VALUES[mode].effort
@@ -191,7 +206,7 @@ const checkPipeOutput = ({ args, reader, large, exits = [0] }) => {
 }
 
 const cleanup = () => {
-  spawnSync(pbridgeBin, ['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
+  run(['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
   spawnSync('tmux', ['-L', tmuxSocket, 'kill-server'], { stdio: 'ignore' })
   if (failures.length == 0) fs.rmSync(root, { recursive: true, force: true })
   else console.log(`임시 폴더를 남겼다: ${root}`)
