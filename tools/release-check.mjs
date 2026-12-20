@@ -7,7 +7,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 네 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 다섯 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
 // 3. spawn 이 runtime(cc · agy · codex) × mode(headless · pane) 마다 model 과 effort 를 서비스 인자로 넘긴다.
@@ -15,6 +15,8 @@
 // 4. uk · claude-peer 가 읽는 --json 출력이 spawnSync 파이프로 끝까지 오고 JSON 으로 읽힌다. 명령마다 다섯 번 받는다.
 //    v0.6.0 부터 bin/pbridge.mjs 의 process.exit 가 파이프로 받은 stdout 을 65,536 B 에서 버렸다. 출력을 파일로 받아
 //    확인해서 보지 못했다. 그래서 카드 기록을 파이프 버퍼(64 KiB)의 두 배보다 크게 만든 뒤 받는다
+// 5. card stop 이 서비스 프로세스까지 끝내고 state 를 stopped 로 적는다. Windows 의 process.kill 은 SIGTERM 핸들러를
+//    거치지 않고 감독 프로세스만 끝내므로 서비스 프로세스가 남는지 본다
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -32,6 +34,8 @@ const CARD_COPIES = 250
 // 대역 실행 파일이 인자를 기록할 때까지 기다리는 시간. pane 은 tmux 가 창을 띄운 뒤에 실행한다
 const ARGV_WAIT_MS = 20_000
 const CARD_END_WAIT_MS = 30_000
+// card stop 이 끝난 뒤 서비스 프로세스가 사라질 때까지 기다리는 시간
+const STOP_GONE_WAIT_MS = 10_000
 
 // 서비스마다 model · effort 를 넘기는 인자(docs/03-interface-spec.md §5.1 · §5.4)
 const SERVICE_ARGS = {
@@ -205,6 +209,49 @@ const checkPipeOutput = ({ args, reader, large, exits = [0] }) => {
   report(`pbridge ${args.join(' ')} 이 파이프로 끝까지 오고 JSON 으로 읽힌다`, complete && bigEnough, detail)
 }
 
+const isGone = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (err) {
+    return err.code == 'ESRCH'
+  }
+}
+
+// card stop 이 감독 프로세스와 함께 서비스 프로세스를 끝내고 state 를 stopped 로 적는다.
+// 서비스 대역은 자기 pid 를 파일에 적고 끝나지 않는다(턴이 끝나지 않는 서비스)
+const checkCardStop = async () => {
+  const pidFile = path.join(root, 'slow-codex.pid')
+  const slow = path.join(binDir, 'slow-codex.mjs')
+  const body = [
+    `#!${process.execPath}`,
+    "import fs from 'node:fs'",
+    `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+    'setInterval(() => {}, 1000)',
+    '',
+  ]
+  fs.writeFileSync(slow, body.join('\n'), { mode: 0o755 })
+  const promptFile = path.join(root, 'prompt.md')
+  const launched = run(
+    ['card', 'launch', '--service', 'codex', '--name', 'rc-stop', '--prompt-file', promptFile, '--cwd', proj, '--json'],
+    { env: { ...env, PBRIDGE_CODEX_BIN: slow }, cwd: proj, encoding: 'utf8', timeout: 120_000 },
+  )
+  const card = parsedJson(launched.stdout)
+  const deadline = Date.now() + ARGV_WAIT_MS
+  while (!fs.existsSync(pidFile) && Date.now() < deadline) await sleep(250)
+  if (!card?.sessionId || !fs.existsSync(pidFile)) {
+    report('card stop 이 서비스 프로세스를 끝내고 stopped 를 적는다', false, `서비스 대역이 시작되지 않음 · launch 종료 코드 ${launched.status}`)
+    return
+  }
+  const servicePid = Number(fs.readFileSync(pidFile, 'utf8'))
+  const stopped = parsedJson(pbridge(['card', 'stop', card.sessionId, '--json']).stdout)
+  const goneBy = Date.now() + STOP_GONE_WAIT_MS
+  while (!isGone(servicePid) && Date.now() < goneBy) await sleep(250)
+  const gone = isGone(servicePid)
+  report('card stop 이 서비스 프로세스를 끝내고 stopped 를 적는다', stopped?.state == 'stopped' && gone, `state ${stopped?.state} · 서비스 pid ${servicePid} ${gone ? '끝남' : '남음'}`)
+  if (!gone) process.kill(servicePid, 'SIGKILL')
+}
+
 const cleanup = () => {
   run(['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
   spawnSync('tmux', ['-L', tmuxSocket, 'kill-server'], { stdio: 'ignore' })
@@ -233,6 +280,7 @@ const main = async () => {
   await checkSpawnArgs()
   if (!(await fillCardStore())) return
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
+  await checkCardStop()
 }
 
 process.once('exit', cleanup)
