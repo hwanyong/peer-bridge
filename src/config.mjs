@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { restrictToOwner } from './runtime/file-access.mjs';
 
 export function isNamedPipePath(sockPath) {
   return (
@@ -152,8 +153,12 @@ export function getConfig(overrides = {}) {
   };
 }
 
+// PBRIDGE_HOME 을 처음 만들 때만 실행 중인 사용자만 쓰게 한다(runtime/file-access.mjs 의 restrictToOwner).
+// 이미 있는 폴더의 권한은 바꾸지 않는다
 export function ensureHomeDir(homeDir) {
+  if (fs.existsSync(homeDir)) return;
   fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  restrictToOwner(homeDir);
 }
 
 export function isProcessAlive(pid) {

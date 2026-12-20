@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ensureHomeDir } from '../config.mjs'
 import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
 import {
   CARD_EXECUTOR,
@@ -224,6 +225,7 @@ const logTail = (dir, sessionId) => {
 // 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 반환한다
 const launch = async (flags, config) => {
   const opts = launchOptions(flags, config)
+  ensureHomeDir(config.homeDir)
   ensureCardsDir(opts.dir)
   const sessionId = newSessionId(opts.dir)
   const state = {

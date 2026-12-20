@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import { parseJsonArray, runPowerShell, runPowerShellAsync } from './windows-tools.mjs'
+import { parseJsonArray, runPowerShell, runPowerShellAsync, systemExe } from './windows-tools.mjs'
 
 // 파일을 실행 중인 사용자 밖의 누가 읽을 수 있는지. 비밀 값을 담은 파일(card launch 의 --env-json)을 받기 전에 본다.
 // 반환값은 읽을 수 있는 쪽의 이름 목록이고, 빈 배열이면 실행 중인 사용자만 읽을 수 있다.
@@ -19,6 +19,27 @@ $rows = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityI
   try { $sid.Translate([System.Security.Principal.NTAccount]).Value } catch { $sid.Value }
 })
 ConvertTo-Json -Compress -InputObject @($rows | Select-Object -Unique)`
+
+// 실행 중인 사용자의 SID. whoami /user /fo csv /nh 의 출력은 "<도메인>\<이름>","S-1-5-21-…" 한 줄이다
+const readCurrentUserSid = () => {
+  const res = spawnSync(systemExe('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true })
+  const sid = /"(S-1-[\d-]+)"/.exec(res.stdout ?? '')?.[1]
+  if (!sid) throw new Error(`whoami /user did not give a SID: ${res.error?.message ?? res.stdout}`)
+  return sid
+}
+
+// 폴더를 실행 중인 사용자만 쓰게 한다. macOS · Linux 는 mode 0700 이다.
+// Windows 의 mkdir 은 mode 를 쓰지 않고 상위 폴더의 ACL 을 물려받는다. 그래서 상속을 끊고(/inheritance:r) 실행 중인 사용자 ·
+// SYSTEM(S-1-5-18) · Administrators(S-1-5-32-544)에만 모든 권한을 준다. root 가 모든 파일을 읽는 POSIX 와 같은 범위다.
+// (OI)(CI) 로 그 아래 파일 · 폴더가 이 ACL 을 물려받는다. ACL 을 바꾸지 못하면 예외를 던진다
+export const restrictToOwner = (dir) => {
+  if (process.platform != 'win32') return fs.chmodSync(dir, 0o700)
+  const grants = [readCurrentUserSid(), 'S-1-5-18', 'S-1-5-32-544'].map((sid) => `*${sid}:(OI)(CI)F`)
+  const res = spawnSync(systemExe('icacls.exe'), [dir, '/inheritance:r', '/grant:r', ...grants], { encoding: 'utf8', windowsHide: true })
+  if (res.error || res.status != 0) {
+    throw new Error(`icacls ${dir} /inheritance:r failed: ${res.error?.message ?? `${res.stdout}${res.stderr}`.trim()}`)
+  }
+}
 
 export const readOtherReaders = (file) => {
   if (process.platform == 'win32') {

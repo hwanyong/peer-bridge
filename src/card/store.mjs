@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
+import { restrictToOwner } from '../runtime/file-access.mjs'
 import { readCommandLines } from '../runtime/processes.mjs'
 import { systemExe } from '../runtime/windows-tools.mjs'
 
@@ -67,7 +68,7 @@ export const isThisHost = (host) => host == null || host == hostId() || host == 
 
 export const ensureCardsDir = (dir) => {
   fs.mkdirSync(dir, { recursive: true, mode: DIR_MODE })
-  fs.chmodSync(dir, DIR_MODE)
+  restrictToOwner(dir)
 }
 
 // open 의 mode 는 umask 를 거치므로 fchmod 로 0600 을 맞춘다
