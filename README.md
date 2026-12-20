@@ -214,30 +214,30 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 ## Desktop OS Compatibility
 
-| Operating System | IPC Transport (`pbridged`) | Optional `tmux` Modes |
-| :--- | :--- | :--- |
-| **macOS** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
-| **Linux** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
-| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` / `.exe` / `.mjs` binaries | WSL2 only |
+| Operating System | IPC Transport (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
+| :--- | :--- | :--- | :--- |
+| **macOS** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | A `tmux` window in the session `pbridge` | `tmux split-window` / `tmux display-popup`, inside `tmux` |
+| **Linux** | Unix Domain Socket (`~/.peer-bridge/broker.sock`) | A `tmux` window in the session `pbridge` | `tmux split-window` / `tmux display-popup`, inside `tmux` |
+| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` / `.exe` / `.mjs` binaries | A Windows Terminal tab titled `<runtime>-<name>` in the window named `pbridge` (`wt.exe -w pbridge new-tab`) | A Windows Terminal split pane / a new tab in the current window, inside Windows Terminal |
 
 **What CI checks.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request, with Node.js 22.13.0 (the minimum in `engines`) and the current Node.js LTS:
 
 | Check | macOS | Linux | Windows |
 | :--- | :---: | :---: | :---: |
 | `npm test`: 21 unit tests. The daemon talks over the real Unix domain socket or named pipe; the workers are stand-ins | ✓ | ✓ | ✓ |
-| `npm run release:check`: installs the packed tarball, checks the arguments `pbridge spawn` passes in headless and `tmux` pane mode, and reads every `--json` output through a pipe. `claude`, `codex` and `agy` are stand-ins that record their arguments | ✓ | ✓ | ✓ (no pane mode) |
+| `npm run release:check`: installs the packed tarball and reads every `--json` output through a pipe. It checks the arguments `pbridge spawn` passes in headless and pane mode, that `close` ends a pane peer's CLI, that `card stop` ends the service process and its children, that a reused pid does not show an ended card as running, that `card launch --env-json` refuses a file other users can read, the provider of a running `claude --settings` session, the Antigravity presence lock check, and that a new `PBRIDGE_HOME` is closed to other users. `claude`, `codex`, `agy` and, on Windows, `wt.exe` are stand-ins that record their arguments | ✓ | ✓ | ✓ (pane mode through a `wt.exe` stand-in) |
 | The real `claude`, `codex` and `agy` | - | - | - |
 
 The runners are GitHub's `macos-latest`, `ubuntu-latest` and `windows-latest` images (`macos-26-arm64`, `ubuntu-26.04` and `windows-2025-vs2026` on 2026-12-19). Windows 10 / 11 desktop editions, other Linux distributions and Intel Macs are not run. The real CLIs need your logins, so they run only by hand: `npm run test:e2e` (Claude Code and Antigravity) and the demo recording above (macOS). peer-bridge is MIT-licensed and comes without warranty.
 
-**Windows limits.** Four checks call `ps`, `lsof`, or `perl` / `python3` `flock` on macOS and Linux and are skipped on Windows:
+**Windows limits.** Where macOS and Linux call `ps`, `lsof`, `perl` / `python3` `flock`, `chmod` and signals, Windows uses `tasklist`, `Get-CimInstance Win32_Process`, the Restart Manager, `FileStream.Lock`, `Get-Acl`, `icacls` and `taskkill /T /F`. What still differs:
 
-| Where | What is missing on Windows |
+| Where | On Windows |
 | :--- | :--- |
-| `pbridge tui`, Claude Code rows | The provider of a `--settings` profile, read from the command line of the running `claude` process. Only `claude-*` models show a provider |
-| `pbridge tui`, Antigravity rows | The presence lock check that tells a running Antigravity session from a stopped one |
-| `pbridge tui`, `[x]` delete | The process name and the processes that hold the session's lock file, shown before deleting |
-| Card sessions | The command-line check of a card's supervisor process. A live pid counts as the supervisor, so a reused pid can show an ended card as running |
+| `pbridge spawn --mode pane` | CI checks pane mode with a `wt.exe` stand-in, because the runner image has no Windows Terminal. The real Windows Terminal has not been run yet |
+| `pbridge tui`, Antigravity rows | CI holds the presence lock with `FileStream.Lock` (1 byte at offset 0). The lock that the real `agy` takes on Windows has not been checked yet |
+| `pbridge tui`, `[c]` on a pane peer | No open command: `wt.exe` focuses a tab by index only. The tab is the one titled `<runtime>-<name>` in the window named `pbridge` |
+| `pbridge tui`, `[x]` delete | Reading the lock file holders through the Restart Manager takes 370 to 510 ms on the GitHub runner (PowerShell 5.1). `[x]` waits for it before it shows the steps |
 
 ---
 
@@ -256,7 +256,7 @@ No. The default zero-config installation **never touches `~/.claude/settings.jso
 Yes. `pbridged` scopes active peer uniqueness and routing by Git/project root (`cwd`). You can run `cc:reviewer` in `project-a` and `cc:reviewer` in `project-b` simultaneously on one daemon without collisions. Commands run inside `project-a` resolve `cc:reviewer` to `project-a`, while cross-project messages use `<runtime>:<project>/<name>` (e.g., `cc:project-b/reviewer`).
 
 ### Does `peer-bridge` work natively on Windows, macOS, and Linux?
-Yes, with the Windows limits and the CI coverage listed in [Desktop OS Compatibility](#desktop-os-compatibility). The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Only optional `tmux` pane flags require macOS, Linux, or WSL2.
+Yes, with the Windows limits and the CI coverage listed in [Desktop OS Compatibility](#desktop-os-compatibility). The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Pane mode uses `tmux` on macOS and Linux and Windows Terminal on Windows.
 
 ### Does `peer-bridge` support other agent tools such as Paseo, T3, herdr, or hermes?
 Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, and `codex`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`, the `pid` of its own process), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. When the process with that `pid` ends without `peer.close`, the daemon marks the peer `closed`, so a message to a session registered again under the same name does not fail with `AMBIGUOUS_TARGET`. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).

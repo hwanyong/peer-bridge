@@ -184,30 +184,30 @@ npm start            # node src/main.mjs 와 같습니다
 
 ## 데스크탑 OS 지원 현황
 
-| 운영체제 | IPC 전송 계층 (`pbridged`) | `tmux` 부가 옵션 |
-| :--- | :--- | :--- |
-| **macOS** | Unix Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
-| **Linux** | Unix Socket (`~/.peer-bridge/broker.sock`) | `--tmux-split`, `--tmux-popup` |
-| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` · `.exe` · `.mjs` 실행 파일 | WSL2 전용 |
+| 운영체제 | IPC 전송 계층 (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
+| :--- | :--- | :--- | :--- |
+| **macOS** | Unix Socket (`~/.peer-bridge/broker.sock`) | `tmux` 세션 `pbridge` 의 창 | `tmux` 안에서 `tmux split-window` / `tmux display-popup` |
+| **Linux** | Unix Socket (`~/.peer-bridge/broker.sock`) | `tmux` 세션 `pbridge` 의 창 | `tmux` 안에서 `tmux split-window` / `tmux display-popup` |
+| **Windows 10 / 11** | Named Pipe (`\\.\pipe\peer-bridge-<hash>`), `.cmd` · `.exe` · `.mjs` 실행 파일 | 이름이 `pbridge` 인 Windows Terminal 창의 탭 `<runtime>-<name>` (`wt.exe -w pbridge new-tab`) | Windows Terminal 안에서 지금 창의 분할 pane / 새 탭 |
 
 **CI 가 확인하는 것.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 은 `main` 에 push 할 때와 pull request 마다 Node.js 22.13.0(`engines` 의 최소 판본)과 현재 Node.js LTS 로 실행됩니다.
 
 | 검사 | macOS | Linux | Windows |
 | :--- | :---: | :---: | :---: |
 | `npm test`: 단위 테스트 21개. 데몬은 실제 Unix 도메인 소켓 · Named Pipe 로 통신하고 worker 는 대역입니다 | ✓ | ✓ | ✓ |
-| `npm run release:check`: 패킹한 tarball 을 설치하고, `pbridge spawn` 이 헤드리스 · `tmux` pane 모드에서 넘기는 인자를 확인하고, 모든 `--json` 출력을 파이프로 받아 읽습니다. `claude` · `codex` · `agy` 는 받은 인자를 기록하는 대역입니다 | ✓ | ✓ | ✓ (pane 모드 제외) |
+| `npm run release:check`: 패킹한 tarball 을 설치하고 모든 `--json` 출력을 파이프로 받아 읽습니다. 확인하는 것은 `pbridge spawn` 이 헤드리스 · pane 모드에서 넘기는 인자, `close` 가 pane 모드 peer 의 CLI 를 끝내는지, `card stop` 이 서비스 프로세스와 그 자손을 끝내는지, 재사용된 pid 로 끝난 카드가 실행 중으로 보이지 않는지, `card launch --env-json` 이 다른 사용자가 읽을 수 있는 파일을 거절하는지, 실행 중인 `claude --settings` 세션의 provider, Antigravity presence lock 확인, 새로 만든 `PBRIDGE_HOME` 을 다른 사용자가 읽지 못하는지입니다. `claude` · `codex` · `agy` 와 Windows 의 `wt.exe` 는 받은 인자를 기록하는 대역입니다 | ✓ | ✓ | ✓ (pane 모드는 `wt.exe` 대역으로) |
 | 실제 `claude` · `codex` · `agy` | - | - | - |
 
 러너는 GitHub 의 `macos-latest` · `ubuntu-latest` · `windows-latest` 이미지입니다(2026-12-19 기준 `macos-26-arm64` · `ubuntu-26.04` · `windows-2025-vs2026`). Windows 10 / 11 데스크톱판, 다른 Linux 배포판, Intel Mac 은 실행하지 않습니다. 실제 CLI 는 로그인이 필요해 손으로만 실행합니다: `npm run test:e2e`(Claude Code · Antigravity)와 위의 데모 녹화(macOS). peer-bridge 는 MIT 라이선스이며 보증하지 않습니다.
 
-**Windows 의 제한.** macOS · Linux 에서 `ps` · `lsof` · `perl` / `python3` 의 `flock` 을 호출하는 확인 네 가지를 Windows 에서는 건너뜁니다.
+**Windows 의 제한.** macOS · Linux 에서 `ps` · `lsof` · `perl` / `python3` 의 `flock` · `chmod` · 시그널을 쓰는 자리에서 Windows 는 `tasklist` · `Get-CimInstance Win32_Process` · Restart Manager · `FileStream.Lock` · `Get-Acl` · `icacls` · `taskkill /T /F` 를 씁니다. 아직 다른 것은 아래와 같습니다.
 
-| 자리 | Windows 에서 빠지는 것 |
+| 자리 | Windows 에서 |
 | :--- | :--- |
-| `pbridge tui` 의 Claude Code 행 | 실행 중인 `claude` 프로세스의 명령줄에서 읽는 `--settings` 프로필의 provider. `claude-*` 모델만 provider 가 보입니다 |
-| `pbridge tui` 의 Antigravity 행 | 실행 중인 Antigravity 세션과 멈춘 세션을 가르는 presence lock 확인 |
-| `pbridge tui` 의 `[x]` 삭제 | 지우기 전에 보여 주는 프로세스 이름과 세션 잠금 파일을 쥔 프로세스 |
-| 카드 세션 | 카드 감독 프로세스의 명령줄 확인. 살아 있는 pid 를 감독 프로세스로 보므로, pid 가 재사용되면 끝난 카드가 실행 중으로 보일 수 있습니다 |
+| `pbridge spawn --mode pane` | 러너 이미지에 Windows Terminal 이 없어 CI 는 `wt.exe` 대역으로 pane 모드를 확인합니다. 실제 Windows Terminal 로는 아직 실행하지 않았습니다 |
+| `pbridge tui` 의 Antigravity 행 | CI 는 presence lock 을 `FileStream.Lock`(0번 바이트 1개)으로 겁니다. 실제 `agy` 가 Windows 에서 거는 잠금으로는 아직 확인하지 않았습니다 |
+| pane 모드 peer 에서 `pbridge tui` 의 `[c]` | 여는 명령이 없습니다. `wt.exe` 는 탭을 번호로만 고릅니다. 그 탭은 이름이 `pbridge` 인 창에서 제목이 `<runtime>-<name>` 인 탭입니다 |
+| `pbridge tui` 의 `[x]` 삭제 | Restart Manager 로 잠금 파일을 쥔 프로세스를 읽는 데 GitHub 러너에서 370~510 ms 가 걸립니다(PowerShell 5.1). `[x]` 는 그 값을 받은 뒤 단계를 보여 줍니다 |
 
 ---
 

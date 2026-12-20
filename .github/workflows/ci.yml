@@ -49,7 +49,3 @@ jobs:
       - name: Run the release check (packed tarball, spawn arguments, --json through a pipe)
         run: npm run release:check
 
-      # 임시: windows-parity 브랜치에서만 쓴다. main 에 합치기 전에 지운다
-      - name: Probe processes.mjs and file-access.mjs with real processes
-        if: always()
-        run: node tools/windows-probe.mjs
