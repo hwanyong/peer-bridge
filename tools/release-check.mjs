@@ -30,7 +30,8 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
 import { resolveAgyModels } from '../src/protocol.mjs'
 import { resolveSpawnTarget } from '../src/runtime/spawn-target.mjs'
@@ -387,6 +388,58 @@ const checkClaudeProvider = async () => {
   child.kill()
 }
 
+// agy 의 presence/<대화 id>.lock 에 잠금을 거는 프로세스. macOS · Linux 는 perl 의 flock, Windows 는 PowerShell 의
+// FileStream.Lock(LockFile, 0번 바이트 1개)이다. 잠금을 건 뒤 ready 파일에 자기 pid 를 쓰고 끝나지 않는다.
+// Windows 의 PowerShell 5.1 은 러너의 pwsh 7 이 넘긴 PSModulePath 로 모듈을 읽지 못하므로 그 변수를 빼고 .NET 만 쓴다
+const holdLock = (file, ready) => {
+  if (process.platform != 'win32') {
+    const script = 'open(my $fh, "<", $ARGV[0]) or die; flock($fh, LOCK_EX) or die; open(my $o, ">", $ARGV[1]) or die; print $o $$; close($o); sleep 300'
+    return spawn('perl', ['-MFcntl=:flock', '-e', script, file, ready], { stdio: 'ignore' })
+  }
+  const script = [
+    "$s = [System.IO.File]::Open($env:RC_LOCK_FILE, 'Open', 'Read', 'ReadWrite, Delete')",
+    '$s.Lock(0, 1)',
+    '[System.IO.File]::WriteAllText($env:RC_LOCK_READY, [string]$PID)',
+    '[System.Threading.Thread]::Sleep(300000)',
+  ].join('\n')
+  const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() != 'PSMODULEPATH'))
+  return spawn(systemExe('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...childEnv, RC_LOCK_FILE: file, RC_LOCK_READY: ready },
+    stdio: 'ignore',
+  })
+}
+
+// pbridge tui 가 presence lock 에 잠금이 걸린 agy 대화만 열린 대화(done)로 보고, 잠금이 없는 대화는 stopped 로 본다
+// (runtime/file-access.mjs 의 readLockedFiles). 0.11.8 까지 Windows 는 잠금을 읽지 않아 모든 대화가 stopped 였다
+const checkAgyPresenceLock = async () => {
+  const name = 'pbridge tui 가 presence lock 에 잠금이 걸린 agy 대화를 열린 대화로 본다'
+  const agyDir = path.join(env.PBRIDGE_GEMINI_DIR, 'antigravity-cli')
+  const presence = path.join(agyDir, 'presence')
+  fs.mkdirSync(presence, { recursive: true })
+  const held = randomUUID()
+  const free = randomUUID()
+  const db = new DatabaseSync(path.join(agyDir, 'conversation_summaries.db'))
+  db.exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, status TEXT, not_fully_idle INTEGER,
+    killed INTEGER, workspace_uris TEXT, last_modified_time INTEGER, last_user_input_time INTEGER, agent_name TEXT, parent_conversation_id TEXT)`)
+  const insert = db.prepare("INSERT INTO conversation_summaries VALUES (?, ?, '', 'IDLE', 0, 0, ?, ?, ?, ?, NULL)")
+  for (const id of [held, free]) {
+    fs.writeFileSync(path.join(presence, `${id}.lock`), '')
+    insert.run(id, `rc ${id}`, JSON.stringify([pathToFileURL(proj).href]), Date.now(), Date.now(), `rc-${id.slice(0, 8)}`)
+  }
+  db.close()
+  const ready = path.join(root, 'agy-lock.ready')
+  const holder = holdLock(path.join(presence, `${held}.lock`), ready)
+  if ((await waitFile(ready)) == null) {
+    report(name, false, '잠금을 거는 프로세스가 ready 파일을 쓰지 않음')
+    holder.kill()
+    return
+  }
+  const snapshot = parsedJson(pbridge(['tui', '--once', '--json', '--all', '--history']).stdout)
+  const stateOf = (id) => findObject(snapshot, (o) => o.session_id == id)?.display_state ?? '행 없음'
+  report(name, stateOf(held) == 'done' && stateOf(free) == 'stopped', `잠금 건 대화 ${stateOf(held)} · 잠금 없는 대화 ${stateOf(free)}`)
+  holder.kill()
+}
+
 // close 가 pane 모드 peer 의 CLI 를 끝낸다. macOS · Linux 는 tmux kill-pane, Windows 는 runtime/panes.mjs 의 closePane 이다
 const checkPaneClose = async () => {
   const name = 'close 가 pane 모드 peer 의 CLI 를 끝낸다'
@@ -431,6 +484,7 @@ const main = async () => {
 
   await checkSpawnArgs()
   await checkPaneClose()
+  await checkAgyPresenceLock()
   if (!(await fillCardStore())) return
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
   await checkCardStop()

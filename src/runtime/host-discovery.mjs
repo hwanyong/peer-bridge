@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { cardsDir, isRunningState, listCardStates } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
+import { readLockedFiles, readLockedFilesAsync } from './file-access.mjs'
 import { readCommandLines } from './processes.mjs'
 import { cleanSummary, makeHandle } from '../protocol.mjs';
 import { resolveSpawnTarget } from './spawn-target.mjs'
@@ -712,6 +713,8 @@ export function scanCodexHostPeers(
   return peers;
 }
 
+// presence 폴더마다 잠긴 lock 파일을 읽은 결과와 그 시각. TUI 가 2500 ms 마다 다시 읽는다
+const PRESENCE_LOCK_TTL_MS = 1500;
 const presenceLockCache = new Map();
 
 function parseWorkspaceUriToPath(raw) {
@@ -745,80 +748,60 @@ function parseWorkspaceUriToPath(raw) {
   return null;
 }
 
-function detectActivePresenceLocks(presenceDir, { skipPidCheck = false, lockDetector = null } = {}) {
+// <presenceDir>/*.lock 의 경로. agy 는 열려 있는 대화마다 <conversation id>.lock 에 잠금을 건다
+function presenceLockPaths(presenceDir) {
+  try {
+    return fs.readdirSync(presenceDir).filter((f) => f.endsWith('.lock')).map((f) => path.join(presenceDir, f));
+  } catch {
+    return [];
+  }
+}
+
+// 잠긴 lock 파일 경로 → conversation id 의 Map(값은 pid 자리이고 알 수 없어 null). 잠금을 확인하지 못했으면(null) 빈 Map
+function presenceLocksOf(lockedPaths) {
   const locks = new Map();
-  if (!presenceDir || !fs.existsSync(presenceDir)) return locks;
-
-  let entries = [];
-  try {
-    entries = fs.readdirSync(presenceDir).filter((f) => f.endsWith('.lock'));
-  } catch {
-    return locks;
-  }
-  if (entries.length === 0) return locks;
-
-  if (typeof lockDetector === 'function') {
-    const custom = lockDetector(presenceDir);
-    return custom instanceof Map ? custom : locks;
-  }
-
-  if (skipPidCheck) {
-    for (const file of entries) {
-      locks.set(file.slice(0, -5), null);
-    }
-    return locks;
-  }
-
-  if (process.platform === 'win32') {
-    return locks;
-  }
-
-  const now = Date.now();
-  const cached = presenceLockCache.get(presenceDir);
-  if (cached && now - cached.ts < 1500) {
-    return cached.locks;
-  }
-
-  const lockPaths = entries.map((f) => path.join(presenceDir, f));
-  try {
-    let res = spawnSync(
-      'perl',
-      [
-        '-MFcntl=:flock',
-        '-e',
-        'for my $f (@ARGV) { if (open(my $fh, "<", $f)) { if (!flock($fh, LOCK_EX | LOCK_NB)) { print "$f\\n"; } else { flock($fh, LOCK_UN); } close($fh); } }',
-        ...lockPaths,
-      ],
-      { encoding: 'utf8', timeout: 600 },
-    );
-    if (res.error) {
-      res = spawnSync(
-        'python3',
-        [
-          '-c',
-          'import fcntl, os, sys\nfor p in sys.argv[1:]:\n try:\n  fd = os.open(p, os.O_RDONLY)\n  try:\n   fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n   fcntl.flock(fd, fcntl.LOCK_UN)\n  except BlockingIOError:\n   print(p)\n  finally:\n   os.close(fd)\n except OSError:\n  pass',
-          ...lockPaths,
-        ],
-        { encoding: 'utf8', timeout: 800 },
-      );
-    }
-    if (!res.error && res.stdout) {
-      for (const line of res.stdout.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const base = path.basename(trimmed);
-        if (base.endsWith('.lock')) {
-          locks.set(base.slice(0, -5), null);
-        }
-      }
-    }
-  } catch {
-    // ignore flock helper absence or timeout
-  }
-
-  presenceLockCache.set(presenceDir, { ts: now, locks });
+  for (const file of lockedPaths ?? []) locks.set(path.basename(file).slice(0, -5), null);
   return locks;
 }
+
+const freshPresenceLocks = (presenceDir) => {
+  const cached = presenceLockCache.get(presenceDir);
+  return cached && Date.now() - cached.ts < PRESENCE_LOCK_TTL_MS ? cached.locks : null;
+};
+
+function detectActivePresenceLocks(presenceDir, { skipPidCheck = false, lockDetector = null } = {}) {
+  const lockPaths = presenceLockPaths(presenceDir);
+  if (lockPaths.length === 0) return new Map();
+  if (typeof lockDetector === 'function') {
+    const custom = lockDetector(presenceDir);
+    return custom instanceof Map ? custom : new Map();
+  }
+  if (skipPidCheck) return presenceLocksOf(lockPaths);
+  const cached = freshPresenceLocks(presenceDir);
+  if (cached) return cached;
+  const locks = presenceLocksOf(readLockedFiles(lockPaths));
+  presenceLockCache.set(presenceDir, { ts: Date.now(), locks });
+  return locks;
+}
+
+// discoverHostPeers 가 scanAntigravityHostPeers 앞에서 불러 presenceLockCache 를 채운다. Windows 의 잠금 확인은
+// PowerShell 한 번(GitHub 러너에서 350~515 ms)이라, 기다리는 동안 daemon · TUI 의 이벤트 루프를 막지 않으려는 것이다
+async function refreshPresenceLocks(geminiDir) {
+  for (const { dir } of antigravityDirs(geminiDir)) {
+    const presenceDir = path.join(dir, 'presence');
+    if (freshPresenceLocks(presenceDir)) continue;
+    const lockPaths = presenceLockPaths(presenceDir);
+    if (lockPaths.length === 0) continue;
+    const locks = presenceLocksOf(await readLockedFilesAsync(lockPaths));
+    presenceLockCache.set(presenceDir, { ts: Date.now(), locks });
+  }
+}
+
+// agy 의 데이터 폴더 두 곳. CLI(agy)와 IDE(Antigravity)가 같은 형식(conversation_summaries.db · presence/)을 쓴다
+const antigravityDirs = (geminiDir) => [
+  { dir: path.join(geminiDir, 'antigravity-cli'), source: 'agy-cli', allowStopped: true },
+  { dir: path.join(geminiDir, 'antigravity'), source: 'agy-ide', allowStopped: false },
+];
 
 export function scanAntigravityHostPeers(
   geminiDir,
@@ -827,14 +810,9 @@ export function scanAntigravityHostPeers(
   const peers = [];
   if (!geminiDir || !fs.existsSync(geminiDir)) return peers;
 
-  const candidates = [
-    { dir: path.join(geminiDir, 'antigravity-cli'), source: 'agy-cli', allowStopped: true },
-    { dir: path.join(geminiDir, 'antigravity'), source: 'agy-ide', allowStopped: false },
-  ];
-
   const seenConvIds = new Set();
 
-  for (const { dir, source, allowStopped } of candidates) {
+  for (const { dir, source, allowStopped } of antigravityDirs(geminiDir)) {
     const dbPath = path.join(dir, 'conversation_summaries.db');
     if (!fs.existsSync(dbPath)) continue;
 
@@ -1103,6 +1081,7 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,
   });
+  if (config.geminiDir && !opts.skipPidCheck && !opts.agyLockDetector) await refreshPresenceLocks(config.geminiDir);
   const agyPeers = scanAntigravityHostPeers(config.geminiDir, {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,
