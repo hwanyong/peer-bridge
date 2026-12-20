@@ -7,7 +7,8 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 다섯 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 여덟 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 다섯째부터 여덟째는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
 // 3. spawn 이 runtime(cc · agy · codex) × mode(headless · pane) 마다 model 과 effort 를 서비스 인자로 넘긴다.
@@ -15,9 +16,14 @@
 // 4. uk · claude-peer 가 읽는 --json 출력이 spawnSync 파이프로 끝까지 오고 JSON 으로 읽힌다. 명령마다 다섯 번 받는다.
 //    v0.6.0 부터 bin/pbridge.mjs 의 process.exit 가 파이프로 받은 stdout 을 65,536 B 에서 버렸다. 출력을 파일로 받아
 //    확인해서 보지 못했다. 그래서 카드 기록을 파이프 버퍼(64 KiB)의 두 배보다 크게 만든 뒤 받는다
-// 5. card stop 이 서비스 프로세스까지 끝내고 state 를 stopped 로 적는다. Windows 의 process.kill 은 SIGTERM 핸들러를
-//    거치지 않고 감독 프로세스만 끝내므로 서비스 프로세스가 남는지 본다
-import { spawnSync } from 'node:child_process'
+// 5. card stop 이 서비스 프로세스와 그 자손을 끝내고 state 를 stopped 로 적는다. 서비스 대역은 셸(Windows 는 cmd.exe)을
+//    거쳐 손자 프로세스를 띄운다. Windows 의 process.kill 은 SIGTERM 처리기를 거치지 않고 그 프로세스만 끝내고, libuv 의
+//    job object 는 Node 가 아닌 프로세스가 띄운 손자를 끝내지 않으므로 손자가 남는지 본다
+// 6. 상태 파일의 pid 가 감독 프로세스가 아닌 프로세스이면(pid 재사용) cards --json 이 그 카드를 failed 로 낸다
+// 7. card launch 가 다른 사용자가 읽을 수 있는 --env-json 을 거절하고, 실행 중인 사용자만 읽을 수 있는 것은 받는다
+// 8. pbridge tui 의 Claude Code 행이 실행 중인 claude 프로세스의 --settings 에서 provider 를 읽는다
+import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -218,38 +224,135 @@ const isGone = (pid) => {
   }
 }
 
-// card stop 이 감독 프로세스와 함께 서비스 프로세스를 끝내고 state 를 stopped 로 적는다.
-// 서비스 대역은 자기 pid 를 파일에 적고 끝나지 않는다(턴이 끝나지 않는 서비스)
+// node 로 실행하는 스크립트를 binDir 에 쓴다. macOS · Linux 는 shebang 으로, Windows 는 resolveSpawnTarget 이 node 로 실행한다
+const nodeScript = (name, lines) => {
+  const file = path.join(binDir, name)
+  fs.writeFileSync(file, [`#!${process.execPath}`, ...lines, ''].join('\n'), { mode: 0o755 })
+  return file
+}
+
+// JSON 값 안에서 조건에 맞는 첫 객체
+const findObject = (value, matches) => {
+  if (value == null || typeof value != 'object') return null
+  if (!Array.isArray(value) && matches(value)) return value
+  for (const child of Object.values(value)) {
+    const found = findObject(child, matches)
+    if (found) return found
+  }
+  return null
+}
+
+const waitFile = async (file) => {
+  const deadline = Date.now() + ARGV_WAIT_MS
+  while (!fs.existsSync(file) && Date.now() < deadline) await sleep(250)
+  return fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : null
+}
+
+const waitGone = async (pids) => {
+  const deadline = Date.now() + STOP_GONE_WAIT_MS
+  while (pids.some((pid) => !isGone(pid)) && Date.now() < deadline) await sleep(250)
+  return pids.filter((pid) => !isGone(pid))
+}
+
+// card stop 이 감독 프로세스와 함께 서비스 프로세스와 그 자손을 끝내고 state 를 stopped 로 적는다.
+// 서비스 대역은 셸을 거쳐 손자를 띄우고 끝나지 않는다(턴이 끝나지 않는 서비스). 셸은 Node 가 아니므로 libuv 의 job object 가
+// 손자를 맡지 않는다. macOS · Linux 의 셸은 마지막 명령을 exec 하므로 "; :" 를 붙여 셸이 부모로 남게 한다.
+// 대역은 SIGTERM 을 받으면 손자를 끝내고 나간다. 실제 CLI 가 자기 자손을 정리하는 것과 같다
 const checkCardStop = async () => {
-  const pidFile = path.join(root, 'slow-codex.pid')
-  const slow = path.join(binDir, 'slow-codex.mjs')
-  const body = [
-    `#!${process.execPath}`,
+  const name = 'card stop 이 서비스 프로세스와 그 자손을 끝내고 stopped 를 적는다'
+  const servicePidFile = path.join(root, 'slow-codex.pid')
+  const grandchildPidFile = path.join(root, 'grandchild.pid')
+  const grandchild = nodeScript('grandchild.mjs', [
     "import fs from 'node:fs'",
-    `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+    `fs.writeFileSync(${JSON.stringify(grandchildPidFile)}, String(process.pid))`,
     'setInterval(() => {}, 1000)',
-    '',
-  ]
-  fs.writeFileSync(slow, body.join('\n'), { mode: 0o755 })
+  ])
+  const shellCommand = `"${process.execPath}" "${grandchild}"${process.platform == 'win32' ? '' : '; :'}`
+  const slow = nodeScript('slow-codex.mjs', [
+    "import { spawn } from 'node:child_process'",
+    "import fs from 'node:fs'",
+    `fs.writeFileSync(${JSON.stringify(servicePidFile)}, String(process.pid))`,
+    `const shell = spawn(${JSON.stringify(shellCommand)}, { shell: true, stdio: 'ignore' })`,
+    "process.on('SIGTERM', () => {",
+    '  try {',
+    `    process.kill(Number(fs.readFileSync(${JSON.stringify(grandchildPidFile)}, 'utf8')))`,
+    '  } catch {}',
+    '  shell.kill()',
+    '  process.exit(0)',
+    '})',
+    'setInterval(() => {}, 1000)',
+  ])
   const promptFile = path.join(root, 'prompt.md')
   const launched = run(
     ['card', 'launch', '--service', 'codex', '--name', 'rc-stop', '--prompt-file', promptFile, '--cwd', proj, '--json'],
     { env: { ...env, PBRIDGE_CODEX_BIN: slow }, cwd: proj, encoding: 'utf8', timeout: 120_000 },
   )
   const card = parsedJson(launched.stdout)
-  const deadline = Date.now() + ARGV_WAIT_MS
-  while (!fs.existsSync(pidFile) && Date.now() < deadline) await sleep(250)
-  if (!card?.sessionId || !fs.existsSync(pidFile)) {
-    report('card stop 이 서비스 프로세스를 끝내고 stopped 를 적는다', false, `서비스 대역이 시작되지 않음 · launch 종료 코드 ${launched.status}`)
+  const servicePid = await waitFile(servicePidFile)
+  const grandchildPid = await waitFile(grandchildPidFile)
+  if (!card?.sessionId || servicePid == null || grandchildPid == null) {
+    report(name, false, `대역이 시작되지 않음 · launch 종료 코드 ${launched.status} · 서비스 pid ${servicePid} · 손자 pid ${grandchildPid}`)
     return
   }
-  const servicePid = Number(fs.readFileSync(pidFile, 'utf8'))
   const stopped = parsedJson(pbridge(['card', 'stop', card.sessionId, '--json']).stdout)
-  const goneBy = Date.now() + STOP_GONE_WAIT_MS
-  while (!isGone(servicePid) && Date.now() < goneBy) await sleep(250)
-  const gone = isGone(servicePid)
-  report('card stop 이 서비스 프로세스를 끝내고 stopped 를 적는다', stopped?.state == 'stopped' && gone, `state ${stopped?.state} · 서비스 pid ${servicePid} ${gone ? '끝남' : '남음'}`)
-  if (!gone) process.kill(servicePid, 'SIGKILL')
+  const left = await waitGone([servicePid, grandchildPid])
+  const detail = `state ${stopped?.state} · 서비스 pid ${servicePid} ${left.includes(servicePid) ? '남음' : '끝남'} · 손자 pid ${grandchildPid} ${left.includes(grandchildPid) ? '남음' : '끝남'}`
+  report(name, stopped?.state == 'stopped' && left.length == 0, detail)
+  for (const pid of left) process.kill(pid, 'SIGKILL')
+}
+
+// 감독 프로세스가 끝난 뒤 그 pid 를 다른 프로세스가 받은 경우. 이 검사 프로세스의 pid 를 적은 working 카드를 만든다
+const checkReusedPid = () => {
+  const cards = path.join(home, 'cards')
+  const base = readState(cards, fs.readdirSync(cards).find((f) => f.endsWith('.json')).slice(0, -5))
+  const sessionId = newSessionId(cards)
+  writeState(cards, { ...base, sessionId, shortId: shortIdOf(sessionId), name: 'rc-reused-pid', state: 'working', status: 'busy', pid: process.pid, startedAt: Date.now() })
+  const entry = parsedJson(pbridge(['cards', '--json', '--all']).stdout)?.find((c) => c.sessionId == sessionId)
+  report('감독 프로세스가 아닌 pid 가 적힌 카드를 cards --json 이 failed 로 낸다', entry?.state == 'failed', `state ${entry?.state} · detail ${entry?.detail}`)
+}
+
+// 다른 사용자가 읽을 수 있게 하는 방법: macOS · Linux 는 mode 644, Windows 는 Users(S-1-5-32-545)에 읽기 권한
+const openToOthers = (file) => {
+  if (process.platform != 'win32') return fs.chmodSync(file, 0o644)
+  const res = spawnSync('icacls', [file, '/grant', '*S-1-5-32-545:(R)'], { encoding: 'utf8' })
+  if (res.status != 0) throw new Error(`icacls ${file} /grant 가 종료 코드 ${res.status} 로 끝났다: ${res.stdout}${res.stderr}`)
+}
+
+const checkEnvJson = () => {
+  const promptFile = path.join(root, 'prompt.md')
+  const launch = (file) =>
+    pbridge(['card', 'launch', '--service', 'codex', '--name', 'rc-env', '--prompt-file', promptFile, '--cwd', proj, '--env-json', file, '--json'])
+  const own = path.join(root, 'env-own.json')
+  fs.writeFileSync(own, '{"RC_ENV":"1"}\n', { mode: 0o600 })
+  const accepted = launch(own)
+  report('card launch 가 실행 중인 사용자만 읽을 수 있는 --env-json 을 받는다', accepted.status == 0, `종료 코드 ${accepted.status} · ${firstLine(accepted.stderr) || '-'}`)
+  const open = path.join(root, 'env-open.json')
+  fs.writeFileSync(open, '{"RC_ENV":"1"}\n', { mode: 0o600 })
+  openToOthers(open)
+  const refused = launch(open)
+  report('card launch 가 다른 사용자가 읽을 수 있는 --env-json 을 거절한다', refused.status != 0 && refused.stderr.includes('env-open.json'), `종료 코드 ${refused.status} · ${firstLine(refused.stderr) || '-'}`)
+}
+
+// claude 대역 프로세스를 --settings 와 함께 띄우고 그 pid 의 세션 파일을 Claude 폴더에 쓴다. provider 는 프로필 파일 이름이다
+const checkClaudeProvider = async () => {
+  const pidFile = path.join(root, 'fake-claude.pid')
+  const fake = nodeScript('fake-claude.mjs', [
+    "import fs from 'node:fs'",
+    `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+    'setInterval(() => {}, 1000)',
+  ])
+  const profile = path.join(userHome, '.claude', 'profiles', 'rc-provider.json')
+  const target = resolveSpawnTarget(fake, ['--settings', profile])
+  const child = spawn(target.command, target.args, { stdio: 'ignore' })
+  const pid = await waitFile(pidFile)
+  const sessionId = randomUUID()
+  const sessions = path.join(env.PBRIDGE_CLAUDE_DIR, 'sessions')
+  fs.mkdirSync(sessions, { recursive: true })
+  fs.writeFileSync(path.join(sessions, `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: proj, startedAt: Date.now(), kind: 'interactive', name: 'rc-provider' }))
+  const snapshot = pbridge(['tui', '--once', '--json', '--all'])
+  const row = findObject(parsedJson(snapshot.stdout), (o) => o.session_id == sessionId)
+  report('pbridge tui 의 Claude Code 행이 claude 프로세스의 --settings 에서 provider 를 읽는다', row?.provider == 'rc-provider', `provider ${row?.provider} · 행 ${row ? '있음' : '없음'} · 종료 코드 ${snapshot.status}`)
+  child.kill()
 }
 
 const cleanup = () => {
@@ -281,6 +384,9 @@ const main = async () => {
   if (!(await fillCardStore())) return
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
   await checkCardStop()
+  checkReusedPid()
+  checkEnvJson()
+  await checkClaudeProvider()
 }
 
 process.once('exit', cleanup)
