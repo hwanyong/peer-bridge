@@ -230,15 +230,6 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 The runners are GitHub's `macos-latest`, `ubuntu-latest` and `windows-latest` images (`macos-26-arm64`, `ubuntu-26.04` and `windows-2025-vs2026` on 2026-12-19). Windows 10 / 11 desktop editions, other Linux distributions and Intel Macs are not run. The real CLIs need your logins, so they run only by hand: `npm run test:e2e` (Claude Code and Antigravity) and the demo recording above (macOS). peer-bridge is MIT-licensed and comes without warranty.
 
-**Windows limits.** Where macOS and Linux call `ps`, `lsof`, `perl` / `python3` `flock`, `chmod` and signals, Windows uses `tasklist`, `Get-CimInstance Win32_Process`, the Restart Manager, `FileStream.Lock`, `Get-Acl`, `icacls` and `taskkill /T /F`. What still differs:
-
-| Where | On Windows |
-| :--- | :--- |
-| `pbridge spawn --mode pane` | CI checks pane mode with a `wt.exe` stand-in, because the runner image has no Windows Terminal. The real Windows Terminal has not been run yet |
-| `pbridge tui`, Antigravity rows | CI holds the presence lock with `FileStream.Lock` (1 byte at offset 0). The lock that the real `agy` takes on Windows has not been checked yet |
-| `pbridge tui`, `[c]` on a pane peer | No open command: `wt.exe` focuses a tab by index only. The tab is the one titled `<runtime>-<name>` in the window named `pbridge` |
-| `pbridge tui`, `[x]` delete | Reading the lock file holders through the Restart Manager takes 370 to 510 ms on the GitHub runner (PowerShell 5.1). `[x]` waits for it before it shows the steps |
-
 ---
 
 ## Frequently Asked Questions (FAQ)
@@ -256,7 +247,7 @@ No. The default zero-config installation **never touches `~/.claude/settings.jso
 Yes. `pbridged` scopes active peer uniqueness and routing by Git/project root (`cwd`). You can run `cc:reviewer` in `project-a` and `cc:reviewer` in `project-b` simultaneously on one daemon without collisions. Commands run inside `project-a` resolve `cc:reviewer` to `project-a`, while cross-project messages use `<runtime>:<project>/<name>` (e.g., `cc:project-b/reviewer`).
 
 ### Does `peer-bridge` work natively on Windows, macOS, and Linux?
-Yes, with the Windows limits and the CI coverage listed in [Desktop OS Compatibility](#desktop-os-compatibility). The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Pane mode uses `tmux` on macOS and Linux and Windows Terminal on Windows.
+Yes, with the CI coverage listed in [Desktop OS Compatibility](#desktop-os-compatibility). The core daemon (`pbridged`), CLI (`pbridge`), headless workers, MCP server (`pbridge-mcp`), and standalone TUI viewer (`pbridge tui`) run natively on macOS, Linux, and Windows 10/11 (Node.js `>= 22.13.0`). On Windows, `peer-bridge` automatically switches from Unix domain sockets to deterministic Windows Named Pipes (`\\.\pipe\peer-bridge-*`) and handles `.cmd`/`.exe`/`.mjs` binary execution. Pane mode uses `tmux` on macOS and Linux and Windows Terminal on Windows.
 
 ### Does `peer-bridge` support other agent tools such as Paseo, T3, herdr, or hermes?
 Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, and `codex`. Any other tool can connect through the same local socket with newline-delimited JSON-RPC 2.0: it registers its session with `peer.register` (`runtime: "custom"`, `origin: "attached"`, the `pid` of its own process), receives messages with `channel.subscribe`, `message.poll`, or `message.wait`, sends with `message.send`, reports delegated tasks with `task.complete`, and updates `model` / `provider` / `effort` with `peer.heartbeat`. `metadata.engine` sets its TUI badge. When the process with that `pid` ends without `peer.close`, the daemon marks the peer `closed`, so a message to a session registered again under the same name does not fail with `AMBIGUOUS_TARGET`. The methods and arguments are in [interface spec §5.5](docs/03-interface-spec.md).
