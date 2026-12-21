@@ -68,11 +68,77 @@ Open **Claude Code**, **Antigravity**, or **Codex CLI** in any project and ask i
 
 > *"Start peer-bridge and fan out a security & performance audit across Codex and Antigravity, then summarize the findings."*
 
+To record once which AI does what, see [Record Which AI Does What](#record-which-ai-does-what-preferencesmd-optional).
+
 Prefer starting the daemon yourself or watching live progress in a side terminal?
 ```bash
 pbridge daemon start   # optional: start the shared background broker yourself
 pbridge tui            # optional: watch all peers live (0 LLM tokens)
 ```
+
+---
+
+## Record Which AI Does What (`preferences.md`, Optional)
+
+Without a `preferences.md`, your AI chooses the runtimes and their roles from each prompt alone, so you repeat lines such as "Codex implements, Claude Code reviews" in every prompt. Paste this prompt once into Claude Code, Antigravity or Codex CLI:
+
+```text
+Set up peer-bridge for me. Ask me one question at a time: which AIs I use, what each one is for, and which to prefer. Then save my answers.
+```
+
+The `peer-bridge` skill tells the AI to run `pbridge doctor --json` first, to see which CLIs are installed and can take work now, and then to ask these questions one at a time with suggested answers:
+
+| Question | Example answer |
+| :--- | :--- |
+| Which AIs should peer-bridge use, and which one do you talk to? | Claude Code, Codex CLI and Antigravity. I talk to Claude Code |
+| What is each AI for? | Codex CLI: implementation and tests. Claude Code: review and the final summary. Antigravity: UI drafts |
+| When several fit a task, which goes first? Which one replaces an AI that cannot take work (quota, login)? | Codex CLI, then Antigravity, then Claude Code |
+| Optional: model and effort, cross-review rounds, asking before starting workers, what peers must not do | Codex CLI with `--effort high`, 2 rounds, never commit or push |
+
+The AI shows a draft and, after you confirm it, saves it with `pbridge preferences save` to `~/.peer-bridge/preferences.md` (`$PBRIDGE_HOME/preferences.md` when `PBRIDGE_HOME` is set). From then on, each time you mention peer-bridge, the skill tells the AI to read the file with `pbridge preferences --json` and to follow it when it picks runtimes, roles, `--model`, `--effort` and `--rounds`. Your prompt and the project's `CLAUDE.md` or `AGENTS.md` take precedence over the file.
+
+<details>
+<summary>An example <code>preferences.md</code> for the answers above</summary>
+
+```markdown
+# peer-bridge preferences
+
+## Primary AI
+cc: I talk to Claude Code, and it hands out the work.
+
+## AIs and roles
+| Runtime | Use for | Model · effort |
+| --- | --- | --- |
+| codex | implementation, tests | default · high |
+| cc | code review, final summary | default |
+| agy | UI drafts | default |
+
+## Priority
+1. codex
+2. agy
+3. cc
+If an AI cannot take work, use the next one in this list.
+
+## Workflows
+- cross-review: 2 rounds
+
+## Rules for peers
+- Do not commit or push.
+```
+
+</details>
+
+After the setup, prompts can stay short:
+
+| You want | Prompt |
+| :--- | :--- |
+| Code from one AI, a review from another | *"Use peer-bridge to implement and review `src/auth.mjs`."* |
+| Several AIs audit in parallel, then one summary | *"Use peer-bridge to audit this repo for security and performance with every AI, then summarize."* |
+| A second opinion on a plan | *"Use peer-bridge to ask the reviewer what is wrong with this plan."* |
+| The AIs that can take work now | *"Use peer-bridge to check which AIs can take work now."* |
+| Change one preference | *"Change my peer-bridge preferences: Antigravity is out of quota this week."* |
+
+`pbridge preferences` prints the file. Edit it directly, or ask the AI to change it.
 
 ---
 
@@ -264,6 +330,8 @@ Not as built-in runtimes. `peer-bridge` spawns and discovers only `cc`, `agy`, a
 pbridge --version                  # installed peer-bridge version
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
+pbridge preferences [--json]                        # your recorded preferences: which AIs, what each one is for, priority
+pbridge preferences save [--file <path>] [--json]   # replace them with Markdown from --file or stdin (the AI runs this in the setup)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
 pbridge card stop <id> | tail <id> [--follow]

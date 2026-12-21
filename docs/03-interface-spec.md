@@ -278,6 +278,9 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
+- `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 6절을 따르는 AI 입니다. 데몬 없이 돕니다.
+  - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
+  - `save` 는 `--file` 이 없으면 stdin 을 끝까지 읽고, stdin 이 터미널이면 거절합니다. 빈 내용도 거절합니다. 파일 전체를 바꿔 쓰고(임시 파일에 쓴 뒤 rename, mode 0600), `PBRIDGE_HOME` 이 없으면 `daemon start` 와 같이 실행 중인 사용자만 쓰는 폴더로 만듭니다. 출력은 `{ saved: true, path, bytes }` 입니다.
 - `pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.
 
   | runtime | 읽는 것 | `blocked` 가 되는 경우 |

@@ -112,6 +112,8 @@ export function getConfig(overrides = {}) {
     sockPath: overrides.sockPath || defaultSockPath(homeDir, platform),
     pidPath: p.join(homeDir, 'pbridged.pid'),
     logPath: p.join(homeDir, 'pbridged.log'),
+    // 사용자가 남긴 선호 설정(쓰는 AI · AI 마다 맡길 일 · 우선순위). 읽고 쓰는 곳은 preferences.mjs 다
+    preferencesPath: p.join(homeDir, 'preferences.md'),
     claudeDir,
     codexDir,
     geminiDir,

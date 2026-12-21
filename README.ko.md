@@ -64,11 +64,79 @@ npm install -g peer-bridge --allow-scripts=peer-bridge
 
 > *"peer-bridge 데몬 띄우고 Codex와 Antigravity에게 성능·보안 점검을 병렬로 맡긴 뒤 종합해 줘."*
 
+AI 마다 맡길 일을 한 번 기록해 두려면 [AI 마다 맡길 일 기록하기](#ai-마다-맡길-일-기록하기-preferencesmd-선택) 를 보세요.
+
 데몬을 직접 띄워두거나 옆 터미널에서 실시간 진행 상황을 보고 싶을 때만 아래 명령을 쓰면 됩니다:
 ```bash
 pbridge daemon start   # 선택: 공유 로컬 데몬 직접 시작
 pbridge tui            # 선택: 전체 피어 실시간 모니터링 (LLM 토큰 소비 0)
 ```
+
+---
+
+## AI 마다 맡길 일 기록하기 (`preferences.md`, 선택)
+
+`preferences.md` 가 없으면 AI 는 쓸 AI 와 그 역할을 매번 그 프롬프트만 보고 정합니다. 그래서 "구현은 Codex, 리뷰는 Claude Code" 같은 말을 프롬프트마다 되풀이하게 됩니다. Claude Code, Antigravity, Codex CLI 가운데 하나에 아래 프롬프트를 한 번 붙여 넣으세요.
+
+```text
+peer-bridge 설정을 도와줘. 내가 쓰는 AI, AI 마다 맡길 일, 우선순위를 한 번에 하나씩 물어보고 답을 저장해 줘.
+```
+
+`peer-bridge` 스킬에 적힌 대로 AI 는 먼저 `pbridge doctor --json` 을 실행해 어느 CLI 가 설치되어 있고 지금 일을 받을 수 있는지 확인하고, 그다음 아래 질문을 제안 답과 함께 하나씩 묻습니다.
+
+| 질문 | 답 예시 |
+| :--- | :--- |
+| peer-bridge 가 쓸 AI 는 무엇이고, 평소 대화하는 AI 는 무엇인가요? | Claude Code, Codex CLI, Antigravity. 대화는 Claude Code 와 한다 |
+| AI 마다 맡길 일은 무엇인가요? | Codex CLI: 구현과 테스트. Claude Code: 리뷰와 최종 정리. Antigravity: UI 초안 |
+| 여러 AI 가 맞는 작업이면 무엇을 먼저 쓰나요? 일을 받을 수 없는 AI(할당량 · 로그인)는 무엇으로 바꾸나요? | Codex CLI, 그다음 Antigravity, 그다음 Claude Code |
+| 선택: 모델과 effort, 교차 리뷰 라운드 수, worker 를 띄우기 전에 물을지, peer 가 하면 안 되는 일 | Codex CLI 는 `--effort high`, 2 라운드, 커밋 · push 금지 |
+
+AI 는 초안을 보여 주고, 확인을 받은 뒤 `pbridge preferences save` 로 `~/.peer-bridge/preferences.md`(`PBRIDGE_HOME` 을 정했으면 `$PBRIDGE_HOME/preferences.md`)에 저장합니다. 그 뒤로는 peer-bridge 를 언급할 때마다 AI 가 스킬에 적힌 대로 `pbridge preferences --json` 으로 이 파일을 읽고, 이 파일에 따라 쓸 AI · 역할 · `--model` · `--effort` · `--rounds` 를 고릅니다. 지금 프롬프트와 프로젝트의 `CLAUDE.md` · `AGENTS.md` 가 이 파일보다 우선합니다.
+
+<details>
+<summary>위 답 예시로 만든 <code>preferences.md</code> 의 예</summary>
+
+```markdown
+# peer-bridge preferences
+
+## Primary AI
+cc: 대화는 Claude Code 와 하고, Claude Code 가 일을 나눠 맡긴다.
+
+## AIs and roles
+| Runtime | Use for | Model · effort |
+| --- | --- | --- |
+| codex | 구현, 테스트 | 기본 · high |
+| cc | 코드 리뷰, 최종 정리 | 기본 |
+| agy | UI 초안 | 기본 |
+
+## Priority
+1. codex
+2. agy
+3. cc
+If an AI cannot take work, use the next one in this list.
+
+## Workflows
+- 교차 리뷰: 2 라운드
+
+## Rules for peers
+- 커밋 · push 금지
+```
+
+제목은 스킬의 서식 그대로 영어로 두고, 값은 사용자가 답한 말로 적습니다.
+
+</details>
+
+설정을 마친 뒤에는 프롬프트가 짧아도 됩니다.
+
+| 하려는 일 | 프롬프트 |
+| :--- | :--- |
+| 한 AI 가 구현하고 다른 AI 가 리뷰 | *"peer-bridge 로 `src/auth.mjs` 구현하고 리뷰해 줘."* |
+| 여러 AI 가 병렬로 점검하고 하나로 정리 | *"peer-bridge 로 모든 AI 에게 이 저장소의 보안 · 성능 점검을 맡기고 정리해 줘."* |
+| 계획에 대한 다른 AI 의 의견 | *"peer-bridge 로 리뷰 맡은 AI 에게 이 계획의 문제점을 물어봐 줘."* |
+| 지금 일을 받을 수 있는 AI 확인 | *"peer-bridge 로 지금 일을 받을 수 있는 AI 를 확인해 줘."* |
+| 설정 한 가지 바꾸기 | *"peer-bridge 설정 바꿔 줘: 이번 주는 Antigravity 할당량이 없어."* |
+
+`pbridge preferences` 가 이 파일을 출력합니다. 파일을 직접 고쳐도 되고, AI 에게 바꿔 달라고 해도 됩니다.
 
 ---
 
@@ -231,6 +299,8 @@ npm start            # node src/main.mjs 와 같습니다
 pbridge --version                  # 설치된 peer-bridge 버전
 pbridge daemon start | status | stop
 pbridge skills status | install | uninstall
+pbridge preferences [--json]                        # 기록해 둔 preferences.md: 쓰는 AI, AI 마다 맡길 일, 우선순위
+pbridge preferences save [--file <path>] [--json]   # --file 이나 stdin 의 Markdown 으로 바꿔 씀(설정 질문 끝에 AI 가 실행)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
 pbridge card stop <id> | tail <id> [--follow]

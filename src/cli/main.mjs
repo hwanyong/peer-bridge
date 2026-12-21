@@ -27,7 +27,20 @@ import {
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
+import { readPreferences, savePreferences } from '../preferences.mjs';
 import { PACKAGE_VERSION } from '../version.mjs';
+
+// 선호 설정이 없을 때 사용자에게 보이는 안내. 그 요청을 받은 AI 가 skills/peer-bridge/SKILL.md 의 설정 질문 절차를 따른다
+const PREFERENCES_SETUP_HINT =
+  'Ask your AI: "Set up peer-bridge for me." It asks which AIs you use, what each one is for, and which to prefer, then saves the answers here.'
+
+// pbridge preferences save 의 입력. --file 이 없으면 stdin 을 끝까지 읽는다. stdin 이 터미널이면 입력을 기다리며 멈추므로 거절한다
+const readPreferencesInput = (flags) => {
+  if ('file' in flags && typeof flags.file != 'string') throw new Error('--file needs a path.')
+  if (typeof flags.file == 'string') return fs.readFileSync(flags.file, 'utf8')
+  if (process.stdin.isTTY) throw new Error('Pass the Markdown on stdin or with --file <path>.')
+  return fs.readFileSync(0, 'utf8')
+}
 
 // --artifact 는 반복(--artifact a --artifact b)과 쉼표(--artifact a,b)를 함께 받는다. flags.artifact 는 마지막 값뿐이라
 // 반복한 경로가 오류 없이 빠졌다(2026-12-16 시연). 값 없이 온 --artifact(true)는 경로가 아니므로 건너뛴다
@@ -118,6 +131,7 @@ Usage:
   pbridge hook <cc|agy|codex> <event>
   pbridge install <cc|agy|codex|all> [--project <dir> | --global] [--dry-run] [--json]
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
+  pbridge preferences [show] [--json] | save [--file <path>] [--json]   (save reads stdin without --file)
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
   pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
@@ -794,6 +808,25 @@ export async function runCli(argv = process.argv.slice(2)) {
         }
       }
       return 0;
+    }
+
+    if (cmd == 'preferences') {
+      const sub = positionals[1] || 'show'
+      const config = getConfig()
+      if (sub == 'show') {
+        const res = readPreferences(config)
+        if (asJson) printJson(res)
+        else if (res.exists) process.stdout.write(res.content)
+        else process.stdout.write(`No preferences yet (${res.path}).\n${PREFERENCES_SETUP_HINT}\n`)
+        return 0
+      }
+      if (sub == 'save') {
+        const res = savePreferences(config, readPreferencesInput(flags))
+        if (asJson) printJson(res)
+        else process.stdout.write(`Saved preferences: ${res.path}\n`)
+        return 0
+      }
+      throw new Error(`Unknown preferences subcommand "${sub}". Use show | save.`)
     }
 
     if (cmd === 'tui' || cmd === 'agents') {
