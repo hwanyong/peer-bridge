@@ -72,6 +72,7 @@ const PIPE_CASES = [
   { args: ['tui', '--once', '--json', '--history', '--all'], reader: 'pbridge tui --json', large: true },
   { args: ['peers', '--all', '--json'], reader: 'uk main --set --peer-bridge' },
   { args: ['daemon', 'status', '--json'], reader: 'claude-peer' },
+  { args: ['preferences', '--json'], reader: 'peer-bridge 스킬(SKILL.md)' },
   ...Object.keys(SERVICE_ARGS).map((runtime) => ({ args: ['doctor', '--json', '--runtime', runtime], reader: 'uk 의 route', exits: [0, 1] })),
 ]
 
@@ -355,17 +356,20 @@ const openToOthers = (target) => {
   if (res.status != 0) throw new Error(`icacls ${target} /grant 가 종료 코드 ${res.status} 로 끝났다: ${res.stdout}${res.stderr}`)
 }
 
-// pbridge 가 처음 만든 PBRIDGE_HOME 과 그 아래 cards 폴더를 다른 사용자가 읽지 못한다. 상위 폴더를 다른 사용자가 읽을 수 있어도 같다.
-// macOS · Linux 는 mode 0700 이다. Windows 의 mkdir 은 상위 폴더의 ACL 을 물려받으므로 pbridge 가 상속을 끊어야 한다.
-// daemon start 와 card launch 가 각각 home 을 처음 만드는 경우를 본다
+// pbridge 가 처음 만든 PBRIDGE_HOME 과 그 아래 cards 폴더 · preferences.md 를 다른 사용자가 읽지 못한다. 상위 폴더를 다른 사용자가 읽을 수 있어도 같다.
+// macOS · Linux 는 mode 0700(preferences.md 는 0600)이다. Windows 의 mkdir 은 상위 폴더의 ACL 을 물려받으므로 pbridge 가 상속을 끊어야 한다.
+// daemon start · card launch · preferences save 가 각각 home 을 처음 만드는 경우를 본다
 const checkHomeAccess = async () => {
   const shared = dir('shared')
   openToOthers(shared)
   const promptFile = path.join(root, 'prompt.md')
   fs.writeFileSync(promptFile, 'release check\n')
+  const preferencesFile = path.join(root, 'preferences.md')
+  fs.writeFileSync(preferencesFile, '# peer-bridge preferences\n\nrelease check\n')
   const cases = [
     ['daemon-start', ['daemon', 'start', '--json']],
     ['card-launch', ['card', 'launch', '--service', 'codex', '--name', 'rc-home', '--prompt-file', promptFile, '--cwd', proj, '--json']],
+    ['preferences-save', ['preferences', 'save', '--file', preferencesFile, '--json']],
   ]
   for (const [label, args] of cases) {
     const home = path.join(shared, label)
@@ -374,8 +378,8 @@ const checkHomeAccess = async () => {
     const res = caseRun(args)
     const deadline = Date.now() + CARD_END_WAIT_MS
     while (label == 'card-launch' && Date.now() < deadline && parsedJson(caseRun(['cards', '--json']).stdout)?.length != 0) await sleep(500)
-    const dirs = [home, path.join(home, 'cards')].filter((d) => fs.existsSync(d))
-    const readers = dirs.map((d) => [path.basename(d), readOtherReaders(d)])
+    const targets = [home, path.join(home, 'cards'), path.join(home, 'preferences.md')].filter((target) => fs.existsSync(target))
+    const readers = targets.map((target) => [path.basename(target), readOtherReaders(target)])
     report(
       `${label.replace('-', ' ')} 가 처음 만든 PBRIDGE_HOME 을 다른 사용자가 읽지 못한다`,
       res.status == 0 && readers.every(([, list]) => list.length == 0),
