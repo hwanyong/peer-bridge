@@ -13,7 +13,7 @@
 
 > **Keep Claude Code, Antigravity and Codex CLI as they are. Let them hand work to each other and review each other's code.**
 
-**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.10: 168 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
+**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.11: 168 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
 
 ![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 3 of 3](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
 
@@ -43,7 +43,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | One agent hands work to another vendor's agent: cross-review, fan-out | **peer-bridge** |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.10) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.11) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 
