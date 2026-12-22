@@ -374,8 +374,8 @@ test('installAdapter writes native Antigravity plugin layout and merges Claude c
     assert.equal(fs.existsSync(path.join(agyRes.plugin_dir, 'skills', 'peer-bridge', 'SKILL.md')), true);
 
     const agyHooks = JSON.parse(fs.readFileSync(path.join(agyRes.plugin_dir, 'hooks.json'), 'utf8'));
-    assert.ok(agyHooks.SessionStart[0].command.includes(process.execPath));
-    assert.ok(agyHooks.PostInvocation[0].command.includes('agy-hook.mjs'));
+    assert.ok(agyHooks['peer-bridge'].SessionStart[0].command.includes(process.execPath));
+    assert.ok(agyHooks['peer-bridge'].PostInvocation[0].command.includes('agy-hook.mjs'));
 
     // Claude install (twice to verify idempotency & preservation)
     const cc1 = installAdapter({ runtime: 'cc', targetDir: projectDir, scope: 'project' });

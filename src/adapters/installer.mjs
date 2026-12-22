@@ -127,16 +127,20 @@ export function installAdapter({
         'Bidirectional peer messaging and lifecycle control across Antigravity and Claude Code sessions',
     };
 
+    // agy reads hooks.json as { <hook name>: { <event>: [...] } }. With the events at the top level it
+    // fails to parse the file and loads no hook.
     const hooksJson = {
-      SessionStart: [
-        { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" SessionStart`, timeout: 5 },
-      ],
-      PostInvocation: [
-        { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" PostInvocation`, timeout: 5 },
-      ],
-      Stop: [
-        { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" Stop`, timeout: 5 },
-      ],
+      'peer-bridge': {
+        SessionStart: [
+          { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" SessionStart`, timeout: 5 },
+        ],
+        PostInvocation: [
+          { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" PostInvocation`, timeout: 5 },
+        ],
+        Stop: [
+          { type: 'command', command: `"${nodeBin}" "${absAgyHookBin}" Stop`, timeout: 5 },
+        ],
+      },
     };
 
     const mcpConfigJson = {
