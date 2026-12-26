@@ -338,7 +338,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
 - `pbridge remote add|list|remove|map`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
 - `pbridge card launch|stop|tail|wait|archive|unarchive`, `pbridge cards`: 작업 하나를 detached 세션으로 실행합니다(5.6절). `card launch --on <컴퓨터>` 는 다른 컴퓨터에서 실행합니다(5.7절)
-- `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 6절을 따르는 AI 입니다. 데몬 없이 돕니다.
+- `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 7절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
   - `save` 는 `--file` 이 없으면 stdin 을 끝까지 읽고, stdin 이 터미널이면 거절합니다. 빈 내용도 거절합니다. 파일 전체를 바꿔 쓰고(임시 파일에 쓴 뒤 rename, mode 0600), `PBRIDGE_HOME` 이 없으면 `daemon start` 와 같이 실행 중인 사용자만 쓰는 폴더로 만듭니다. 출력은 `{ saved: true, path, bytes }` 입니다.
 - `pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]`: 각 CLI 가 지금 일을 받을 수 있는지 그 CLI 가 내는 값으로 판정합니다. 데몬 없이 돕니다.

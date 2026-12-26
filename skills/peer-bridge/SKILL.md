@@ -5,6 +5,8 @@ description: >-
   via the peer-bridge (pbridge) local broker with zero configuration.
   Use whenever the user mentions "peer-bridge", "pbridge", "피어 브리지", cross-reviewing
   with another AI CLI, fanning out tasks across multiple AI agents, monitoring peers,
+  working with AI agents on another computer ("have Codex on the Mac mini do it",
+  "맥 미니의 Codex 에게 맡겨", "다른 컴퓨터의 세션에 물어봐"),
   or setting up which AIs peer-bridge uses for what.
 ---
 <!-- peer-bridge:managed-skill -->
@@ -28,7 +30,7 @@ pbridge preferences --json
 ```
 If `exists` is true, `content` is Markdown the user recorded: which AIs they use, what each one is for, their priority order, models and effort, and rules for peers. Follow it when you choose runtimes, roles, `--model`, `--effort` and `--rounds`. The user's current prompt and the project's instruction files (`CLAUDE.md`, `AGENTS.md`) take precedence over it.
 If a preferred runtime fails to start or answer, run `pbridge doctor --runtime <cc|agy|codex> --json` and move to the next runtime in the priority order.
-If `exists` is false, choose runtimes from the request, and once in this conversation tell the user that "Set up peer-bridge for me" records their preferences (section 6).
+If `exists` is false, choose runtimes from the request, and once in this conversation tell the user that "Set up peer-bridge for me" records their preferences (section 7).
 
 ## 3. Inspect or Spawn Collaborator Peers (Auto-Scoped to Current Project)
 Commands automatically scope to the current Git/project root (`--all` lists peers across all projects).
@@ -73,7 +75,44 @@ pbridge spawn codex --name deep-auditor --effort high --mode headless --json
     --join cc:reviewer --json
   ```
 
-## 5. Ownership-Safe Cleanup & Live Monitoring
+## 5. Agents on Another Computer
+When the user names another computer, run `pbridge remote list` and use the registered `<name>` that matches. Registering lets each computer do everything on the other, as if local.
+
+**Not registered:** ask the user for the SSH destination (`user@host` or an ssh config alias, with passwordless login) and the name to call that computer. peer-bridge must be installed there too. Then:
+```bash
+pbridge remote add mini user@host      # also registers this computer there; --as <name> sets what it calls this one
+pbridge remote list                    # state, last error
+pbridge remote map mini <local-dir> <remote-dir>   # only when the project folder differs there
+pbridge remote remove mini
+```
+
+**Use it:** `--on <name>` runs `peers`, `spawn`, `close`, `task`, `workflow`, `logs`, `daemon status|stop` on that computer. `send` takes no `--on`; address the peer as `<runtime>:<name>@<computer>`.
+```bash
+pbridge peers --on mini --all
+pbridge spawn codex --name reviewer --mode headless --on mini --json
+pbridge send codex:reviewer@mini "Review src/auth.mjs" --wait-reply --json
+pbridge task delegate codex:reviewer "Review src/auth.mjs" --on mini --wait --json   # no @mini here
+```
+peer-bridge copies no files. Before asking for work on a file, make sure that computer has the same version of it (shared folder, git), or put the content in the message.
+
+**Detached job** (`agy` or `codex`; outlives this turn). `cards`, `card wait|stop|tail` take no `--on`:
+```bash
+pbridge card launch --on mini --service codex --name review-1 --prompt-file task.md --json
+pbridge card wait <sessionId> [--timeout <sec>]    # exit 0 ended · 3 state unknown too long · 4 still running
+pbridge cards --all --json                         # without --all, finished sessions are not listed
+pbridge card launch --resume <sessionId> --name review-1 --prompt-file next.md --json
+```
+
+**Unknown result: check, never resend or relaunch.** The request may have run, and a second one duplicates the work.
+| You see | Check with |
+| --- | --- |
+| `send` prints `UNKNOWN` (exit 3, `delivery_status: "unknown"`) | `pbridge logs --on mini`: is the message there? |
+| `REMOTE_RESULT_UNKNOWN` | `pbridge peers --on mini --all`, `task list --on mini`, `workflow list --on mini` |
+| `card launch` returns `confirmed: false` (exit 0), or a card is `unknown` | `pbridge card wait <sessionId>` (reconnects) |
+
+If the check cannot connect either, tell the user the result is unknown. `REMOTE_UNREACHABLE` from `send` or `spawn` means it was not sent. Details: `docs/03-interface-spec.md` sections 5.7 (cards) and 8 (remote) at https://github.com/hwanyong/peer-bridge.
+
+## 6. Ownership-Safe Cleanup & Live Monitoring
 - Close ephemeral peers you spawned once their work is complete:
   ```bash
   pbridge close cc:reviewer --archive --json
@@ -81,7 +120,7 @@ pbridge spawn codex --name deep-auditor --effort high --mode headless --json
 - **Safety rule**: Never force-close `origin: "attached"` user sessions unless explicitly asked.
 - Let the user know they can monitor all peers live with **0 LLM tokens** in any terminal tab using `pbridge tui` (`[p]` Project/All, `[a]` Active/History, `[c]`/`[Enter]` copy open/resume command, `[x]` stop/cleanup with confirmation).
 
-## 6. Set Up or Change Preferences (When the User Asks)
+## 7. Set Up or Change Preferences (When the User Asks)
 When the user asks to set up peer-bridge, to record which AIs to use for what, or to change those preferences:
 1. Run `pbridge doctor --json` and `pbridge preferences --json`. Show the user, for each runtime, whether it is installed and can take work now (`status`: `ok`, `warn`, `blocked`, `missing`, `error`). If preferences already exist, show them and ask what to change instead of asking every question again.
 2. Ask the questions below in the user's language, one at a time. Offer suggested answers built from the doctor result and the earlier answers, so that a short reply such as "ok" is enough. Suggest only installed runtimes and mention the `missing` ones once.
