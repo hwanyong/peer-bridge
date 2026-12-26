@@ -133,8 +133,7 @@ export const newCardState = ({ dir, sessionId, request, service, previous }) => 
 
 // 이 카드 세션의 조상과 제한을 적는다(session/store.mjs). caller 는 띄우는 세션이고, home 은 다른 컴퓨터에 띄울 때 그 컴퓨터의 home_id 다.
 // 적은 것보다 좁아진 기능이 있으면 그것을 알리는 문장을, 없으면 null 을 낸다
-// 요청에 실려 온 sessionId 가 새 것인지 확인한다. 이미 있는 세션의 기록을 덮어쓰면, 승인받은 카드의 between-turns 명령을
-// 승인한 것과 다른 명령으로 바꿀 수 있다
+// 등록한 컴퓨터가 보낸 sessionId 가 새 것인지 확인한다. 이미 있는 세션의 상태 파일과 권한 기록을 덮어쓰지 않는다
 export const assertNewSessionId = (config, sessionId) => {
   if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
   if (fs.existsSync(statePathOf(cardsDir(config), sessionId)) || readSession(config, sessionId)) throw new RpcError('CARD_REFUSED', `A session ${sessionId} already exists. Nothing ran.`)

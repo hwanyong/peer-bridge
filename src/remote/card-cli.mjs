@@ -1,7 +1,6 @@
-import { cardsDir, ensureCardsDir, isRunningState, newSessionId, observedState, readState } from '../card/store.mjs'
+import { cardsDir, isRunningState, observedState, readState } from '../card/store.mjs'
 import { assertDirectory, usage } from '../card/service.mjs'
 import { callRpc, startDaemonDetached } from '../client/rpc.mjs'
-import { ensureHomeDir } from '../config.mjs'
 
 // pbridge card 의 하위 명령 가운데 등록한 컴퓨터에 띄우거나 띄운 세션의 것. 이 컴퓨터의 pbridged 에 맡긴다(remote/cards.mjs)
 
@@ -50,11 +49,7 @@ export const launchRemote = async ({ name }, request, config) => {
   const startedAt = Date.now()
   // between-turns 명령은 이 컴퓨터의 이 폴더에서 실행한다
   if (request.betweenTurns) assertDirectory(request.cwd)
-  const dir = cardsDir(config)
-  ensureHomeDir(config.homeDir)
-  ensureCardsDir(dir)
-  const sessionId = newSessionId(dir)
-  await startDaemonDetached({ config })
+  const { sessionId } = await callDaemon('remote.card_new_id', {}, config, ANSWER_MARGIN_MS * 5)
   const timeoutMs = LAUNCH_MS - ANSWER_MARGIN_MS - (Date.now() - startedAt)
   const { confirmed, notice } = await requestLaunch({ remote: name, sessionId, request, timeoutMs }, config, timeoutMs + ANSWER_MARGIN_MS)
   const state = readRecord(config, sessionId)

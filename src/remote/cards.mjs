@@ -11,6 +11,7 @@ import {
   isWaitingForApproval,
   isSessionId,
   listRemoteStates,
+  newSessionId,
   observedState,
   readFrom,
   readLog,
@@ -32,7 +33,7 @@ import { mapPath } from './registry.mjs'
 // 두 쪽의 sessionId 는 같다. home 이 정해 보내므로 같은 요청을 다시 보내도 세션이 둘 생기지 않는다.
 //
 // 연결로 보내는 요청: home → 상대 card.launch · card.stop · card.log · card.settle, 상대 → home card.update · card.between_turns
-// 로컬 소켓의 요청: remote.card_launch · remote.card_stop · remote.card_log · remote.card_connect(remote/card-cli.mjs),
+// 로컬 소켓의 요청: remote.card_new_id · remote.card_launch · remote.card_stop · remote.card_log · remote.card_connect(remote/card-cli.mjs),
 //   remote.card_between_turns(감독 프로세스)
 //
 // 확인하지 못한 상태는 unknown 이다. 상대가 확인한 것만 끝난 상태로 적는다
@@ -78,6 +79,8 @@ export class RemoteCards {
     this.watches = new Map()
     // 실행하는 쪽: card.settle 에 「받지 않음」 으로 답한 sessionId. 그 뒤에 늦게 도착한 card.launch 를 거절한다
     this.refused = new Set()
+    // home: 발급했고 아직 쓰지 않은 sessionId
+    this.issuedIds = new Set()
     this.pushTimer = null
     this.aliveTimer = setInterval(() => this._checkLinks(), ALIVE_CHECK_MS)
     this.aliveTimer.unref()
@@ -166,12 +169,21 @@ export class RemoteCards {
 
   // ---- home: 띄우기 · 멈추기 ----
 
+  // 띄울 세션의 id. 요청한 세션이 고르게 하면 다른 세션의 id 를 넣어 그 세션의 기록을 만들거나 바꿀 수 있다.
+  // 따로 먼저 내는 이유는 launch 의 답을 받지 못한 pbridge card launch 가 이 id 로 기록을 찾기 때문이다
+  issueSessionId() {
+    ensureCardsDir(this.dir)
+    const sessionId = newSessionId(this.dir)
+    this.issuedIds.add(sessionId)
+    return { sessionId }
+  }
+
   // 기록을 먼저 만들고 보낸다. 보낸 뒤 답을 받지 못하면 실패로 적지 않고 unknown 으로 둔다(confirmed 거짓).
   // 다시 연결되면 card.settle 이 그 세션이 있는지 물어 상태를 맞춘다. 상대가 승인을 기다리는 동안에도 confirmed 는 거짓이다
   // caller 는 띄우는 세션이다. 조상과 제한은 두 쪽이 각자 적고, 요청의 확인은 상대가 한다
   async launch({ remote, sessionId, request, timeoutMs }, caller) {
     const deadline = Date.now() + timeoutMs
-    assertNewSessionId(this.config, sessionId)
+    if (!this.issuedIds.delete(sessionId)) throw new RpcError('CARD_REFUSED', `${sessionId} was not issued for a new card session. Nothing ran.`)
     const previous = readPrevious(this.dir, request)
     const service = checkRequest(request, previous)
     const computer = previous ? this.hub.computerOf(previous.remote.homeId, previous.remote.name) : this.hub.computerNamed(remote)
@@ -433,6 +445,8 @@ export class RemoteCards {
   // 로컬 소켓에서 온 remote.card_*
   async handle(method, params, ctx) {
     switch (method) {
+      case 'remote.card_new_id':
+        return this.issueSessionId()
       case 'remote.card_launch':
         return this._withUsageCode(() => this.launch(params, ctx.caller))
       case 'remote.card_stop':
