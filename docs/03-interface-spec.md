@@ -445,9 +445,13 @@ pbridge card launch --on <name> …
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 
-### 8.5 macOS 의 Claude Code 로그인
+### 8.5 SSH 세션의 로그인 (Claude Code · Antigravity)
 
 `pbridge remote serve` 가 띄운 `pbridged` 는 SSH 세션에 속하고, SSH 세션의 `claude` 는 로그인 Keychain 을 읽지 못합니다. 그래서 화면에서만 로그인한 Mac 의 `claude` 는 원격 `spawn` 에서 `Not logged in` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 Mac 에 SSH 로 접속해 `claude auth login` 을 한 번 실행하면, Claude Code 가 Keychain 대신 `~/.claude/.credentials.json`(0600)에 로그인을 저장하므로 그 뒤로는 됩니다.
+
+`agy` 는 SSH 세션이면 Keychain 이 아니라 파일에 저장한 로그인을 씁니다(agy 1.6.4 의 `cli.log`: `Using file-based token storage because SSH session detected`). 화면에서 한 로그인은 그 파일에 없어서 `authentication failed or timed out` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 컴퓨터에 SSH 로 접속해 `agy login --no-browser` 를 한 번 실행하고, 나온 URL 로 로그인한 뒤 코드를 붙여 넣습니다.
+
+`codex` 는 로그인을 `$CODEX_HOME/auth.json` 에 저장하면 화면에서 한 로그인이 SSH 세션에서도 쓰입니다(2026-12-25 codex-cli 0.178.0 확인).
 
 ### 8.6 남는 위험
 

@@ -17,6 +17,13 @@ const explainClaudeLogin = (text) => {
   return `${text} (pbridged on ${os.hostname()} was started over SSH, where macOS does not let claude read the login Keychain. Fix it once: ssh to that Mac and run "claude auth login" there.)`
 }
 
+// agy 는 SSH 세션이면 Keychain 이 아니라 파일에 저장한 로그인을 쓴다(agy 1.6.4 의 cli.log: 「Using file-based token storage because
+// SSH session detected」, 2026-12-25 확인). 화면에서 한 로그인은 그 파일에 없다
+const explainAgyLogin = (text) => {
+  if (!process.env.SSH_CONNECTION || !/authentication (required|failed)/i.test(text)) return text
+  return `${text} (pbridged on ${os.hostname()} was started over SSH, where agy uses a login saved in a file instead of the one from the desktop. Fix it once: ssh to that computer and run "agy login --no-browser" there.)`
+}
+
 // Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).
 function spawnPortable(bin, args, { cwd, env, stdio = ['pipe', 'pipe', 'pipe'] }) {
   const target = resolveSpawnTarget(bin, args);
@@ -212,7 +219,7 @@ export class AgyStreamWorker extends BaseStreamWorker {
       const result = {
         status,
         is_error: status === 'ERROR' || Boolean(ev.result?.error),
-        error: ev.result?.error || null,
+        error: ev.result?.error ? explainAgyLogin(String(ev.result.error)) : null,
         response,
         session_id: this.sessionId,
       };
