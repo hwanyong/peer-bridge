@@ -7,6 +7,7 @@ import { PACKAGE_VERSION } from '../version.mjs'
 import { assertAllowed, toAccess } from './access.mjs'
 import { RemoteCards } from './cards.mjs'
 import { RemoteComputer } from './computer.mjs'
+import { RemoteExecs } from './execs.mjs'
 import { acceptLink, dialLink } from './link.mjs'
 import { applyOrigin, assertFolders } from './origin.mjs'
 import { toRemoteParams } from './outbound.mjs'
@@ -22,9 +23,11 @@ const PAIR_TIMEOUT_MS = 20_000
 const CALL_DEFAULT_TIMEOUT_MS = 60_000
 const UNPAIR_TIMEOUT_MS = 3000
 // 다른 컴퓨터를 거쳐 가는 요청이라 연결로는 받지 않는다. 두 컴퓨터를 직접 등록해야 한다
-const isRelayMethod = (method) => ['remote.call', 'remote.accept'].includes(method) || isLocalCardMethod(method)
+const isRelayMethod = (method) => ['remote.call', 'remote.accept'].includes(method) || isLocalCardMethod(method) || isLocalExecMethod(method)
 // 이 컴퓨터의 CLI 와 감독 프로세스만 부르는 원격 카드 세션 요청(cards.mjs). 연결로 오는 것은 card.* 이다
 const isLocalCardMethod = (method) => String(method).startsWith('remote.card_')
+// 이 컴퓨터의 pbridge remote exec 만 부르는 요청(execs.mjs). 연결로 오는 것은 exec.* 이다
+const isLocalExecMethod = (method) => String(method).startsWith('remote.exec_')
 
 const SSH_ARGS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ClearAllForwardings=yes']
 // 비대화형 SSH 의 PATH 에는 Homebrew · ~/.local/bin 이 없을 수 있어 로그인 셸로 실행한다
@@ -60,6 +63,7 @@ export class RemoteHub {
     // 시작 줄을 마치지 않은 소켓
     this.openings = new Set()
     this.cards = new RemoteCards({ hub: this, config })
+    this.execs = new RemoteExecs({ hub: this })
     this.computers = new Map(this.registry.list().map((entry) => [entry.home_id, this._createComputer(entry)]))
   }
 
@@ -73,6 +77,7 @@ export class RemoteHub {
     for (const socket of this.openings) socket.destroy()
     for (const computer of this.computers.values()) computer.stop({ announce })
     this.cards.stop()
+    this.execs.stop()
   }
 
   _createComputer(entry) {
@@ -81,8 +86,14 @@ export class RemoteHub {
       broker: this.broker,
       identity: () => this._identity(),
       onRequest: (method, params, ctx) => this._answer(entry.home_id, method, params, ctx),
-      onLinked: () => this.cards.handleLinked(entry.home_id),
-      onUnlinked: () => this.cards.handleUnlinked(entry.home_id),
+      onLinked: () => {
+        this.cards.handleLinked(entry.home_id)
+        this.execs.handleLinked(entry.home_id)
+      },
+      onUnlinked: () => {
+        this.cards.handleUnlinked(entry.home_id)
+        this.execs.handleUnlinked(entry.home_id)
+      },
     })
   }
 
@@ -141,6 +152,7 @@ export class RemoteHub {
   // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
   handle(method, params, ctx) {
     if (isLocalCardMethod(method)) return this.cards.handle(method, params, ctx)
+    if (isLocalExecMethod(method)) return this.execs.handle(method, params, ctx)
     switch (method) {
       case 'remote.add':
         return this.add(params, ctx)
@@ -308,6 +320,7 @@ export class RemoteHub {
     if (access.mode != 'full') this.cards.assertOwnSessions(entry, method, params)
     assertFolders(method, params, entry.self_name)
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
+    if (method.startsWith('exec.')) return this.execs.answer(entry, method, params)
     const labeled = applyOrigin(method, params, entry)
     // 구독을 연 뒤에 모드가 바뀌었으면 이벤트를 보내지 않는다. broker 는 오류를 낸 구독자에게는 전달하지 않은 것으로 보고 메시지를 큐에 둔다
     const push = (event) => {

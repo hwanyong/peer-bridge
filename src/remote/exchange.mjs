@@ -4,13 +4,16 @@ import { RpcError, toRpcErrorFields } from '../protocol.mjs'
 // 등록한 컴퓨터 하나와 주고받는 요청 · 응답. 연결(link.mjs)이 끊겼다 다시 이어져도 이어 간다.
 //   보낸 요청: 응답이 올 때까지 pending 에 두고, 다시 연결되면 같은 request_key 로 다시 보낸다
 //   받은 요청: request_key 마다 실행 중인 Promise 와 결과를 끝난 뒤 RESULT_KEEP_MS 까지 둔다. 같은 key 가 다시 오면
-//     다시 실행하지 않고 그 결과를 보낸다. 연결이 끊겨도 실행 중인 요청은 멈추지 않는다
+//     다시 실행하지 않고 그 결과를 보낸다. 연결이 끊겨도 실행 중인 요청은 멈추지 않는다. UNKEPT_METHODS 의 결과는 끝나면 바로 버린다
 // 상대 pbridged 가 다시 시작했으면(boot_id 가 바뀌었다) 상대가 둔 결과도 없다. 이미 보낸 요청은 REMOTE_RESULT_UNKNOWN 으로
 // 끝내고, isDurable 인 것(DB 에 남는 msg_id 로 중복을 가리는 message.send)만 다시 보낸다
 const RESULT_KEEP_MS = 10 * 60_000
 const PING_TIMEOUT_MS = 3000
 // 응답 뒤에도 link.push 로 이벤트가 이어지는 메서드. 끊기면 상대가 구독을 풀고, 다시 연결되면 이쪽이 다시 구독한다
 const SUBSCRIBE_METHODS = ['channel.subscribe', 'monitor.subscribe']
+// 명령의 입출력을 나르는 메서드. 결과를 RESULT_KEEP_MS 동안 두면 출력의 크기만큼 메모리가 는다. 다시 온 요청은 순번(seq · offset)으로
+// 가린다(runtime/command-run.mjs)
+const UNKEPT_METHODS = ['exec.read', 'exec.write']
 
 export class RequestExchange {
   // onRequest(method, params, ctx) 는 받은 요청을 실행한다. onBye(reason) 는 상대가 직접 멈춘다고 알렸을 때 불린다
@@ -192,7 +195,8 @@ export class RequestExchange {
       } catch (err) {
         return { error: toRpcErrorFields(err) }
       } finally {
-        if (key && !isSubscription) {
+        if (UNKEPT_METHODS.includes(method)) this.runs.delete(key)
+        else if (key && !isSubscription) {
           run.keepTimer = setTimeout(() => this.runs.delete(key), RESULT_KEEP_MS)
           run.keepTimer.unref()
         }

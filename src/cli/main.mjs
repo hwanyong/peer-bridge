@@ -62,11 +62,13 @@ const readRemoteFlag = (cmd, sub, flags) => {
   return flags.on
 }
 
+// command 는 -- 뒤의 인자다. -- 가 없으면 null 이다. positionals 에도 들어 있다.
 // flags 는 같은 플래그가 여러 번 오면 마지막 값을, flagValues 는 플래그마다 받은 값 전부를 순서대로 갖는다
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
   const flagValues = {};
+  let command = null
   const addFlag = (key, value) => {
     flags[key] = value
     flagValues[key] = [...(flagValues[key] || []), value]
@@ -74,7 +76,8 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--') {
-      positionals.push(...argv.slice(i + 1));
+      command = argv.slice(i + 1)
+      positionals.push(...command);
       break;
     }
     if (arg.startsWith('--')) {
@@ -104,7 +107,7 @@ function parseArgs(argv) {
       positionals.push(arg);
     }
   }
-  return { positionals, flags, flagValues };
+  return { positionals, flags, flagValues, command };
 }
 
 function resolveCliScopeCwd(flags) {
@@ -139,7 +142,8 @@ Usage:
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
   pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
   pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
-  pbridge remote mode <name> [full | allowlist <message|list|run|stop|logs>[,...]] [--json]   (what that computer may do on this one; full by default)
+  pbridge remote mode <name> [full | allowlist <message|list|run|exec|stop|logs>[,...]] [--json]   (what that computer may do on this one; full by default)
+  pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]   (run one command there without a shell; --home, inside a card session: on the computer that started it, in the card's folder)
   pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop ... --on <name>   (run it on a registered computer; send to its peers as <runtime>:<peer>@<name>)
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
   pbridge mcp [--runtime agy|cc|codex] [--channel] [--name <n>] [--session <id>]
@@ -171,7 +175,7 @@ function pad(str, len) {
 }
 
 export async function runCli(argv = process.argv.slice(2)) {
-  const { positionals, flags, flagValues } = parseArgs(argv);
+  const { positionals, flags, flagValues, command } = parseArgs(argv);
   const cmd = positionals[0];
   const asJson = Boolean(flags.json);
 
@@ -199,7 +203,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
     if (cmd == 'remote') {
       const { runRemoteCommand } = await import('../remote/cli.mjs')
-      return await runRemoteCommand({ positionals, flags })
+      return await runRemoteCommand({ positionals, flags, command })
     }
 
     // --on 의 뜻이 다르다: RPC 하나를 넘기는 것이 아니라 이 컴퓨터에도 기록이 남는 세션을 띄운다(card/cli.mjs)

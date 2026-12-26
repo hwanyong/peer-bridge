@@ -170,6 +170,10 @@ export const signalProcessGroup = (pid, signal) => {
   signalIgnoringExited(-pid, signal)
 }
 
+// 프로세스 그룹에 멈춤을 요청한 뒤, 끝나지 않으면 SIGKILL 을 보내기까지 기다리는 시간
+export const GROUP_KILL_GRACE_MS = 5000
+const GROUP_POLL_MS = 100
+
 // Windows 는 그룹이 없어 pid 하나를 본다. taskkill /T 가 자손을 함께 끝내므로 pid 가 끝났으면 그 트리도 끝났다
 export const isProcessGroupAlive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false
@@ -180,4 +184,21 @@ export const isProcessGroupAlive = (pid) => {
   } catch {
     return false
   }
+}
+
+// 그룹이 이미 끝났거나 끝낼 권한이 없으면 넘긴다. terminateProcessGroup 이 isProcessGroupAlive 로 다시 본다
+export const trySignalProcessGroup = (pid, signal) => {
+  try {
+    signalProcessGroup(pid, signal)
+  } catch {
+    // 위 설명
+  }
+}
+
+// 그 그룹이 끝날 때까지 기다린다. GROUP_KILL_GRACE_MS 가 지나도 남아 있으면 SIGKILL 을 보내고 돌아온다
+export const terminateProcessGroup = async (pid, signal = 'SIGTERM') => {
+  trySignalProcessGroup(pid, signal)
+  const deadline = Date.now() + GROUP_KILL_GRACE_MS
+  while (isProcessGroupAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS))
+  if (isProcessGroupAlive(pid)) trySignalProcessGroup(pid, 'SIGKILL')
 }

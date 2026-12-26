@@ -6,7 +6,7 @@ import { RpcError } from '../protocol.mjs'
 // 모르는 모드는 allowlist 로 읽는다
 
 // 기능의 이름. 이 차례로 저장하고 출력한다
-export const CAPABILITIES = ['message', 'list', 'run', 'stop', 'logs']
+export const CAPABILITIES = ['message', 'list', 'run', 'exec', 'stop', 'logs']
 
 export const FULL_ACCESS = { mode: 'full', allow: null }
 
@@ -31,6 +31,7 @@ const CAPABILITY_OF = new Map([
   ['workflow.list', 'run'],
   ['workflow.wait', 'run'],
   ['card.launch', 'run'],
+  ['exec.start', 'exec'],
   ['peer.close', 'stop'],
   ['workflow.cancel', 'stop'],
   ['daemon.shutdown', 'stop'],
@@ -39,9 +40,10 @@ const CAPABILITY_OF = new Map([
   ['card.log', 'logs'],
 ])
 
-// 모드와 무관한 메서드. daemon.ping 은 연결을 확인하고, card.* 세 개는 이미 띄운 카드 세션을 이어 가는 데 쓴다.
+// 모드와 무관한 메서드. daemon.ping 은 연결을 확인하고, card.* 세 개는 이미 띄운 카드 세션을, exec.* 네 개는
+// 이미 시작한 명령을 이어 가는 데 쓴다. exec.* 는 그 명령을 시작한 컴퓨터의 요청만 받는다(execs.mjs).
 // remote.unpair 는 hub.mjs 가 이 확인 전에 처리한다
-const UNRESTRICTED_METHODS = ['daemon.ping', 'card.update', 'card.between_turns', 'card.settle']
+const UNRESTRICTED_METHODS = ['daemon.ping', 'card.update', 'card.between_turns', 'card.settle', 'exec.read', 'exec.write', 'exec.keep', 'exec.stop']
 
 // message.send 의 contract 는 task 를 끝낼 수 있고, raw_body 는 보낸 쪽 표시 없이 워커의 프롬프트가 된다
 const capabilityOf = (method, params) => (method == 'message.send' && (params.contract || params.raw_body) ? 'run' : CAPABILITY_OF.get(method))

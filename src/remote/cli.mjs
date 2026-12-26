@@ -5,7 +5,7 @@ import { RpcError } from '../protocol.mjs'
 import { CAPABILITIES } from './access.mjs'
 
 // pbridge remote … 와, 다른 명령의 --on <컴퓨터>
-const USAGE = `Usage: pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | mode <name> [full | allowlist <${CAPABILITIES.join('|')}>[,...]]`
+const USAGE = `Usage: pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | mode <name> [full | allowlist <${CAPABILITIES.join('|')}>[,...]] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
 
 // 상대의 셸 두 가지를 차례로 시도하는 시간(hub.mjs 의 PAIR_TIMEOUT_MS 두 번)보다 길다
 const ADD_TIMEOUT_MS = 45_000
@@ -74,12 +74,16 @@ const COMMANDS = {
   },
 }
 
-export const runRemoteCommand = async ({ positionals, flags }) => {
+export const runRemoteCommand = async ({ positionals, flags, command: argv }) => {
   const [, sub = 'list', ...args] = positionals
   if (sub == 'serve') {
     const { serveRemote } = await import('./serve.mjs')
     await serveRemote()
     return 0
+  }
+  if (sub == 'exec') {
+    const { runExecCommand } = await import('./exec-cli.mjs')
+    return runExecCommand({ positionals, flags, argv })
   }
   const command = Object.hasOwn(COMMANDS, sub) ? COMMANDS[sub] : null
   if (!command) throw new Error(`Unknown remote subcommand "${sub}". ${USAGE}`)

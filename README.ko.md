@@ -329,7 +329,8 @@ pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계
 
 # 다른 내 컴퓨터 (두 컴퓨터 모두 peer-bridge 설치, 비밀번호 입력 없는 SSH 로그인)
 pbridge remote add <이름> <ssh-destination> | list | remove <이름> | map <이름> <이쪽 폴더> <상대 폴더>
-pbridge remote mode <이름> [full | allowlist message,list,run,stop,logs]   # 그 컴퓨터가 이 컴퓨터에 할 수 있는 일(기본값 full)
+pbridge remote mode <이름> [full | allowlist message,list,run,exec,stop,logs]   # 그 컴퓨터가 이 컴퓨터에 할 수 있는 일(기본값 full)
+pbridge remote exec <이름> [--cwd <폴더>] [--timeout <초>] -- <명령>   # 그 컴퓨터에서 명령 하나를 실행. 카드 세션 안에서는 이름 대신 --home 이 띄운 컴퓨터
 pbridge peers --on <이름>                      # spawn, close, task, workflow, logs 도 같음
 pbridge send agy:ui@<이름> "<메시지>" [--wait-reply]
 

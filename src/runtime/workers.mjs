@@ -333,7 +333,7 @@ const writableGitDir = (cwd) => {
 }
 
 export class CodexExecWorker extends EventEmitter {
-  constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, profile = null, sandboxMode, cwd, env }) {
+  constructor({ peerId, codexBin, sessionId, model, effort = null, modelProvider, profile = null, sandboxMode, hasNetworkAccess = false, cwd, env }) {
     super();
     this.peerId = peerId;
     this.runtime = 'codex';
@@ -351,11 +351,18 @@ export class CodexExecWorker extends EventEmitter {
     this.cwd = cwd || process.cwd();
     // workspace-write 일 때 sandbox 가 쓰기를 허용할 .git. 2026-12-15 사용자 결정으로 .git 전체(hooks · config 포함)다
     this.gitDir = this.sandboxMode == 'workspace-write' ? writableGitDir(this.cwd) : null
+    this.hasNetworkAccess = hasNetworkAccess
     this.env = { ...inheritedEnv(), ...(env || {}) };
     this.closed = false;
     this.activeProc = null;
     this.turnQueue = Promise.resolve();
     this.stderrTail = '';
+  }
+
+  // workspace-write sandbox 는 인터넷과 로컬 소켓을 함께 막는다. 이 값은 둘을 함께 연다(codex-cli 0.177.4 · 0.178.0, 2026-12-26 측정).
+  // 이 키만 바꾸므로 config.toml 의 다른 sandbox_workspace_write 값은 그대로 쓰인다
+  _networkArgs() {
+    return this.hasNetworkAccess ? ['-c', 'sandbox_workspace_write.network_access=true'] : []
   }
 
   // 첫 턴과 resume 턴에 같이 넘긴다. resume 은 --add-dir 을 받지 않고 -c 는 받는다.
@@ -411,7 +418,7 @@ export class CodexExecWorker extends EventEmitter {
       } else {
         args.push('-s', this.sandboxMode);
       }
-      args.push(...this._writableRootArgs())
+      args.push(...this._writableRootArgs(), ...this._networkArgs())
       if (this.model) args.push('-m', this.model);
       if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
       if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
@@ -422,7 +429,7 @@ export class CodexExecWorker extends EventEmitter {
     if (this.sandboxMode === 'danger-full-access') {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
-    args.push(...this._writableRootArgs())
+    args.push(...this._writableRootArgs(), ...this._networkArgs())
     if (this.model) args.push('-m', this.model);
     if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
     if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
@@ -626,6 +633,7 @@ export function createHeadlessWorker({
   permissionMode,
   noMcp = false,
   sandboxMode,
+  hasNetworkAccess = false,
   cwd,
   env,
 }) {
@@ -656,6 +664,7 @@ export function createHeadlessWorker({
       modelProvider,
       profile,
       sandboxMode,
+      hasNetworkAccess,
       cwd,
       env,
     });

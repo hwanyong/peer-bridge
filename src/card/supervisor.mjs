@@ -86,6 +86,8 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     effort: state.effort,
     modelProvider: state.provider,
     profile: state.profile ?? null,
+    // 다른 컴퓨터가 띄운 codex 세션은 pbridged 의 소켓에 연결해야 pbridge remote exec --home 을 쓴다(2026-12-26 결정)
+    hasNetworkAccess: Boolean(state.launchedBy),
     cwd: state.cwd,
     // worker 생성자는 물려받은 세션 식별 변수를 빼므로, 위에서 남긴 명시 값을 env 로 넘긴다
     env: process.env,

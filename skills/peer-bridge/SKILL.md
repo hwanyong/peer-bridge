@@ -103,6 +103,13 @@ pbridge cards --all --json                         # without --all, finished ses
 pbridge card launch --resume <sessionId> --name review-1 --prompt-file next.md --json
 ```
 
+**One command there** (no shell; pass `sh -c '…'` for pipes). stdin, stdout, stderr and the exit code come through:
+```bash
+pbridge remote exec mini --timeout 600 -- git status --short
+pbridge remote exec --home -- <command>   # only inside a `card launch` session: runs on the computer that launched it, in the card's folder
+```
+Exit 123 means the result is unknown: check before running it again. 124 timed out, 125 did not start, 127 no such command there.
+
 **Unknown result: check, never resend or relaunch.** The request may have run, and a second one duplicates the work.
 | You see | Check with |
 | --- | --- |

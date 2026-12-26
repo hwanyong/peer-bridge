@@ -51,13 +51,15 @@ export const applyOrigin = (method, params, entry) => {
 }
 
 // computerName 은 상대가 이쪽을 부르는 이름이다. 오류가 상대 쪽에 보이므로 그 이름으로 적는다
+export const assertFolder = (folder, computerName) => {
+  if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
+  throw new RpcError(
+    'REMOTE_CWD_NOT_FOUND',
+    `Folder ${folder} does not exist on ${computerName}. Pass --cwd with a folder there, or pair the folders with "pbridge remote map ${computerName} <local-dir> <remote-dir>".`,
+  )
+}
+
 export const assertFolders = (method, params, computerName) => {
   if (!FOLDER_METHODS.includes(method)) return
-  visitFolders(params, (folder) => {
-    if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
-    throw new RpcError(
-      'REMOTE_CWD_NOT_FOUND',
-      `Folder ${folder} does not exist on ${computerName}. Pass --cwd with a folder there, or pair the folders with "pbridge remote map ${computerName} <local-dir> <remote-dir>".`,
-    )
-  })
+  visitFolders(params, (folder) => assertFolder(folder, computerName))
 }

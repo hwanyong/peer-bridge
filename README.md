@@ -356,7 +356,8 @@ pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v
 
 # Your other computers (peer-bridge installed on both, SSH login without a password prompt)
 pbridge remote add <name> <ssh-destination> | list | remove <name> | map <name> <local-dir> <remote-dir>
-pbridge remote mode <name> [full | allowlist message,list,run,stop,logs]   # what that computer may do on this one (default: full)
+pbridge remote mode <name> [full | allowlist message,list,run,exec,stop,logs]   # what that computer may do on this one (default: full)
+pbridge remote exec <name> [--cwd <dir>] [--timeout <s>] -- <command>    # run one command there; --home instead of <name>, inside a card session, means the computer that launched it
 pbridge peers --on <name>                     # also spawn, close, task, workflow, logs
 pbridge send agy:ui@<name> "<message>" [--wait-reply]
 

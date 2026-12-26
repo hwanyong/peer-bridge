@@ -255,7 +255,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 - **종료 코드.** 0 성공 · 2 인자 오류 · 1 그 밖(감독 프로세스가 시작하지 못함, `stop` 의 없는 id · 다른 host 의 세션). 인자 오류에는 위 규칙 위반과 서비스 실행 파일이 없는 경우, `--resume` 의 세션이 없거나 · 다른 host 의 것이거나 · 아직 실행 중이거나 · 서비스 세션 id 가 없는 경우, `--resume` 과 `--provider` 를 함께 준 경우, 모르는 인자가 들어갑니다.
 - **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID`(그 세션의 sessionId) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절). `CLAUDE_CODE_SESSION_ID` 는 `--env-json` 으로 명시해도 빠집니다. 그 밖의 세션 식별 변수(목록의 원본은 `src/runtime/session-env.mjs` 의 `SESSION_ENV_KEYS`)는 부른 쪽의 env 에서 물려받지 않고 `--env-json` 으로 명시한 값만 들어갑니다. 그래서 카드 세션에 `VM_QUEUE_OWNER` 같은 값을 주려면 `--env-json` 에 적거나 `--pass-env VM_QUEUE_OWNER` 로 넘깁니다.
-- **codex sandbox.** codex 워커(카드와 `peer.spawn` 의 headless)는 sandbox 가 workspace-write(기본값)이면 작업 폴더가 속한 git 저장소의 공통 폴더(`git rev-parse --git-common-dir`, linked worktree 면 원 저장소의 `.git`)를 `-c sandbox_workspace_write.writable_roots=["<그 폴더>"]` 로 첫 턴과 resume 턴에 넘깁니다. codex-cli 0.177.4 의 workspace-write 는 `.git` 을 읽기 전용으로 두어 `git worktree add` · `git commit` 이 `Operation not permitted` 로 실패하기 때문입니다. 그래서 codex 카드는 `.git` 전체(hooks · config 포함)에 쓸 수 있습니다(2026-12-15 사용자 결정). 이 턴들에서는 `~/.codex/config.toml` 의 `sandbox_workspace_write.writable_roots` 대신 이 값이 쓰입니다. 넘기는 폴더는 작업 폴더의 실제 경로에서 위로 올라가며 처음 만나는 `.git` 디렉터리(심볼릭 링크 아님)이고, git 의 `--git-common-dir` 이 그 디렉터리와 같을 때만 넘깁니다. gitfile(`.git` 파일)이나 `.git/commondir` 이 다른 곳을 가리키면 넘기지 않습니다. 한 턴이 `.git/commondir` 를 고쳐 다음 워커가 `.git` 이 아닌 폴더에 쓰기를 받지 않게 하기 위해서입니다. 그래서 저장소 폴더 밖에 만든 linked worktree 에서는 넘기지 않습니다(uhd-kanban 의 `.claude/worktrees/` 는 저장소 안이라 넘깁니다). 작업 폴더가 git 저장소가 아니거나 sandbox 가 read-only · danger-full-access 면 넘기지 않습니다. 분할 패인(tmux) codex 는 사용자 설정을 그대로 씁니다.
+- **codex sandbox.** codex 워커(카드와 `peer.spawn` 의 headless)는 sandbox 가 workspace-write(기본값)이면 작업 폴더가 속한 git 저장소의 공통 폴더(`git rev-parse --git-common-dir`, linked worktree 면 원 저장소의 `.git`)를 `-c sandbox_workspace_write.writable_roots=["<그 폴더>"]` 로 첫 턴과 resume 턴에 넘깁니다. codex-cli 0.177.4 의 workspace-write 는 `.git` 을 읽기 전용으로 두어 `git worktree add` · `git commit` 이 `Operation not permitted` 로 실패하기 때문입니다. 그래서 codex 카드는 `.git` 전체(hooks · config 포함)에 쓸 수 있습니다(2026-12-15 사용자 결정). 이 턴들에서는 `~/.codex/config.toml` 의 `sandbox_workspace_write.writable_roots` 대신 이 값이 쓰입니다. 넘기는 폴더는 작업 폴더의 실제 경로에서 위로 올라가며 처음 만나는 `.git` 디렉터리(심볼릭 링크 아님)이고, git 의 `--git-common-dir` 이 그 디렉터리와 같을 때만 넘깁니다. gitfile(`.git` 파일)이나 `.git/commondir` 이 다른 곳을 가리키면 넘기지 않습니다. 한 턴이 `.git/commondir` 를 고쳐 다음 워커가 `.git` 이 아닌 폴더에 쓰기를 받지 않게 하기 위해서입니다. 그래서 저장소 폴더 밖에 만든 linked worktree 에서는 넘기지 않습니다(uhd-kanban 의 `.claude/worktrees/` 는 저장소 안이라 넘깁니다). 작업 폴더가 git 저장소가 아니거나 sandbox 가 read-only · danger-full-access 면 넘기지 않습니다. 분할 패인(tmux) codex 는 사용자 설정을 그대로 씁니다. 다른 컴퓨터가 `card launch --on` 으로 띄운 codex 카드에는 `-c sandbox_workspace_write.network_access=true` 도 넘깁니다(8.8절). 로컬에서 띄운 codex 카드에는 넘기지 않습니다.
 - **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓸 수 있기 때문입니다(2026-12-11 gemini 0.46.0 이 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 썼습니다. Gemini CLI 지원은 2026-12-14 에 뺐습니다).
 - **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
 - **파일.** `$PBRIDGE_HOME/cards/`(기본 `~/.peer-bridge/cards/`, 모드 0700)에 `<sessionId>.json`(상태) · `<sessionId>.jsonl`(대화 기록) · `<sessionId>.log`(로그)를 0600 으로 둡니다. 끝난 세션의 파일은 지우지 않습니다.
@@ -311,7 +311,7 @@ pbridge card launch --resume <id> --name k12 --json
 1. B 의 사용자가 `pbridge daemon stop` 을 실행하면 자동으로 다시 연결하지 않습니다(8.1절의 `stopped`). A 에서 `pbridge card wait <id>` 나 `pbridge daemon status --on <컴퓨터>` 를 실행하면 연결합니다. 그동안 상태는 `unknown` 입니다.
 2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
 3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
-4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 A 의 보드에 반영되지 않습니다.
+4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 `pbridge remote exec --home -- <명령>` 으로 실행해야 A 의 보드에 적힙니다(8.8절).
 5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 이 조합은 실행해 보지 않았습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
@@ -393,6 +393,7 @@ pbridge remote mode <name> [full | allowlist <기능>[,<기능>]] [--json]
 pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop … --on <name>
 pbridge send agy:ui@mini "<message>" [--wait-reply]
 pbridge card launch --on <name> …
+pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args…]
 ```
 
 - `<name>` 은 이쪽이 상대를 부르는 이름이고 `--as` 는 상대가 이쪽을 부르는 이름입니다. 둘 다 `^[a-z0-9][a-z0-9-]{0,31}$` 이고, `--as` 의 기본값은 호스트 이름을 이 규칙으로 바꾼 것입니다. 한 번 등록하면 상대 컴퓨터에도 이쪽이 등록됩니다.
@@ -448,6 +449,8 @@ pbridge card launch --on <name> …
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 | `REMOTE_NOT_ALLOWED` | 상대의 모드가 거절함(8.7절). 요청은 실행되지 않았습니다 |
 
+`remote exec` 만 내는 코드와 종료 코드는 8.8절에 있습니다.
+
 ### 8.5 macOS 에서 SSH 로 띄우는 `pbridged` 와 로그인
 
 SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니다. 그래서 SSH 세션에서 실행한 `pbridge`(`pbridge remote serve` 포함)가 `pbridged` 를 띄울 때는 그 사용자의 화면 로그인 세션(launchd 의 `gui/<uid>` 도메인)에 띄웁니다. 화면에서 로그인한 `claude` · `agy` 를 추가 로그인 없이 원격에서 씁니다.
@@ -476,19 +479,20 @@ pbridge remote mode studio allowlist message,list   # 적은 기능만
 pbridge remote mode studio full                     # 모두
 ```
 
-`full` 이 기본값이고, 모드를 정하지 않은 컴퓨터도 `full` 입니다. `allowlist` 에 적는 기능은 다음 다섯 가지입니다.
+`full` 이 기본값이고, 모드를 정하지 않은 컴퓨터도 `full` 입니다. `allowlist` 에 적는 기능은 다음 여섯 가지입니다.
 
 | 기능 | 상대가 쓰는 명령 | 메서드 |
 |---|---|---|
 | `message` | `send` 와 답장 | `message.send` |
 | `list` | `peers` · `daemon status` | `peer.list` · `peer.resolve` · `daemon.status` |
 | `run` | `spawn` · `card launch` · `task` · `workflow`(`cancel` 제외). `task` 와 `workflow` 의 목록 · 상태 · 기다리기도 들어갑니다 | `peer.spawn` · `card.launch` · `task.*` · `workflow.run` · `workflow.get` · `workflow.list` · `workflow.wait` |
+| `exec` | `remote exec`. 띄운 카드 세션이 `--home` 으로 부르는 것도 들어갑니다 | `exec.start` |
 | `stop` | `close` · `card stop` · `workflow cancel` · `daemon stop` | `peer.close` · `card.stop` · `workflow.cancel` · `daemon.shutdown` |
 | `logs` | `logs` · `card tail` | `logs.tail` · `card.log` |
 
 - **표에 없는 메서드는 `allowlist` 에서 거절합니다.** 표의 원본은 `src/remote/access.mjs` 이고, 확인하는 곳은 `src/remote/hub.mjs` 의 `_answer` 입니다. `message.send` 에 `contract` 나 `raw_body` 가 있으면 `run` 입니다. `contract` 는 작업을 끝낼 수 있고 `raw_body` 는 보낸 쪽 표시 없이 워커의 프롬프트가 되기 때문입니다.
 - **카드 세션.** `allowlist` 에서 중지 · 로그 · 이어 가기는 그 컴퓨터가 띄운 세션에만 됩니다. `full` 에서는 모든 세션에 됩니다.
-- **모드와 무관한 요청.** 연결 확인(`daemon.ping`), 등록 해제(`remote.unpair`), 이미 띄운 카드 세션을 이어 가는 요청(`card.update` · `card.between_turns` · `card.settle`)입니다. `mini` 를 제한한 컴퓨터도 `mini` 에 띄운 자기 카드 세션의 상태와 between-turns 요청을 받습니다.
+- **모드와 무관한 요청.** 연결 확인(`daemon.ping`), 등록 해제(`remote.unpair`), 이미 띄운 카드 세션을 이어 가는 요청(`card.update` · `card.between_turns` · `card.settle`), 이미 시작한 명령을 이어 가는 요청(`exec.read` · `exec.write` · `exec.keep` · `exec.stop`)입니다. 마지막 네 가지는 그 명령을 시작한 컴퓨터에서만 됩니다. `mini` 를 제한한 컴퓨터도 `mini` 에 띄운 자기 카드 세션의 상태와 between-turns 요청을 받습니다.
 - **모드 자체.** 연결로 온 `remote.mode` 는 `full` 에서도 거절하고, 연결로 온 `remote.list` · `remote.add` 의 응답에는 `mode` · `allow` 가 없습니다.
 - **적용 시점.** 다음 요청부터 적용됩니다. 실행 중인 세션과 이미 받은 요청은 멈추지 않습니다. 열려 있는 구독은 이벤트를 더 보내지 않습니다.
 - **남는 기간.** `pbridged` 를 다시 시작하거나, 등록을 해제하고 다시 등록해도 남습니다.
@@ -500,7 +504,47 @@ Error: [REMOTE_NOT_ALLOWED] mini does not allow "run" from this computer (peer.s
 
 **한계**
 
-1. `run` 을 허용하면 사실상 `full` 과 같습니다. 실행된 AI 가 이 계정으로 파일을 읽고 명령을 실행하며, `pbridge remote mode` 도 실행할 수 있습니다.
+1. `run` 이나 `exec` 를 허용하면 사실상 `full` 과 같습니다. 실행된 AI 나 명령이 이 계정으로 파일을 읽고 쓰며, `pbridge remote mode` 도 실행할 수 있습니다.
 2. `message` 만 허용해도 받은 AI 가 메시지의 내용대로 행동할 수 있습니다.
 3. `message` 를 허용하지 않으면 이 컴퓨터가 보낸 메시지의 답장과 맡긴 작업의 완료 알림도 거절합니다. 헤드리스 워커의 `--wait-reply` 결과는 요청의 응답이므로 받습니다.
 4. 이 컴퓨터에 SSH 로 로그인할 수 있는 컴퓨터는 막지 못합니다. SSH 로 `pbridge remote mode` 를 직접 실행할 수 있기 때문입니다.
+
+### 8.8 명령 실행 (`pbridge remote exec`)
+
+등록한 컴퓨터에서 명령 하나를 실행하고 stdout · stderr · 종료 코드를 그대로 받습니다. 부른 쪽의 stdin 도 넘깁니다.
+
+```
+pbridge remote exec mini -- git status --short
+pbridge remote exec mini --cwd build --timeout 600 -- make test < input.txt
+pbridge remote exec --home -- node /path/to/uhd-kanban.mjs comment k1 --kind progress --to main --text "…"
+```
+
+- **명령.** `--` 뒤의 인자를 셸 없이 그대로 실행합니다. 파이프나 `$VAR` 를 쓰려면 `-- sh -c '…'` 로 적습니다. 화면(TTY)은 만들지 않습니다.
+- **폴더.** 지금 폴더를 `remote map` 의 짝으로 바꾼 폴더입니다. `--cwd` 는 그 폴더를 기준으로 한 경로나 절대 경로입니다.
+- **환경 변수.** 실행하는 컴퓨터의 `pbridged` 의 것입니다. 부른 쪽에서는 `UK_SESSION_ID` · `UK_EXECUTOR` 두 가지만 넘깁니다.
+- **`--home`.** 카드 세션 안에서 컴퓨터 이름 대신 씁니다. 그 카드 세션을 띄운 컴퓨터에서, 띄울 때의 `--cwd` 폴더에서 실행합니다. 로컬에서 띄운 카드 세션이면 `pbridged` 를 거치지 않고 이 컴퓨터에서 실행하므로, 띄운 곳을 구분하지 않고 같은 명령을 쓸 수 있습니다. 카드 세션 밖에서는 종료 코드 125 입니다.
+- **시간 제한.** `--timeout` 이 없으면 제한이 없습니다. 넘기면 명령의 프로세스 그룹에 SIGTERM 을, 5초 뒤에도 남아 있으면 SIGKILL 을 보냅니다.
+- **중지.** Ctrl-C, SIGTERM, 부른 프로세스의 강제 종료, 출력을 받던 프로세스의 종료(`| head`)는 모두 상대의 명령을 멈춥니다.
+- **출력.** 부른 쪽이 읽은 만큼만 다음 출력을 가져옵니다. 읽지 않으면 명령의 쓰기가 멈추고, 실행하는 쪽의 `pbridged` 는 출력을 약 256KB 까지만 갖고 있습니다.
+
+| 종료 코드 | 뜻 | 명령이 실행됐는가 |
+|---|---|---|
+| 명령의 종료 코드 | 명령이 끝남. 신호로 끝났으면 128 + 신호 번호 | 예 |
+| 123 | 결과를 모름. 연결을 45초 안에 되찾지 못했거나 한쪽 `pbridged` 가 멈춤 | 됐을 수 있음 |
+| 124 | `--timeout` 을 넘겨 멈춤 | 예 |
+| 125 | 시작하지 못함. 인자 오류, 등록하지 않은 이름, 연결 실패, 모드의 거절, 없는 폴더, sandbox 가 막음 | 아니오 |
+| 126 | 실행 권한이 없음 | 아니오 |
+| 127 | 그 명령이 없음 | 아니오 |
+
+명령도 123 ~ 127 을 낼 수 있습니다. `pbridge` 가 낸 것이면 stderr 의 마지막 줄이 `pbridge remote exec: [<코드>] …` 입니다. 이 명령만 내는 코드는 `COMMAND_NOT_FOUND` · `COMMAND_NOT_EXECUTABLE` · `COMMAND_NOT_STARTED` · `NOT_STARTED`(인자 오류 등) · `TIMEOUT` · `SOCKET_BLOCKED` 입니다.
+
+- **끊김.** 실행 중에 연결이 끊기면 다시 연결해 받은 곳 다음부터 이어 받습니다. 명령은 한 번만 실행합니다. 시작 요청에 CLI 가 만든 id 가 있고, 같은 id 가 다시 오면 새로 실행하지 않습니다. 출력과 입력에도 순번이 있어 빠지거나 겹치지 않습니다.
+- **부른 쪽이 사라짐.** 실행하는 쪽은 연결이 끊긴 뒤 60초 동안 기다렸다가 명령을 멈춥니다. 상대가 `pbridge daemon stop` 을 실행했거나 등록을 해제했으면 바로 멈춥니다.
+- **Codex 카드 세션.** Codex 의 workspace-write sandbox 는 로컬 소켓 연결을 막습니다. 그래서 다른 컴퓨터가 띄운 codex 카드에만 `network_access=true` 를 넘깁니다(5.6절의 codex sandbox).
+
+**한계**
+
+1. `network_access=true` 는 로컬 소켓과 인터넷을 함께 엽니다. 다른 컴퓨터가 띄운 codex 카드의 명령은 인터넷에 연결할 수 있고, `remote exec` 로 띄운 컴퓨터에서 sandbox 밖의 명령을 실행할 수 있습니다. 카드가 아닌 codex 세션처럼 sandbox 가 막는 곳에서는 `SOCKET_BLOCKED` 와 종료 코드 125 입니다.
+2. 명령을 실행하는 `pbridged` 가 SIGKILL 로 끝나면 부른 쪽은 123 을 받고, 명령은 스스로 끝날 때까지 남을 수 있습니다.
+3. 로컬에서 띄운 카드 세션의 `--home` 은 `--timeout` 을 넘겼을 때 그 명령만 멈춥니다. 그 명령이 띄운 다른 프로세스는 남을 수 있습니다.
+4. 두 컴퓨터 모두 `remote exec` 가 있는 판이어야 합니다. 상대가 이전 판이면 종료 코드 125 입니다.

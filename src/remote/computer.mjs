@@ -47,6 +47,11 @@ export class RemoteComputer {
     for (const row of this.db.listRemoteMessages(entry.name, 'sending')) this.db.updateMessageStatus(row.msg_id, 'unknown', 'REMOTE_RESULT_UNKNOWN')
   }
 
+  // 자동으로 다시 연결하지 않는 상태
+  get isQuiet() {
+    return isQuietState(this.state)
+  }
+
   get isConnected() {
     return this.link != null
   }

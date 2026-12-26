@@ -41,6 +41,7 @@ export function callRpc(method, params = {}, options = {}) {
         new RpcError(
           'DAEMON_UNREACHABLE',
           `Cannot connect to pbridged at ${config.sockPath}: ${err.message}`,
+          { errno: err.code },
         ),
       );
     });
@@ -73,6 +74,41 @@ export function callRpc(method, params = {}, options = {}) {
       }),
     );
   });
+}
+
+// 연결 하나로 요청을 여러 번 보낸다. pbridged 는 이 연결이 닫히면 부른 프로세스가 끝난 것으로 본다(ctx.signal).
+// 시간 제한은 없다. 연결이 닫히면 답을 받지 못한 요청이 DAEMON_UNREACHABLE 로 실패한다
+export const openRpcSession = (config) => {
+  const socket = net.createConnection(config.sockPath)
+  const pending = new Map()
+  const failAll = (reason) => {
+    for (const { reject } of pending.values()) reject(new RpcError('DAEMON_UNREACHABLE', reason))
+    pending.clear()
+  }
+  socket.on('error', (err) => failAll(`Cannot use pbridged at ${config.sockPath}: ${err.message}`))
+  socket.on('close', () => failAll('pbridged closed the connection.'))
+  socket.on(
+    'data',
+    createLineSplitter((line) => {
+      const { id, result, error } = JSON.parse(line)
+      const request = pending.get(id)
+      if (!request) return
+      pending.delete(id)
+      if (error) request.reject(new RpcError(error.code, error.message, error.data))
+      else request.resolve(result)
+    }),
+  )
+  const ids = { next: 1 }
+  return {
+    request: (method, params) =>
+      new Promise((resolve, reject) => {
+        if (socket.destroyed) return reject(new RpcError('DAEMON_UNREACHABLE', 'pbridged closed the connection.'))
+        const id = ids.next++
+        pending.set(id, { resolve, reject })
+        socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }))
+      }),
+    close: () => socket.destroy(),
+  }
 }
 
 // channel.subscribe · monitor.subscribe 의 연결 하나. 구독 응답을 받으면 ready 가 풀리고, 그 뒤의 channel.push 는 onPush 로 넘긴다.

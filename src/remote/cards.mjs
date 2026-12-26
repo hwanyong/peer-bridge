@@ -107,6 +107,16 @@ export class RemoteCards {
     return card
   }
 
+  // 이 컴퓨터가 homeId 에 띄운 카드 세션의 이쪽 폴더. pbridge remote exec --home 이 쓴다(execs.mjs)
+  folderOf(homeId, sessionId) {
+    return this._ownCard(homeId, sessionId).cwd
+  }
+
+  // 이 컴퓨터에서 도는 카드 세션을 띄운 컴퓨터의 home_id
+  launcherOf(sessionId) {
+    return findCard(this.dir, sessionId).launchedBy
+  }
+
   _findOwn(sessionId) {
     const card = isSessionId(sessionId) && fs.existsSync(statePathOf(this.dir, sessionId)) ? readState(this.dir, sessionId) : null
     if (!card?.remote) throw cardNotFound(sessionId)

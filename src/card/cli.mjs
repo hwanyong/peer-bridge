@@ -55,15 +55,15 @@ const rejectUnknownFlags = (sub, flags) => {
   if (unknown.length > 0) throw usage(`Unknown option for "${sub}": ${unknown.map((key) => `--${key}`).join(', ')}`)
 }
 
-// 값을 받는 플래그. 값 없이 주면(true) 인자 오류다.
-const textFlag = (flags, key) => {
+// 값을 받는 플래그. 값 없이 주면(true) 인자 오류다. 아래 secondsFlag 와 함께 remote/exec-cli.mjs 도 쓴다
+export const textFlag = (flags, key) => {
   const value = flags[key]
   if (value == undefined) return null
   if (typeof value != 'string' || value == '') throw usage(`--${key} needs a value`)
   return value
 }
 
-const secondsFlag = (flags, key, fallback) => {
+export const secondsFlag = (flags, key, fallback) => {
   const value = textFlag(flags, key)
   if (value == null) return fallback
   const seconds = /^\d+$/.test(value) ? Number(value) : NaN
