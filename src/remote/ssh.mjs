@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { RpcError } from '../protocol.mjs'
-import { hasControlChars, quotePosix } from '../runtime/shell-quote.mjs'
+import { hasControlChars, quotePosix, quoteWindows } from '../runtime/shell-quote.mjs'
 
 // 다른 컴퓨터로 가는 ssh 를 만들고 실행한다. pbridged 의 연결(hub.mjs)과 연결 도우미(setup.mjs)가 같은 argv 를 쓴다
 
@@ -37,14 +37,22 @@ export const assertDestination = (destination) => {
 
 export const sshArgv = (destination, command) => ['ssh', ...SSH_ARGS, destination, command]
 
+// 이 컴퓨터의 셸이 읽을 ssh 의 인자 하나. 안전하게 적을 수 없으면 null 이다. Windows 에서 \ 로 끝나는 값은 ssh.exe 가 닫는 따옴표까지
+// 글자(\")로 읽는다
+const quoteSshArg = (value) => {
+  if (process.platform != 'win32') return quotePosix(value)
+  return value.endsWith('\\') ? null : quoteWindows(value)
+}
+
 // 상대에서 실행할 셸 명령 한 줄을 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다. 화면(TTY)이 필요한 명령이라 -t 를 준다. argv 는 그 컴퓨터와의
 // 연결에 쓰는 것이다. 연결을 받기만 하거나(argv 없음) ssh 가 아닌 명령으로 연결하면 주소를 알 수 없어 null 이다.
-// 줄바꿈이나 제어 문자가 든 명령도 null 이다.
+// 줄바꿈이나 제어 문자가 든 명령도 null 이다. 이 컴퓨터가 Windows 이고 상대가 macOS · Linux 이면 줄에 "$SHELL" 이 있어 늘 null 이다.
 // ssh 가 실행하는 셸은 대화형이 아니라서 PATH 에 nvm 등의 폴더가 없을 수 있다. userShellCommand 와 달리 사용자가 쓰는 화면이므로 대화형으로 실행한다
 export const openThroughSsh = ({ argv, platform, command }) => {
   if (!command || hasControlChars(command) || argv?.[0] != 'ssh') return null
   const line = platform == 'win32' ? command : `exec "$SHELL" -ilc ${quotePosix(command)}`
-  return `ssh -t ${quotePosix(argv.at(-2))} ${quotePosix(line)}`
+  const args = [argv.at(-2), line].map(quoteSshArg)
+  return args.includes(null) ? null : `ssh -t ${args.join(' ')}`
 }
 
 // 명령 하나를 끝까지 실행하고 { code, stdout, stderr } 를 낸다. 실행하지 못했으면 code 는 null 이고 spawnError 가 이유다.
