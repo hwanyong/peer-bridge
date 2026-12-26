@@ -13,8 +13,9 @@ enum Terminal {
         NSWorkspace.shared.open(file)
     }
 
-    // src/runtime/shell-quote.mjs 의 quotePosix 와 같은 규칙이다. fish 는 작은 따옴표 안의 역슬래시도 이스케이프로 읽는다
+    // src/runtime/shell-quote.mjs 의 quotePosix 와 같은 규칙이다. fish 는 작은 따옴표 안의 역슬래시도 이스케이프로 읽는다.
+    // Character 로 비교하면 결합 문자가 붙은 따옴표가 다른 글자가 되어 빠지므로 유니코드 스칼라로 비교한다
     private static func quoted(_ text: String) -> String {
-        "'" + text.replacing(/[\\']/) { "'\\\($0.output)'" } + "'"
+        "'" + text.unicodeScalars.map { $0 == "'" || $0 == "\\" ? "'\\\($0)'" : String($0) }.joined() + "'"
     }
 }
