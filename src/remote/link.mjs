@@ -7,7 +7,7 @@ import { terminateChild } from '../runtime/processes.mjs'
 //   dialLink    등록 명령을 실행한 쪽. argv(ssh …)를 띄우고 그 stdin · stdout 을 쓴다
 //   acceptLink  상대 쪽. pbridge remote serve 가 이은 로컬 소켓을 쓴다
 // 시작 줄 세 개(받는 쪽의 소개, 거는 쪽의 attach 또는 pair, 받는 쪽의 ok)를 마치면 양쪽 모두 요청을 보낼 수 있다
-export const LINK_VERSION = 1
+const LINK_VERSION = 1
 
 const STDERR_LINES = 5
 const OPENING_TIMEOUT_MS = 10_000
@@ -23,7 +23,7 @@ const parseLine = (line) => {
   }
 }
 
-export class Link {
+class Link {
   // release() 는 이 연결이 쓰는 소켓 또는 프로세스를 강제로 끝낸다
   constructor({ input, output, release }) {
     this.output = output

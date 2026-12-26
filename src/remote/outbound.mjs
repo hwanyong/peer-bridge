@@ -6,7 +6,7 @@ import { resolveTarget } from '../daemon/resolver.mjs'
 
 // 상대가 답장 주소로 쓸 보낸 쪽. 이 컴퓨터에 같은 이름의 peer 가 둘 이상이면 프로젝트를 붙인 이름(proj/auth)으로 보낸다.
 // can_reply 가 거짓이면 등록하지 않은 보낸 쪽(cli:user)이라 답장을 받을 곳이 없다
-export const localSender = (broker, { id, runtime, name, cwd }) => {
+const localSender = (broker, { id, runtime, name, cwd }) => {
   const isShared = Boolean(cwd) && broker.db.getActivePeersByName(runtime, name).length > 1
   return { runtime, name: isShared ? `${getProjectLabel(cwd)}/${name}` : name, can_reply: Boolean(id) }
 }

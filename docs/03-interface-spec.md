@@ -390,7 +390,11 @@ pbridge send agy:ui@mini "<message>" [--wait-reply]
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 
-### 8.5 남는 위험
+### 8.5 macOS 의 Claude Code 로그인
+
+`pbridge remote serve` 가 띄운 `pbridged` 는 SSH 세션에 속하고, SSH 세션의 `claude` 는 로그인 Keychain 을 읽지 못합니다. 그래서 화면에서만 로그인한 Mac 의 `claude` 는 원격 `spawn` 에서 `Not logged in` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 Mac 에 SSH 로 접속해 `claude auth login` 을 한 번 실행하면, Claude Code 가 Keychain 대신 `~/.claude/.credentials.json`(0600)에 로그인을 저장하므로 그 뒤로는 됩니다.
+
+### 8.6 남는 위험
 
 1. 등록하면 두 사용자 계정이 서로의 모든 권한을 갖습니다. 상대가 `peer.spawn` 으로 실행한 AI 는 이 계정으로 파일을 읽고 명령을 실행합니다.
 2. 받는 AI 가 메시지에 섞인 외부 글의 지시를 따를 수 있습니다. 로컬 소켓으로 온 메시지도 같습니다.

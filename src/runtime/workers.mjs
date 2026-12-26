@@ -9,6 +9,14 @@ import { resolveSpawnTarget } from './spawn-target.mjs';
 import { inheritedEnv } from './session-env.mjs'
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
+// SSH 로 띄운 pbridged(다른 컴퓨터가 pbridge remote 로 연결했다)의 claude 는 macOS 로그인 Keychain 을 읽지 못한다. 화면에서
+// 로그인한 사용자도 「Not logged in」 을 받으므로 할 일을 덧붙인다. SSH 세션에서 로그인하면 Claude Code 가 Keychain 대신
+// ~/.claude/.credentials.json 에 저장한다(code.claude.com/docs/en/authentication, 2026-12-25 확인)
+const explainClaudeLogin = (text) => {
+  if (process.platform != 'darwin' || !process.env.SSH_CONNECTION || !/not logged in/i.test(text)) return text
+  return `${text} (pbridged on ${os.hostname()} was started over SSH, where macOS does not let claude read the login Keychain. Fix it once: ssh to that Mac and run "claude auth login" there.)`
+}
+
 // Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).
 function spawnPortable(bin, args, { cwd, env, stdio = ['pipe', 'pipe', 'pipe'] }) {
   const target = resolveSpawnTarget(bin, args);
@@ -270,11 +278,12 @@ export class CcStreamWorker extends BaseStreamWorker {
     }
 
     if (ev.type === 'result') {
+      const text = ev.is_error ? explainClaudeLogin(String(ev.result || 'claude error')) : ev.result
       const result = {
         status: ev.is_error ? 'ERROR' : 'DONE',
         is_error: Boolean(ev.is_error),
-        error: ev.is_error ? String(ev.result || 'claude error') : null,
-        response: typeof ev.result === 'string' ? ev.result : '',
+        error: ev.is_error ? text : null,
+        response: typeof ev.result === 'string' ? text : '',
         session_id: this.sessionId || ev.session_id || null,
         duration_ms: ev.duration_ms ?? null,
       };
