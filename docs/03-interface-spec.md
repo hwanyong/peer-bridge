@@ -315,7 +315,7 @@ pbridge card launch --resume <id> --name k12 --json
 2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
 3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
 4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 `pbridge remote exec --home -- <명령>` 으로 실행해야 A 의 보드에 적힙니다(8.8절).
-5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 이 조합은 실행해 보지 않았습니다.
+5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS 와 Windows 10(빌드 19044) 사이에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
@@ -335,7 +335,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <기능,…>|none|all] [--ask <기능,…>] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
 - `pbridge approvals [list] | show <id> | approve <id> | deny <id> [--json]`: `--ask` 로 띄운 세션의 승인 요청을 보고 답합니다(8.7절)
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
-- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
+- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. Windows 는 명령줄 전체가 32,767자를 넘으면 `pbridge` 를 실행하지 못하므로, 그보다 긴 글은 파일에 두고 경로를 보냅니다. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
 - `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
@@ -494,9 +494,11 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 
 `remote exec` 만 내는 코드와 종료 코드는 8.8절에 있습니다.
 
-### 8.5 macOS 에서 SSH 로 띄우는 `pbridged` 와 로그인
+### 8.5 SSH 로 띄우는 `pbridged` 와 macOS 의 로그인
 
-SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니다. 그래서 SSH 세션에서 실행한 `pbridge`(`pbridge remote serve` 포함)가 `pbridged` 를 띄울 때는 그 사용자의 화면 로그인 세션(launchd 의 `gui/<uid>` 도메인)에 띄웁니다. 화면에서 로그인한 `claude` · `agy` 를 추가 로그인 없이 원격에서 씁니다.
+**Windows.** Windows 의 sshd 는 세션의 프로세스를 Job Object 에 넣고, 연결이 끝나면 그 안의 프로세스를 모두 끝냅니다. 그래서 SSH 세션에서 실행한 `pbridge` 는 `pbridged` 와 카드의 감독 프로세스를 WMI(`Win32_Process.Create`)로 그 세션 밖에 띄웁니다. 연결이 끊겨도 `pbridged` · 워커 · 카드가 계속 실행됩니다. WMI 를 쓸 수 없으면 SSH 세션 안에 띄우고, 이때는 연결이 끝날 때 함께 끝납니다.
+
+**macOS.** SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니다. 그래서 SSH 세션에서 실행한 `pbridge`(`pbridge remote serve` 포함)가 `pbridged` 를 띄울 때는 그 사용자의 화면 로그인 세션(launchd 의 `gui/<uid>` 도메인)에 띄웁니다. 화면에서 로그인한 `claude` · `agy` 를 추가 로그인 없이 원격에서 씁니다.
 
 - **방법.** 한 번 실행하고 끝나는 `pbridge daemon start` 를 `launchctl bootstrap gui/<uid>` 로 실행하고, `pbridged` 가 응답하면 `launchctl bootout` 으로 등록을 지웁니다. plist 는 `PBRIDGE_HOME` 에 0600 으로 만들고 등록한 뒤 지웁니다. `LaunchAgents` 폴더에는 만들지 않습니다. 로그인할 때 자동으로 시작하지 않고, `pbridge daemon stop` 뒤에 다시 뜨지 않습니다.
 - **환경 변수.** SSH 세션의 것을 넘기고 `SSH_*` · `XPC_*` · `SECURITYSESSIONID` 는 뺍니다.
@@ -628,6 +630,7 @@ pbridge remote exec --home -- node /path/to/uhd-kanban.mjs comment k1 --kind pro
 2. 명령을 실행하는 `pbridged` 가 SIGKILL 로 끝나면 부른 쪽은 123 을 받고, 명령은 스스로 끝날 때까지 남을 수 있습니다.
 3. 로컬에서 띄운 카드 세션의 `--home` 은 `--timeout` 을 넘겼을 때 그 명령만 멈춥니다. 그 명령이 띄운 다른 프로세스는 남을 수 있습니다.
 4. 두 컴퓨터 모두 `remote exec` 가 있는 판이어야 합니다. 상대가 이전 판이면 종료 코드 125 입니다.
+5. Windows 에서는 npm 이 만든 `.cmd`(예: `pbridge`)를 PATH 에서 찾아 실행합니다. 그 밖의 `.cmd` · `.bat`(예: `npm`)는 cmd.exe 가 있어야 실행되므로 종료 코드 126 이고, `cmd /c npm …` 으로 실행합니다.
 
 ### 8.9 연결 도우미 (`pbridge remote find` · `pbridge remote setup`)
 
@@ -653,7 +656,7 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 - **로그인 키.** 사용자의 `ssh` 설정(`ssh -G`)에 있는 키 가운데 암호가 없는 것이나 `ssh-agent` 에 있는 것을 씁니다. 없으면 `id_ed25519` 를 암호 없이 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
 - **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 실행할 명령도 등록한 연결로 그 `pbridged` 의 `daemon.status`(`cli_argv`)에서 받습니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
 - **상대가 정한 글자.** 컴퓨터 이름과 상대의 출력에 든 제어 문자는 사람용 출력에서 `\x1b` 같은 글자로 바꿉니다. `--json` 은 JSON 의 이스케이프를 따릅니다. 상대의 판은 semver 모양일 때만 안내하는 명령에 넣습니다.
-- **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 단계는 같은 명령을 셸 없이 실행하지만, Windows 상대로 실행해 확인하지는 않았습니다.
+- **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 명령은 `cmd /c` 로 실행하므로 SSH 로그인 셸이 cmd.exe 여도 PowerShell 이어도 됩니다. PowerShell 의 실행 정책이 `Restricted` 이면 `pbridge.ps1` 이 거절되기 때문입니다. 2026-12-26 에 Windows 10(빌드 19044, 로그인 셸 cmd.exe)을 상대로 `login` · `pbridge` · `register` 단계의 판정을 확인했습니다. PowerShell 은 cmd.exe 안에서 `powershell -c` 로 실행해 연결을 확인했고, 로그인 키를 추가하는 단계와 `--approve install` 의 설치는 실행하지 않았습니다.
 
 **`--json`.** 단계의 상태가 바뀔 때마다 JSON 한 줄을 냅니다. 마지막 줄은 `type` 이 `end` 입니다.
 
