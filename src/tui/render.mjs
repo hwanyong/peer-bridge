@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getProjectLabel, isSameProjectScope } from '../project.mjs';
 import { stripControlChars } from '../protocol.mjs';
+import { approvalLines } from '../session/approval-request.mjs'
 import { PACKAGE_VERSION } from '../version.mjs';
 
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -313,6 +314,33 @@ function formatGlyphAndState(peer, S) {
   }
 }
 
+// 한 줄을 화면 폭마다 나눈다. 승인하기 전에 전부 읽어야 하는 글이라 자르지 않는다
+const wrapVisual = (text, width) => {
+  const lines = ['']
+  for (const { segment } of GRAPHEME_SEG.segment(text)) {
+    if (visualWidth(lines.at(-1) + segment) > width) lines.push('')
+    lines[lines.length - 1] += segment
+  }
+  return lines
+}
+
+// [w] 가 여는 승인 요청의 화면. state.approvalView 는 { id, scroll } 이다. 끝까지 보여 준 뒤에만 승인할 수 있다(canApprove)
+const renderApproval = (approval, { scroll, total, cols, budget, S }) => {
+  const lines = approvalLines(approval).flatMap((line) => wrapVisual(line, cols))
+  const maxScroll = Math.max(0, lines.length - budget)
+  const top = Math.min(Math.max(0, scroll), maxScroll)
+  const canApprove = top == maxScroll
+  const position = lines.length > budget ? `  lines ${top + 1}-${Math.min(top + budget, lines.length)} of ${lines.length}` : ''
+  return {
+    bodyLines: lines.slice(top, top + budget),
+    view: { id: approval.id, scroll: top, canApprove },
+    footerLines: [
+      S.bold(S.yellow(truncateVisual(`${approval.id}${total > 1 ? ` (${total} waiting)` : ''}${position}`, cols))),
+      S.bold(S.yellow(truncateVisual(`${canApprove ? '[Shift+Y] Approve once' : '[j] Read to the end to approve'}  [Shift+N] Deny  [j/k] Scroll  [w] Next request  [Esc] Close`, cols))),
+    ],
+  }
+}
+
 export function renderFrame(
   state = {},
   {
@@ -361,7 +389,9 @@ export function renderFrame(
   const titleGap = Math.max(1, cols - visualWidth(titleLeft) - visualWidth(filterTags));
   const header1 = `${titleLeft}${' '.repeat(titleGap)}${S.dim(filterTags)}`;
 
+  const approvals = state.approvals ?? []
   const countParts = [
+    ...(approvals.length ? [S.bold(S.yellow(`${approvals.length} awaiting approval`))] : []),
     counts.needs_input > 0
       ? S.yellow(`${counts.needs_input} awaiting input`)
       : S.dim(`${counts.needs_input} awaiting input`),
@@ -490,7 +520,7 @@ export function renderFrame(
       lvl === 'warn' ? S.yellow(txt) : lvl === 'error' ? S.red(txt) : S.green(txt),
     );
   } else {
-    footerLines.push('');
+    footerLines.push(approvals.length ? S.yellow(truncateVisual(`[w] Review ${approvals.length} request(s) waiting for approval`, cols)) : '');
   }
   const ageToggleLabel = hideStopped ? '[a] +History' : '[a] Active only';
   const keyHints =
@@ -501,6 +531,13 @@ export function renderFrame(
 
   // Viewport slicing
   const headerLines = [header1, header2, ''];
+  const viewed = approvals.find(({ id }) => id == state.approvalView?.id)
+  if (viewed && !compact) {
+    const budget = Math.max(1, rows - headerLines.length - 2)
+    const { bodyLines, view, footerLines: approvalFooter } = renderApproval(viewed, { scroll: state.approvalView.scroll, total: approvals.length, cols, budget, S })
+    const padding = Array(Math.max(0, budget - bodyLines.length)).fill('')
+    return { lines: [...headerLines, ...bodyLines, ...padding, ...approvalFooter], flatRows, selectedIndex, approvalView: view }
+  }
   const bodyBudget = Math.max(1, rows - headerLines.length - footerLines.length);
 
   const emptyMessage =

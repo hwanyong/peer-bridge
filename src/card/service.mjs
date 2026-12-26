@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { ensureHomeDir } from '../config.mjs'
 import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
 import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
-import { createChild, describeDropped, readPreviousSession } from '../session/caller.mjs'
+import { createChild, describeNarrowed, readPreviousSession } from '../session/caller.mjs'
 import { writeSession } from '../session/store.mjs'
 import { openPrivateFile } from '../storage/private-file.mjs'
 import {
@@ -13,6 +13,7 @@ import {
   CARD_SCHEMA_VERSION,
   CARD_SERVICES,
   SERVICE_BIN_KEYS,
+  WAITING_DETAIL,
   cardsDir,
   ensureCardsDir,
   findCard,
@@ -20,6 +21,7 @@ import {
   isRunningState,
   isSupervisorAlive,
   isThisHost,
+  isWaitingForApproval,
   logPathOf,
   newSessionId,
   observedState,
@@ -33,7 +35,7 @@ import {
 // 처리하는 pbridged(remote/cards.mjs)가 함께 쓴다.
 //
 // request: cli.mjs 가 인자에서 읽은 값. { service, name, cwd, model, effort, provider, profile, resume, prompt, env, betweenTurns,
-//   idlePollSec, idleTimeoutSec, betweenTurnsTimeoutSec, allow }. 없는 값은 null 이다
+//   idlePollSec, idleTimeoutSec, betweenTurnsTimeoutSec, allow, ask }. 없는 값은 null 이다
 
 // 인자 오류. pbridge card 의 종료 코드 2 다
 export class CardUsageError extends Error {}
@@ -62,6 +64,7 @@ export const readPrevious = (dir, { resume, service, provider, profile }) => {
   })()
   if (!previous.remote && !isThisHost(previous.host)) throw usage(`--resume: card session ${previous.shortId} ran on another host (${previous.host})`)
   const observed = observedState(dir, previous)
+  if (isWaitingForApproval(observed)) throw usage(`--resume: card session ${previous.shortId} is waiting for approval to start; stop it first`)
   if (observed.state == 'unknown') throw usage(`--resume: whether card session ${previous.shortId} on ${previous.remote.name} has ended is unknown until that computer is connected`)
   if (isRunningState(observed.state)) throw usage(`--resume: card session ${previous.shortId} is still ${observed.state}; stop it first`)
   if (service && service != previous.service) throw usage(`--resume: card session ${previous.shortId} ran service "${previous.service}", not "${service}"`)
@@ -127,26 +130,28 @@ export const newCardState = ({ dir, sessionId, request, service, previous }) => 
 })
 
 // 이 카드 세션의 조상과 제한을 적는다(session/store.mjs). caller 는 띄우는 세션이고, home 은 다른 컴퓨터에 띄울 때 그 컴퓨터의 home_id 다.
-// 띄우는 세션에 없어 빠진 기능이 있으면 그것을 알리는 문장을, 없으면 null 을 낸다
+// 적은 것보다 좁아진 기능이 있으면 그것을 알리는 문장을, 없으면 null 을 낸다
 export const recordCardSession = (config, { sessionId, request, service, previous, caller, home = null }) => {
-  const { record, dropped } = createChild({
+  const child = createChild({
     id: sessionId,
     kind: 'card',
     name: `${service}:${request.name}`,
     caller,
     allow: request.allow,
+    ask: request.ask,
     previous: previous && readPreviousSession(config, previous.sessionId),
     home,
   })
-  writeSession(config, record)
-  return describeDropped(record.name, dropped, caller?.name)
+  writeSession(config, child.record)
+  return describeNarrowed(child, caller?.name)
 }
 
 // 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
 // recordCardSession 의 문장이다.
 // 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
+// waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
 // launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행한다
-export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, caller = null } = {}) => {
+export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, caller = null, waitsFor = null } = {}) => {
   const dir = cardsDir(config)
   const previous = readPrevious(dir, request)
   const service = checkRequest(request, previous)
@@ -168,6 +173,7 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     idlePollSec: request.idlePollSec,
     idleTimeoutSec: request.idleTimeoutSec,
     ...(launchedBy ? { launchedBy, hasRemoteBetweenTurns } : {}),
+    ...(waitsFor ? { waitsFor, state: 'unknown', status: null, detail: WAITING_DETAIL } : {}),
   })
   const notice = recordCardSession(config, { sessionId: id, request, service, previous, caller })
   const logFd = openPrivateFile(logPathOf(dir, id), 'a')

@@ -27,6 +27,8 @@ import {
   resolveAgyModels,
   verifyArtifacts,
 } from '../protocol.mjs';
+import { stopCard } from '../card/service.mjs'
+import { cardsDir, findCard, readState } from '../card/store.mjs'
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
 import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
@@ -35,10 +37,11 @@ import { MockStreamWorker, createHeadlessWorker } from '../runtime/workers.mjs';
 import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { codexSessionArgs } from '../adapters/codex/session-args.mjs'
-import { createChild, describeDropped, readCaller, readTarget } from '../session/caller.mjs'
-import { assertSessionAllowed, readAllow } from '../session/permission.mjs'
-import { cleanSessions, endSession, isSessionKey, readSession, writeSession } from '../session/store.mjs'
+import { createChild, describeNarrowed, readCaller, readTarget } from '../session/caller.mjs'
+import { assertSessionAllowed, readAllow, readAsk } from '../session/permission.mjs'
+import { assertSessionKey, cleanSessions, endSession, isSessionKey, readSession, writeSession } from '../session/store.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
+import { Approvals } from './approvals.mjs'
 import { resolveTarget } from './resolver.mjs';
 
 const PBRIDGE_BIN = fileURLToPath(new URL('../../bin/pbridge.mjs', import.meta.url))
@@ -207,6 +210,7 @@ export class PeerBroker extends EventEmitter {
     this.startedAt = nowIso();
     this._reconcilePeersFromPreviousDaemon();
     cleanSessions(this.config)
+    this.approvals = new Approvals({ broker: this, config: this.config })
   }
 
   // 끝난 peer 의 상태를 적고, 그 세션의 기록에도 끝난 시각을 적는다(session/store.mjs)
@@ -408,9 +412,9 @@ export class PeerBroker extends EventEmitter {
   _relationsOf(id) {
     try {
       const record = isSessionKey(id) ? readSession(this.config, id) : null
-      return { parents: record?.parents ?? [], allow: record?.allow ?? null }
+      return { parents: record?.parents ?? [], allow: record?.allow ?? null, ask: record?.ask ?? [] }
     } catch {
-      return { parents: [], allow: [] }
+      return { parents: [], allow: [], ask: [] }
     }
   }
 
@@ -436,7 +440,7 @@ export class PeerBroker extends EventEmitter {
   }
 
   // 제한된 세션의 요청이면 보내는 쪽의 이름을 그 세션의 것으로 바꾼 params. 결과를 받을 쪽(callback_to · coordinator)에도 메시지가 가므로,
-  // message 가 없는 세션이면 그 세션 자신으로 한다
+  // message 가 없거나 승인을 받아야 하는 세션이면 그 세션 자신으로 한다
   withLimitedSender(caller, method, params) {
     const sender = this.limitedSender(caller)
     if (!sender) return params
@@ -456,10 +460,55 @@ export class PeerBroker extends EventEmitter {
     }
   }
 
+  // 요청을 확인한다. 바로 실행해도 되면 null 이고, 승인이 필요하면 승인될 때 풀리는 Promise 다. ctx 는 요청한 쪽의 { signal, onWaiting } 다
+  // (daemon/approvals.mjs)
+  authorize(caller, method, params, ctx) {
+    const capability = assertSessionAllowed(caller, method, params, () => this.readTargets(caller, method, params))
+    return capability && this.approvals.waitForApproval({ caller, capability, method, params, ...ctx })
+  }
+
   // 이미 있는 peer 의 행을 다시 쓰는 spawn(replace · session_id)은 그 peer 의 조상과 제한도 바꾼다. 그래서 그 peer 를 중지할 수 있는
-  // 세션만 할 수 있다
-  _assertReplaceable(caller, peer) {
-    if (peer) assertSessionAllowed(caller, 'peer.close', {}, () => [readTarget(this.config, [peer.peer_id, peer.session_id])])
+  // 세션만 할 수 있다. 바로 바꿔도 되면 null 이다. findPeer 는 그 peer 를 지금 다시 찾는 함수다
+  _authorizeReplacing(caller, findPeer, ctx) {
+    const peer = findPeer()
+    const capability = peer && assertSessionAllowed(caller, 'peer.close', {}, () => [readTarget(this.config, [peer.peer_id, peer.session_id])])
+    return capability ? this._approveReplacing({ caller, capability, peer, findPeer }, ctx) : null
+  }
+
+  // 기다리는 동안 다른 peer 로 바뀌었으면 실행하지 않는다
+  async _approveReplacing({ caller, capability, peer, findPeer }, ctx) {
+    await this.approvals.waitForApproval({ caller, capability, method: 'peer.close', params: { target: makeHandle(peer), reason: 'spawn replaces this peer' }, ...ctx })
+    if (findPeer()?.peer_id != peer.peer_id) throw new RpcError('DUPLICATE_PEER', `${makeHandle(peer)} changed while this request waited for approval. Nothing ran. Send it again.`)
+  }
+
+  // 승인을 기다리는 카드 세션의 감독 프로세스가 부른다(card/supervisor.mjs). 승인되면 그 프로세스가 세션을 시작한다. 요청한 세션은 그 카드를
+  // 띄운 세션이고, 띄울 때 card launch 가 이미 확인했다
+  async waitForCardApproval({ sessionId, prompt, env_names: envNames = [], timeout_ms: timeoutMs }, { signal, onWaiting }) {
+    const [caller, ...parents] = readSession(this.config, assertSessionKey(sessionId))?.parents ?? []
+    if (!caller) throw new RpcError('INVALID_PARAMS', `Card session ${sessionId} does not record who started it`)
+    const card = readState(cardsDir(this.config), sessionId)
+    const params = {
+      service: card.service,
+      name: card.name,
+      cwd: card.cwd,
+      prompt,
+      model: card.model,
+      effort: card.effort,
+      provider: card.provider,
+      profile: card.profile,
+      resume: card.resumedFrom,
+      betweenTurns: card.betweenTurns,
+      env: Object.fromEntries(envNames.map((name) => [name, null])),
+    }
+    await this.approvals.waitForApproval({ caller: { ...caller, parents }, capability: card.waitsFor, method: 'card.launch', params, signal, onWaiting, timeoutMs })
+    return { approved: true }
+  }
+
+  // 승인을 받아야 하는 세션의 pbridge card stop. 그 밖의 card stop 은 pbridged 를 거치지 않는다(card/cli.mjs)
+  async stopCard({ sessionId }) {
+    const dir = cardsDir(this.config)
+    const { state } = await stopCard(dir, findCard(dir, sessionId))
+    return { state }
   }
 
   // peer 가 caller 에게 메시지를 보낸 적이 있는가. 다른 컴퓨터의 세션에게 보낸 행의 to_peer_id 는 runtime:name@<컴퓨터> 이고, 이름 앞에
@@ -603,8 +652,9 @@ export class PeerBroker extends EventEmitter {
   //   skipNoReplyGuard: reply_expected=false 로 닫힌 스레드에 보내도 막지 않는다
   //   skipHopGuard: max_hops 를 넘어도 막지 않는다
   // signal 은 RPC 서버가 연결이 끊기면 abort 하는 신호다. wait_reply 의 답 대기를 그때 끝낸다
+  // onWaiting 은 다른 컴퓨터에서 이 메시지가 승인을 기다리기 시작하면 불린다
   // inbound 는 등록한 컴퓨터에서 온 메시지에만 있다: 보낸 broker 가 정한 msg_id · hop_count · skip_guards(remote/origin.mjs)
-  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null, inbound = null, caller = null } = {}) {
+  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null, onWaiting = null, inbound = null, caller = null } = {}) {
     const toRaw = String(params.to || '').trim();
     const body = String(params.body ?? params.message ?? '');
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
@@ -877,6 +927,7 @@ export class PeerBroker extends EventEmitter {
           waitsForTurn: Boolean(params.wait_reply || params.await_delivery),
           turnTimeoutMs: Number(params.timeout_ms) || null,
           signal,
+          onWaiting,
           caller,
         })
         return { ...sent, ...base }
@@ -1197,8 +1248,8 @@ export class PeerBroker extends EventEmitter {
     };
   }
 
-  // caller 는 띄우는 세션이다(session/caller.mjs). 새 세션의 조상과 제한이 된다
-  async spawnPeer(params = {}, { caller = null } = {}) {
+  // caller 는 띄우는 세션이다(session/caller.mjs). 새 세션의 조상과 제한이 된다. signal · onWaiting 은 _approveReplacing 이 쓴다
+  async spawnPeer(params = {}, { caller = null, signal = null, onWaiting = null } = {}) {
     const runtime = String(params.runtime || '').toLowerCase();
     if (!SPAWNABLE_RUNTIMES.has(runtime)) {
       throw new RpcError(
@@ -1224,6 +1275,7 @@ export class PeerBroker extends EventEmitter {
     const codexProfile = readCodexProfile(params.profile, runtime, { ...process.env, ...(params.env || {}) })
     const effort = readEffort(params.effort)
     const allow = readAllow(params.allow)
+    const ask = readAsk(params.ask)
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
     if (existing && !params.replace) {
@@ -1232,7 +1284,13 @@ export class PeerBroker extends EventEmitter {
         `Active peer "${runtime}:${name}" already exists in this project (${existing.peer_id}). Choose another name or close it first.`,
       );
     }
-    this._assertReplaceable(caller, params.session_id ? this.db.getPeerBySession(runtime, params.session_id) : existing)
+    // 승인이 필요할 때만 기다린다. 그 밖에는 위의 이름 확인과 아래의 upsertPeer 사이에 다른 요청이 끼어들지 않는다
+    const replacing = this._authorizeReplacing(
+      caller,
+      () => (params.session_id ? this.db.getPeerBySession(runtime, params.session_id) : this.db.getActivePeerByName(runtime, name, cwd)),
+      { signal, onWaiting },
+    )
+    if (replacing) await replacing
     const model = params.model || (runtime === 'agy' ? 'flash' : null);
     const lsAddress = params.ls_address || process.env.ANTIGRAVITY_LS_ADDRESS || null;
     const csrfToken = params.csrf_token || process.env.ANTIGRAVITY_CSRF_TOKEN || null;
@@ -1289,9 +1347,9 @@ export class PeerBroker extends EventEmitter {
     });
 
     // 프로세스를 띄우기 전에 쓴다. 그 세션의 첫 요청부터 이 기록으로 확인한다
-    const { record, dropped } = createChild({ id: peer.peer_id, kind: 'peer', name: makeHandle(peer), caller, allow })
-    writeSession(this.config, record)
-    const notice = describeDropped(record.name, dropped, caller?.name)
+    const child = createChild({ id: peer.peer_id, kind: 'peer', name: makeHandle(peer), caller, allow, ask })
+    writeSession(this.config, child.record)
+    const notice = describeNarrowed(child, caller?.name)
     const sessionEnv = { PBRIDGE_SESSION: peer.peer_id }
 
     if (mode === 'headless') {
@@ -2028,6 +2086,7 @@ export class PeerBroker extends EventEmitter {
       active_workflows: activeWorkflows,
       counts,
       // broker 의 행은 listPeers 가 이미 냈다. 카드 세션의 기록은 그 카드의 sessionId 로 찾는다
+      approvals: this.approvals.list(),
       peers: peers.map((peer) => (peer.source == 'broker' ? peer : { ...peer, ...this._relationsOf(peer.card?.sessionId) })),
     };
   }

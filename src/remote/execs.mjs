@@ -72,7 +72,7 @@ export class RemoteExecs {
   }
 
   // remote 는 등록한 컴퓨터의 이름이다. 없으면 cardSessionId 의 카드 세션을 띄운 컴퓨터에, 그 카드의 폴더에서 실행한다
-  async _start({ execId, remote, cardSessionId, argv, cwd, timeoutSec, env }, { signal, caller }) {
+  async _start({ execId, remote, cardSessionId, argv, cwd, timeoutSec, env }, { signal, caller, onWaiting }) {
     const computer = remote ? this.hub.computerNamed(remote) : this.hub.computerOf(this.hub.cards.launcherOf(cardSessionId))
     const { name, home_id: homeId, paths, connect } = computer.entry
     // 연결을 받기만 하는 쪽이면 상대가 다시 연결하기를 기다린다(exchange.request)
@@ -82,7 +82,7 @@ export class RemoteExecs {
     signal.addEventListener('abort', () => this._release(execId), { once: true })
     const params = { execId, argv, cwd: cwd && mapPath(paths, cwd), timeoutSec, env: pickCardEnv(env), cardSessionId: remote ? null : cardSessionId }
     try {
-      return await computer.exchange.request('exec.start', params, { timeoutMs: connect ? LOST_MS : ATTEMPT_MS, signal, caller: this.hub.outgoingCaller(caller) })
+      return await computer.exchange.request('exec.start', params, { timeoutMs: connect ? LOST_MS : ATTEMPT_MS, signal, caller: this.hub.outgoingCaller(caller), onWaiting: (approval) => onWaiting?.({ ...approval, computer: name }) })
     } catch (err) {
       if (err.code == 'METHOD_NOT_FOUND') throw new RpcError(err.code, `peer-bridge on ${name} cannot run commands for another computer. Upgrade peer-bridge there and run "pbridge daemon stop" on it.`)
       throw err

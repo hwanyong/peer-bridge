@@ -318,6 +318,7 @@ export async function runTuiViewer(opts = {}) {
         activeWorkflows: snapshot.active_workflows || 0,
         counts: snapshot.counts,
         peers: snapshot.peers,
+        approvals: snapshot.approvals,
         runtimeFilter: initialRuntime,
         hideStopped: initialHideStopped,
         scopeMode: initialScopeMode,
@@ -347,6 +348,9 @@ export async function runTuiViewer(opts = {}) {
     projectCwd: detectedProjectCwd,
     selectedIndex: 0,
     scrollOffset: 0,
+    approvals: snapshot.approvals ?? [],
+    // 열린 승인 요청 { id, scroll, canApprove }(render.mjs 의 renderApproval)
+    approvalView: null,
     confirmDeletion: null,
     statusMessage: null,
     flatRows: [],
@@ -373,6 +377,7 @@ export async function runTuiViewer(opts = {}) {
     });
     state.flatRows = frame.flatRows;
     state.selectedIndex = frame.selectedIndex;
+    state.approvalView = frame.approvalView ?? null;
     process.stdout.write(`\x1b[H${frame.lines.map((l) => `${l}\x1b[K`).join('\n')}\x1b[J`);
   };
 
@@ -397,6 +402,9 @@ export async function runTuiViewer(opts = {}) {
       state.activeWorkflows = snap.active_workflows || 0;
       state.counts = snap.counts;
       state.peers = snap.peers;
+      state.approvals = snap.approvals ?? [];
+      const viewedId = state.approvalView?.id
+      if (viewedId && !state.approvals.some(({ id }) => id == viewedId)) setStatus('info', `${viewedId} ended: it was answered elsewhere, timed out, or its caller stopped.`)
 
       draw();
       if (prevSelectedId) {
@@ -481,6 +489,23 @@ export async function runTuiViewer(opts = {}) {
       resolve({ exited: true });
     };
 
+    // 승인 요청이 열린 동안의 키. 화면에 있는 그 요청의 id 로만 답한다
+    const onApprovalKey = async (str, key) => {
+      const { id, scroll, canApprove } = state.approvalView
+      if (str == 'j' || key.name == 'down') state.approvalView = { id, scroll: scroll + 1 }
+      if (str == 'k' || key.name == 'up') state.approvalView = { id, scroll: scroll - 1 }
+      if (str == 'q' || key.name == 'escape') state.approvalView = null
+      if (str != 'N' && !(str == 'Y' && canApprove)) return draw()
+      state.approvalView = null
+      try {
+        await callRpc('approval.answer', { id, approve: str == 'Y' }, { config, timeoutMs: 40_000 })
+        setStatus('info', `${str == 'Y' ? 'Approved' : 'Denied'} ${id}.`)
+      } catch (err) {
+        setStatus('error', `Cannot answer ${id}: ${err.message}`, 6000)
+      }
+      await refresh()
+    }
+
     const onKeypress = async (str, key = {}) => {
       if (key.ctrl && key.name === 'c') {
         cleanup();
@@ -509,6 +534,15 @@ export async function runTuiViewer(opts = {}) {
         await refresh();
         return;
       }
+
+      if (str == 'w') {
+        const next = state.approvals.findIndex(({ id }) => id == state.approvalView?.id) + 1
+        const approval = state.approvals[next % state.approvals.length]
+        if (approval) state.approvalView = { id: approval.id, scroll: 0 }
+        else setStatus('info', 'Nothing is waiting for approval.', 2000)
+        return draw()
+      }
+      if (state.approvalView) return onApprovalKey(str, key)
 
       if (str === 'q' || key.name === 'escape') {
         cleanup();

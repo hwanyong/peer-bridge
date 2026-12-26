@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util'
-import { cardsDir, isRunningState, listCardStates } from '../card/store.mjs'
+import { cardsDir, isRunningState, isWaitingForApproval, listCardStates } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { readLockedFiles, readLockedFilesAsync } from './file-access.mjs'
@@ -942,7 +942,7 @@ const CARD_DISPLAY_STATE = { working: 'working', idle: 'done', unknown: 'unknown
 
 // 도는 카드는 어느 컴퓨터에서 도는지만, 끝난 카드는 끝난 이유까지
 const cardSummary = (card) => {
-  const ended = isRunningState(card.state) ? [] : [card.state, card.exitReason, card.detail]
+  const ended = isRunningState(card.state) ? [isWaitingForApproval(card) ? 'waiting for approval' : null] : [card.state, card.exitReason, card.detail]
   return cleanSummary([card.remote ? `on ${card.remote.name}` : null, ...ended].filter(Boolean).join(' · '), 120) || null
 }
 
@@ -978,7 +978,7 @@ const cardRow = (card) => ({
   origin: 'host',
   exec_mode: 'background',
   state: card.state,
-  display_state: CARD_DISPLAY_STATE[card.state] ?? 'stopped',
+  display_state: isWaitingForApproval(card) ? 'needs_input' : CARD_DISPLAY_STATE[card.state] ?? 'stopped',
   can_close: false,
   pid: null,
   model: card.model,
@@ -1176,6 +1176,7 @@ export function normalizeBrokerPeer(peer) {
     // 조상 목록과 제한(daemon/broker.mjs 의 _relationsOf). 데이터베이스를 직접 읽은 행에는 없다
     parents: peer.parents ?? [],
     allow: peer.allow ?? null,
+    ask: peer.ask ?? [],
     summary,
     updated_ms: toEpochMs(peer.updated_at || peer.created_at, Date.now()),
     source: 'broker',

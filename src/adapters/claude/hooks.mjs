@@ -41,11 +41,15 @@ function denyPreToolUse(reason, additionalContext) {
   };
 }
 
+// 승인이 필요한 메시지는 이 훅이 기다리지 않는다(Claude Code 가 훅을 20초에 끝낸다). pbridge send 는 기다린다
+const notSent = (target, { code, message }) =>
+  denyPreToolUse(`[peer-bridge NOT SENT] Message to "${target}" failed: ${message}${code == 'SESSION_APPROVAL_NEEDED' ? ' Send it with "pbridge send" in a shell, which waits for the approval.' : ''}`)
+
 // 다른 컴퓨터의 peer 에게 보낸다. 네이티브 SendMessage 로는 보낼 수 없는 주소라, 실패해도 allow 로 넘기지 않고 이유를 낸다.
 // 20초는 broker 가 연결하고 응답을 받는 시간(remote/computer.mjs 의 SEND_TIMEOUT_MS)보다 길다
 const sendToRemote = async (message, { config, target }) => {
   try {
-    const receipt = await callRpc('message.send', message, { config, timeoutMs: 20_000 })
+    const receipt = await callRpc('message.send', message, { config, timeoutMs: 20_000, canWait: false })
     const details = JSON.stringify({ peer_bridge_delivery: receipt })
     if (!receipt.ok) return denyPreToolUse(`[peer-bridge NOT CONFIRMED] Message to "${target}": ${receipt.message || receipt.error || receipt.delivery_status}`, details)
     const state = receipt.channel == 'remote-queue' ? `is not connected; the reply is kept and sent when it connects, until ${receipt.expires_at}` : 'received it'
@@ -54,7 +58,7 @@ const sendToRemote = async (message, { config, target }) => {
       details,
     )
   } catch (err) {
-    return denyPreToolUse(`[peer-bridge NOT SENT] Message to "${target}" failed: ${err.message}`)
+    return notSent(target, err)
   }
 }
 
@@ -161,7 +165,11 @@ export async function runClaudeHook(eventName, rawInput, options = {}) {
           ti.reply_expected !== undefined ? Boolean(ti.reply_expected) : true,
       }
       if (res.match_type == 'remote') return sendToRemote(message, { config, target })
-      const receipt = await callRpc('message.send', message, { config, timeoutMs: 10_000 });
+      const receipt = await callRpc('message.send', message, { config, timeoutMs: 10_000, canWait: false }).catch((err) => {
+        if (err.code == 'SESSION_APPROVAL_NEEDED') return { refused: notSent(target, err) }
+        throw err
+      })
+      if (receipt.refused) return receipt.refused
 
       return denyPreToolUse(
         `[peer-bridge DELIVERED — NOT AN ERROR] Message to "${target}" resolved to "${res.peer.handle}" and delivered via peer-bridge (msg_id=${receipt.msg_id}, status=${receipt.delivery_status}). Native SendMessage was intentionally skipped. Do NOT retry SendMessage or report an error.`,

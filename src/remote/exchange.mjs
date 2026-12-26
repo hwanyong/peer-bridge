@@ -10,6 +10,8 @@ import { RpcError, toRpcErrorFields } from '../protocol.mjs'
 // caller 는 요청한 세션이다(session/caller.mjs). 세션을 모르는 요청과 pbridged 가 스스로 보내는 요청에는 없다
 const RESULT_KEEP_MS = 10 * 60_000
 const PING_TIMEOUT_MS = 3000
+// setTimeout 이 받는 최대값
+const MAX_TIMER_MS = 2_147_483_647
 // 응답 뒤에도 link.push 로 이벤트가 이어지는 메서드. 끊기면 상대가 구독을 풀고, 다시 연결되면 이쪽이 다시 구독한다
 const SUBSCRIBE_METHODS = ['channel.subscribe', 'monitor.subscribe']
 // 명령의 입출력을 나르는 메서드. 결과를 RESULT_KEEP_MS 동안 두면 출력의 크기만큼 메모리가 는다. 다시 온 요청은 순번(seq · offset)으로
@@ -87,8 +89,9 @@ export class RequestExchange {
 
   // 응답을 기다린다. 연결이 없으면 다시 연결될 때 보낸다. timeoutMs 안에 끝나지 않으면, 보낸 요청은 REMOTE_RESULT_UNKNOWN 이고
   // 보내지 못한 요청은 REMOTE_UNREACHABLE 이다. link 를 주면 그 연결에만 보내고 그 연결이 끊기면 실패한다.
-  // 구독 메서드면 응답 뒤에 구독을 푸는 함수를 onSubscribed 에 넘긴다
-  request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null, caller = null }) {
+  // 구독 메서드면 응답 뒤에 구독을 푸는 함수를 onSubscribed 에 넘긴다.
+  // 상대에서 승인을 기다리면 그 시간만큼 제한 시간을 늘리고 onWaiting 을 부른다
+  request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null, caller = null, onWaiting = null }) {
     return new Promise((resolve, reject) => {
       const id = this.nextId++
       const finish = (settle, value) => {
@@ -114,17 +117,23 @@ export class RequestExchange {
           onSubscribed(() => this.cancel(id))
         },
         fail: (err) => finish(reject, err),
+        wait: (approval) => {
+          clearTimeout(timer)
+          timer = setTimeout(onTimeout, Math.min(approval.remaining_ms + timeoutMs, MAX_TIMER_MS))
+          onWaiting?.(approval)
+        },
       }
       const onAbort = () => {
         this.cancel(id)
         request.fail(new RpcError('ABORTED', `"${method}" was cancelled`))
       }
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
         const reason = `no answer in ${Math.round(timeoutMs / 1000)}s`
         request.fail(request.isSent ? this._unknownResult(request, reason) : new RpcError('REMOTE_UNREACHABLE', reason))
         // 응답이 없는 까닭이 끊긴 연결일 수 있다. 확인용 요청(link)이 아니면 연결을 확인해 끊긴 것이면 닫는다
         if (!link && this.link) this.closeIfDead(this.link)
-      }, timeoutMs)
+      }
+      let timer = setTimeout(onTimeout, timeoutMs)
       this.pending.set(id, request)
       if (signal?.aborted) return onAbort()
       signal?.addEventListener('abort', onAbort, { once: true })
@@ -157,6 +166,7 @@ export class RequestExchange {
       const request = this.subscriptions.get(msg.params?.id) || this.pending.get(msg.params?.id)
       return request?.onPush?.(msg.params.event)
     }
+    if (msg.method == 'link.waiting') return this.pending.get(msg.params?.id)?.wait(msg.params.approval)
     if (msg.method == 'link.cancel') return this.activeRuns.get(msg.params?.id)?.stop()
     if (msg.method == 'link.bye') return this.onBye(msg.params?.reason)
     if (msg.method) return this._answer(link, msg)
@@ -167,8 +177,11 @@ export class RequestExchange {
   }
 
   async _answer(link, { id, request_key: key, method, params, caller }) {
-    const run = this.runs.get(key) || this._run(link, { id, key, method, params: params || {}, caller })
+    const known = this.runs.get(key)
+    const run = known || this._run(link, { id, key, method, params: params || {}, caller })
     this.activeRuns.set(id, run)
+    // 다시 연결한 상대는 앞의 연결로 보낸 link.waiting 을 받지 못했을 수 있다
+    if (known?.approval) link.send({ jsonrpc: '2.0', method: 'link.waiting', params: { id, approval: { ...run.approval, remaining_ms: Math.max(0, run.approval.expiresAt - Date.now()) } } })
     const outcome = await run.outcome
     if (!run.isSubscription && this.activeRuns.get(id) === run) this.activeRuns.delete(id)
     link.send({ jsonrpc: '2.0', id, ...outcome })
@@ -181,6 +194,8 @@ export class RequestExchange {
     const run = {
       isSubscription,
       keepTimer: null,
+      // 승인을 기다리기 시작했으면 { id, computer, remaining_ms, expiresAt }
+      approval: null,
       stop: () => {
         controller.abort()
         for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
@@ -193,6 +208,10 @@ export class RequestExchange {
           signal: controller.signal,
           push: (event) => link.send({ jsonrpc: '2.0', method: 'link.push', params: { id, event } }),
           onUnsubscribe: (unsubscribe) => unsubscribes.push(unsubscribe),
+          onWaiting: (approval) => {
+            run.approval = { ...approval, expiresAt: Date.now() + approval.remaining_ms }
+            link.send({ jsonrpc: '2.0', method: 'link.waiting', params: { id, approval } })
+          },
         })
         // 구독을 여는 동안 연결이 끊기거나 취소됐으면 바로 푼다
         if (controller.signal.aborted) run.stop()

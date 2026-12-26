@@ -11,6 +11,8 @@ import { isSshSession, startInLoginSession } from './login-session.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
+// setTimeout 이 받는 최대값
+const MAX_TIMER_MS = 2_147_483_647
 
 // 요청 하나. session 은 이 프로세스를 실행한 세션의 id 이고, pbridged 가 그 세션이 할 수 있는 일을 확인하는 데 쓴다(session/caller.mjs).
 // 사용자의 터미널처럼 세션이 없으면 넣지 않는다
@@ -19,6 +21,15 @@ const encodeRequest = (id, method, params) => {
   return encodeFrame({ jsonrpc: '2.0', id, method, params, ...(session ? { session } : {}) })
 }
 
+// pbridged 가 이 요청의 승인을 기다리기 시작했다(daemon/approvals.mjs). computer 는 기다리는 컴퓨터이고 null 이면 이 컴퓨터다
+export const reportWaiting = ({ id, computer, remaining_ms: remainingMs }) => {
+  const until = new Date(Date.now() + remainingMs).toLocaleTimeString([], { hour12: false })
+  process.stderr.write(`Waiting for approval${computer ? ` on ${computer}` : ''} until ${until} (${id}). Stopping this command withdraws the request.\n`)
+}
+
+// 승인을 기다리면 options.timeoutMs 를 그 시간만큼 늘리고 options.onWaiting(기본값 reportWaiting)을 부른다.
+// onWaiting 의 두 번째 인자는 연결을 닫아 요청을 거두는 함수다.
+// options.canWait 가 거짓이면 기다리지 않고 SESSION_APPROVAL_NEEDED 로 실패하고, 연결을 닫아 요청을 거둔다
 export function callRpc(method, params = {}, options = {}) {
   const config = getConfig(options.config || {});
   const timeoutMs = Number(options.timeoutMs ?? 60_000);
@@ -37,12 +48,24 @@ export function callRpc(method, params = {}, options = {}) {
       else resolve(val);
     };
 
-    const timer =
+    const startTimer = (extraMs) =>
       timeoutMs > 0
         ? setTimeout(() => {
             finish(new RpcError('RPC_TIMEOUT', `RPC "${method}" timed out after ${timeoutMs}ms`));
-          }, timeoutMs)
+          }, Math.min(timeoutMs + extraMs, MAX_TIMER_MS))
         : null;
+    let timer = startTimer(0);
+
+    let reportedId = null;
+    const onWaiting = (approval) => {
+      if (options.canWait == false) return finish(new RpcError('SESSION_APPROVAL_NEEDED', `"${method}" needs approval, and this command cannot wait for it. Nothing ran.`))
+      clearTimeout(timer);
+      timer = startTimer(approval.remaining_ms);
+      // 다른 컴퓨터와 다시 연결되면 같은 승인 요청을 한 번 더 알려 온다
+      if (approval.id == reportedId) return;
+      reportedId = approval.id;
+      (options.onWaiting ?? reportWaiting)(approval, () => finish(new RpcError('ABORTED', `"${method}" was withdrawn while it waited for approval. Nothing ran.`)));
+    };
 
     socket.on('error', (err) => {
       finish(
@@ -73,6 +96,7 @@ export function callRpc(method, params = {}, options = {}) {
         } catch {
           return;
         }
+        if (msg.method == 'request.waiting' && msg.params.id == id) return onWaiting(msg.params.approval);
         if (msg.id !== id) return;
         if (msg.error) {
           finish(new RpcError(msg.error.code || 'RPC_ERROR', msg.error.message, msg.error.data));
@@ -98,7 +122,8 @@ export const openRpcSession = (config) => {
   socket.on(
     'data',
     createLineSplitter((line) => {
-      const { id, result, error } = JSON.parse(line)
+      const { id, result, error, method, params } = JSON.parse(line)
+      if (method == 'request.waiting') return reportWaiting(params.approval)
       const request = pending.get(id)
       if (!request) return
       pending.delete(id)

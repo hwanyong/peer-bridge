@@ -12,6 +12,7 @@ import { writePrivateJson } from '../storage/private-file.mjs'
 //   home         그 세션이 실행되는 컴퓨터의 home_id. null 은 이 컴퓨터
 //   parents      조상 목록 [{ id, name, home }]. 앞이 가장 가깝다
 //   allow        허용한 기능(permission.mjs). null 은 제한 없음, 빈 배열은 보고와 질문만
+//   ask          승인을 받은 뒤에 실행하는 기능. allow 에는 넣지 않는다. 비어 있지 않으면 allow 는 배열이다
 //   createdAt · endedAt   카드의 끝은 카드 상태 파일에 있어 endedAt 이 null 로 남는다
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/
 const SUFFIX = '.json'

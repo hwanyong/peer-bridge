@@ -74,6 +74,10 @@ export function resolveRuntimeBin(
   return name;
 }
 
+const APPROVAL_TIMEOUT_MS = 10 * 60_000
+// setTimeout 이 받는 최대값
+const MAX_TIMER_MS = 2_147_483_647
+
 export function getConfig(overrides = {}) {
   const platform = overrides.platform || process.platform;
   const p = pathFor(platform);
@@ -154,6 +158,10 @@ export function getConfig(overrides = {}) {
       p.join(process.env.LOCALAPPDATA || p.join(os.homedir(), 'AppData', 'Local'), 'Microsoft', 'WindowsApps', 'wt.exe'),
     defaultMaxHops: Number(overrides.defaultMaxHops ?? process.env.PBRIDGE_MAX_HOPS ?? 6),
     defaultWaitTimeoutMs: Number(overrides.defaultWaitTimeoutMs ?? 600_000),
+    // 승인 요청(session/approval-store.mjs)이 답을 기다리는 시간. 지나면 거절된다
+    approvalTimeoutMs: Math.min(Number(process.env.PBRIDGE_APPROVAL_TIMEOUT_MS) || APPROVAL_TIMEOUT_MS, MAX_TIMER_MS),
+    // 승인 요청이 왔을 때 내는 OS 알림. PBRIDGE_NOTICES=0 이면 내지 않는다
+    hasUserNotices: process.env.PBRIDGE_NOTICES != '0',
   };
 }
 

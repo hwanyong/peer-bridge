@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import net from 'node:net';
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { ensureHomeDir, getConfig, isNamedPipePath } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs';
 import { findDaemonProcess, unknownDaemonMessage } from '../runtime/daemon-process.mjs'
-import { assertSessionAllowed } from '../session/permission.mjs'
 import { PeerBroker } from './broker.mjs';
 
 // How often PeerBroker.closeEndedPeers() runs while no request comes, so monitor subscribers see
@@ -136,10 +136,13 @@ export class BrokerServer {
       try {
         const caller = this.broker.readCaller(session)
         const named = this.broker.withLimitedSender(caller, method, params)
-        assertSessionAllowed(caller, method, named, () => this.broker.readTargets(caller, method, named))
+        // 승인을 기다리는 동안 클라이언트가 제한 시간을 늘리고 기다리는 중임을 알릴 수 있게 한다(client/rpc.mjs)
+        const waiting = { signal: ac.signal, onWaiting: (approval) => writeSafe({ jsonrpc: '2.0', method: 'request.waiting', params: { id, approval } }) }
+        const approval = this.broker.authorize(caller, method, named, waiting)
+        if (approval) await approval
         const result = await this._dispatch(method, named, {
           caller,
-          signal: ac.signal,
+          ...waiting,
           push: (ev) => writeSafe({ jsonrpc: '2.0', method: 'channel.push', params: ev }),
           onUnsubscribe: (fn) => unsubscribes.push(fn),
         });
@@ -193,11 +196,11 @@ export class BrokerServer {
       case 'peer.resolve':
         return this.broker.resolvePeer(params);
       case 'peer.spawn':
-        return this.broker.spawnPeer(params, { caller: ctx.caller });
+        return this.broker.spawnPeer(params, { caller: ctx.caller, signal: ctx.signal, onWaiting: ctx.onWaiting });
       case 'peer.close':
         return this.broker.closePeer(params);
       case 'message.send':
-        return this.broker.sendMessage(params, { signal: ctx.signal, inbound: ctx.inbound, caller: ctx.caller });
+        return this.broker.sendMessage(params, { signal: ctx.signal, onWaiting: ctx.onWaiting, inbound: ctx.inbound, caller: ctx.caller });
       case 'message.poll':
         return this.broker.pollMessages(params);
       case 'message.wait':
@@ -236,6 +239,14 @@ export class BrokerServer {
         return this.broker.cancelWorkflow(params);
       case 'logs.tail':
         return this.broker.tailLogs(params);
+      case 'approval.list':
+        return { approvals: this.broker.approvals.list() }
+      case 'approval.answer':
+        return this.broker.approvals.answer(params, ctx)
+      case 'card.approval':
+        return this.broker.waitForCardApproval(params, ctx)
+      case 'card.stop':
+        return this.broker.stopCard(params)
       default:
         if (String(method).startsWith('remote.')) return (await this._loadRemote()).handle(method, params, ctx)
         throw new RpcError('METHOD_NOT_FOUND', `Unknown RPC method "${method}"`);
@@ -247,6 +258,9 @@ export class BrokerServer {
     if (this.closing) return;
     this.closing = true;
     clearInterval(this.endedPeerTimer);
+    // 승인을 기다리던 쪽이 연결이 끊기기 전에 취소됐다는 답을 받게 한다
+    this.broker.approvals.stop()
+    await nextTurn()
     this.broker.remote?.stop({ announce })
 
     for (const sock of this.sockets) {

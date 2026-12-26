@@ -24,8 +24,11 @@ export const CARD_SCHEMA_VERSION = 1
 export const SERVICE_BIN_KEYS = { agy: 'agyBin', codex: 'codexBin' }
 export const CARD_SERVICES = Object.keys(SERVICE_BIN_KEYS)
 
-// unknown 은 다른 컴퓨터에 띄운 세션의 상태를 지금 확인할 수 없다는 뜻이고, 끝나지 않은 것으로 본다. 상태 파일에는 remote 가 있는 항목에만 쓴다
+// unknown 은 끝나지 않은 것으로 본다. 두 경우에 쓴다:
+//   다른 컴퓨터에 띄운 세션(remote 가 있다)의 상태를 지금 확인할 수 없다
+//   감독 프로세스는 있지만 승인을 기다리느라 아직 시작하지 않았다(detail 이 WAITING_DETAIL)
 const RUNNING_STATES = ['working', 'idle', 'unknown']
+export const WAITING_DETAIL = 'waiting_for_approval'
 const DIR_MODE = 0o700
 const HOST_READ_TIMEOUT_MS = 5000
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -39,6 +42,7 @@ export const turnPathOf = (dir, sessionId) => path.join(dir, `${sessionId}.turn.
 export const shortIdOf = (sessionId) => sessionId.slice(0, 8)
 export const isSessionId = (value) => typeof value == 'string' && SESSION_ID.test(value)
 export const isRunningState = (state) => RUNNING_STATES.includes(state)
+export const isWaitingForApproval = ({ state, detail }) => state == 'unknown' && detail == WAITING_DETAIL
 
 // 계약 2.1절의 host 값: 운영체제가 기계마다 두는 id. 외부 명령은 절대 경로로 부른다.
 const readMachineId = () => {
@@ -153,10 +157,10 @@ const readSupervisorCommands = (entries) =>
 // 등록한 컴퓨터에 띄운 세션. 끝난 상태는 그 컴퓨터가 확인한 것이므로 그대로 낸다. 끝나지 않은 상태는 그것을 적은 pbridged 가 지금도
 // 실행 중일 때만 맞다. 그 pbridged 는 연결이 끊기면 파일의 state 를 unknown 으로 바꾼다. 파일만 읽고 네트워크를 쓰지 않는다
 const observedRemoteState = (dir, entry) => {
-  if (!isRunningState(entry.state) || entry.state == 'unknown') return entry
+  if (!isRunningState(entry.state) || (entry.state == 'unknown' && !isWaitingForApproval(entry))) return entry
   const pid = readDaemonPid(path.join(path.dirname(dir), 'pbridged.pid'))
   if (pid == entry.remote.daemonPid && isProcessOf(pid, 'pbridge')) return entry
-  return { ...entry, pid: null, status: null, state: 'unknown' }
+  return { ...entry, pid: null, status: null, state: 'unknown', detail: null }
 }
 
 // 목록에 낼 상태(계약 3절). 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
@@ -243,7 +247,10 @@ export const cardsOfServiceSession = (dir, id) => {
 }
 
 // 끝나지 않은 카드를 숨기지 않는 이유에 적는 말
-export const runningPhrase = ({ state, remote }) => (state == 'unknown' ? `may still be running on ${remote.name}` : 'is running')
+export const runningPhrase = (card) => {
+  if (isWaitingForApproval(card)) return 'is waiting for approval'
+  return card.state == 'unknown' ? `may still be running on ${card.remote.name}` : 'is running'
+}
 
 // pbridge tui 에서 카드 세션을 숨기거나(archived true) 다시 보이게 한다(false). 같은 서비스 세션을 쓰는 카드를 함께 바꾼다.
 // 상태 파일의 archivedAt 에만 적으므로 카드 기록 · 대화 기록 · 서비스 세션은 그대로이고, cards --json 의 항목(계약 2절의 필드)도

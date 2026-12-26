@@ -2,6 +2,7 @@ import readline from 'node:readline';
 import {
   callRpc,
   isDaemonRunning,
+  reportWaiting,
   startDaemonDetached,
   subscribeChannel,
 } from '../client/rpc.mjs';
@@ -129,6 +130,11 @@ const MCP_TOOLS = [
           type: 'array',
           items: { type: 'string', enum: CAPABILITIES },
           description: 'Only when the user asked to limit this session: what it, and the sessions it starts, may do through peer-bridge. [] allows only reports and questions to the sessions above it. Omit it to give the new session what you may do.',
+        },
+        ask: {
+          type: 'array',
+          items: { type: 'string', enum: CAPABILITIES },
+          description: 'Only when the user asked for approval: what this session, and the sessions it starts, may do only after the user or a session above it approves each request.',
         },
       },
       required: ['runtime', 'name'],
@@ -445,7 +451,16 @@ export function startMcpServer(options = {}) {
     await subscribePeerChannel()
   }
 
-  const handleToolCall = async (name, args = {}) => {
+  // 승인을 기다리는 도구 호출. MCP 요청 id → 그 요청을 거두는 함수. 클라이언트가 제한 시간이 지나 호출을 취소하면(notifications/cancelled)
+  // 승인 요청도 거둔다. 거두지 않으면 AI 가 실패로 본 요청이 나중에 승인되어 실행된다
+  const waitingCalls = new Map()
+
+  const handleToolCall = async (name, args = {}, requestId = null) => {
+    const onWaiting = (approval, withdraw) => {
+      waitingCalls.set(requestId, withdraw)
+      reportWaiting(approval)
+    }
+    const call = (method, params, options) => callRpc(method, params, { ...options, onWaiting })
     await ensureDaemon();
     const defaultFrom =
       registeredPeer?.handle ||
@@ -455,7 +470,7 @@ export function startMcpServer(options = {}) {
     switch (name) {
       case 'list_peers': {
         const rt = args.runtime && args.runtime !== 'all' ? args.runtime : null;
-        return callRpc(
+        return call(
           'peer.list',
           {
             runtime: rt,
@@ -466,7 +481,7 @@ export function startMcpServer(options = {}) {
         );
       }
       case 'send_peer_message': {
-        return callRpc(
+        return call(
           'message.send',
           {
             to: args.to,
@@ -483,7 +498,7 @@ export function startMcpServer(options = {}) {
         );
       }
       case 'spawn_peer': {
-        return callRpc(
+        return call(
           'peer.spawn',
           {
             runtime: args.runtime,
@@ -497,13 +512,14 @@ export function startMcpServer(options = {}) {
             mode: args.mode || 'headless',
             auto_close_on_finish: Boolean(args.auto_close_on_finish),
             allow: args.allow,
+            ask: args.ask,
             spawned_by: registeredPeer?.handle || defaultFrom,
           },
           { config },
         );
       }
       case 'close_peer': {
-        return callRpc(
+        return call(
           'peer.close',
           {
             target: args.target,
@@ -516,7 +532,7 @@ export function startMcpServer(options = {}) {
       }
       case 'wait_peer_messages': {
         const timeoutMs = Number(args.timeout_ms ?? 30_000);
-        return callRpc(
+        return call(
           'message.wait',
           {
             target: args.target || (!args.session_id ? registeredPeer?.handle : undefined),
@@ -529,7 +545,7 @@ export function startMcpServer(options = {}) {
       }
       case 'delegate_task': {
         const timeoutMs = Number(args.timeout_ms ?? 180_000);
-        return callRpc(
+        return call(
           'task.create',
           {
             to: args.to,
@@ -550,7 +566,7 @@ export function startMcpServer(options = {}) {
         );
       }
       case 'complete_task': {
-        return callRpc(
+        return call(
           'task.complete',
           {
             request_id: args.request_id,
@@ -563,9 +579,9 @@ export function startMcpServer(options = {}) {
       }
       case 'get_task_status': {
         if (args.request_id) {
-          return callRpc('task.get', { request_id: args.request_id }, { config });
+          return call('task.get', { request_id: args.request_id }, { config });
         }
-        return callRpc(
+        return call(
           'task.list',
           {
             workflow_id: args.workflow_id || undefined,
@@ -578,21 +594,21 @@ export function startMcpServer(options = {}) {
       case 'run_workflow': {
         const action = args.action || 'run';
         if (action === 'status') {
-          return callRpc('workflow.get', { workflow_id: args.workflow_id }, { config });
+          return call('workflow.get', { workflow_id: args.workflow_id }, { config });
         }
         if (action === 'list') {
-          return callRpc('workflow.list', { template: args.template || undefined }, { config });
+          return call('workflow.list', { template: args.template || undefined }, { config });
         }
         if (action === 'wait') {
           const timeoutMs = Number(args.timeout_ms ?? 300_000);
-          return callRpc(
+          return call(
             'workflow.wait',
             { workflow_id: args.workflow_id, timeout_ms: timeoutMs },
             { config, timeoutMs: timeoutMs + 5_000 },
           );
         }
         const timeoutMs = Number(args.timeout_ms ?? 300_000);
-        return callRpc(
+        return call(
           'workflow.run',
           {
             ...args,
@@ -681,11 +697,12 @@ export function startMcpServer(options = {}) {
       return;
     }
 
+    if (msg.method == 'notifications/cancelled') return waitingCalls.get(msg.params?.requestId)?.()
     if (msg.method === 'tools/call') {
       const toolName = msg.params?.name;
       const toolArgs = msg.params?.arguments || {};
       try {
-        const result = await handleToolCall(toolName, toolArgs);
+        const result = await handleToolCall(toolName, toolArgs, msg.id);
         sendJsonRpc({
           jsonrpc: '2.0',
           id: msg.id,
@@ -702,6 +719,8 @@ export function startMcpServer(options = {}) {
             content: [{ type: 'text', text: `[${err.code || 'ERROR'}] ${err.message}` }],
           },
         });
+      } finally {
+        waitingCalls.delete(msg.id)
       }
       return;
     }

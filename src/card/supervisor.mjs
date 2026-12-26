@@ -1,6 +1,7 @@
 import { callRpc } from '../client/rpc.mjs'
 import { createHeadlessWorker } from '../runtime/workers.mjs'
 import { SESSION_ENV_KEYS } from '../runtime/session-env.mjs'
+import { levelOf } from '../session/permission.mjs'
 import { readSession } from '../session/store.mjs'
 import { betweenTurnsFailure, runBetweenTurns } from './between-turns.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
@@ -15,6 +16,10 @@ import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState,
 const ASK_RETRY_MS = 5000
 // 연결이 없거나 끊겨서 답을 받지 못한 오류. 이 밖의 오류는 다시 물어도 같다
 const isUnansweredError = ({ code }) => code == 'DAEMON_UNREACHABLE' || code == 'ABORTED' || String(code).startsWith('REMOTE_')
+// 승인을 받지 못한 카드의 detail
+const APPROVAL_DETAILS = { SESSION_APPROVAL_DENIED: 'approval_denied', SESSION_APPROVAL_TIMEOUT: 'approval_timeout' }
+// 답하기 전에 pbridged 가 멈춘 오류
+const RETRIED_APPROVAL_CODES = ['DAEMON_UNREACHABLE', 'SESSION_APPROVAL_CANCELLED', 'ABORTED']
 // 턴 한 번의 시간 제한은 두지 않는다. setTimeout 이 받는 최대값(2^31-1 ms)을 넘기지 않으려고 이 값을 쓴다.
 const NO_TURN_LIMIT_MS = 2_147_483_647
 // 계약 3절 failed 의 rate_limited. 서비스 CLI 가 오류 메시지에 쓰는 낱말로 가른다.
@@ -79,7 +84,7 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   process.env.UK_EXECUTOR = CARD_EXECUTOR
   // 이 세션 안의 pbridge 가 자기 세션을 알리는 값(session/caller.mjs)
   process.env.PBRIDGE_SESSION = sessionId
-  const allow = readSession(config, sessionId)?.allow ?? null
+  const limits = readSession(config, sessionId) ?? { allow: null }
 
   const worker = createHeadlessWorker({
     runtime: state.service,
@@ -92,7 +97,7 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     profile: state.profile ?? null,
     // 다른 컴퓨터가 띄운 codex 세션은 pbridged 의 소켓에 연결해야 pbridge remote exec --home 을 쓴다(2026-12-26 결정). exec 가 없는
     // 제한된 세션은 그 명령을 쓸 수 없으므로 켜지 않는다
-    hasNetworkAccess: Boolean(state.launchedBy) && (allow == null || allow.includes('exec')),
+    hasNetworkAccess: Boolean(state.launchedBy) && levelOf(limits, 'exec') != 'deny',
     cwd: state.cwd,
     // worker 생성자는 물려받은 세션 식별 변수를 빼므로, 위에서 남긴 명시 값을 env 로 넘긴다
     env: process.env,
@@ -119,6 +124,31 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   }
   // stop 신호 처리가 상태를 정하고 프로세스를 끝내므로, 그동안 턴 결과로 상태를 쓰지 않는다
   const unlessStopping = async (value) => (control.stopping ? new Promise(() => {}) : value)
+
+  // --ask 로 띄운 세션이 띄운 카드. 승인되기 전에는 서비스를 시작하지 않는다. 거절 · 시간 초과면 실행하지 않고 failed 로 끝낸다.
+  // pbridged 가 멈춰 답을 받지 못했으면 다시 떴을 때 새로 요청한다. 다시 띄우지는 않는다: 사용자가 멈춘 것일 수 있다
+  const waitForApproval = async () => {
+    const deadline = Date.now() + config.approvalTimeoutMs
+    while (Date.now() < deadline) {
+      try {
+        const params = { sessionId, prompt: payload.prompt, env_names: Object.keys(payload.env ?? {}), timeout_ms: deadline - Date.now() }
+        await callRpc('card.approval', params, { config, timeoutMs: 0, onWaiting: ({ id }) => log(`[pbridge card] waiting for approval ${id}`) })
+        return null
+      } catch (err) {
+        log(`[pbridge card] ${err.message}`)
+        if (APPROVAL_DETAILS[err.code]) return { state: 'failed', exitReason: 'error', detail: APPROVAL_DETAILS[err.code] }
+        if (!RETRIED_APPROVAL_CODES.includes(err.code)) return { state: 'failed', exitReason: 'error', detail: lastLine(err.message) }
+      }
+      await sleep(Math.min(ASK_RETRY_MS, Math.max(0, deadline - Date.now())))
+    }
+    return { state: 'failed', exitReason: 'error', detail: APPROVAL_DETAILS.SESSION_APPROVAL_TIMEOUT }
+  }
+  if (state.waitsFor) {
+    const refused = await unlessStopping(await waitForApproval())
+    if (refused) return finish(refused)
+    Object.assign(state, { state: 'working', status: 'busy', detail: null })
+    writeState(dir, state)
+  }
 
   worker.start()
   const runHere = async () => {

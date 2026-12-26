@@ -27,7 +27,7 @@ import {
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
-import { parseAllowFlag } from '../session/permission.mjs'
+import { parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
 import { readPreferences, savePreferences } from '../preferences.mjs';
 import { PACKAGE_VERSION } from '../version.mjs';
 
@@ -130,7 +130,7 @@ Usage:
   pbridge daemon start [--foreground] | status | stop
   pbridge peers [--runtime cc|agy|codex|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <message|run|exec|stop>[,...]|none|all] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <message|run|exec|stop>[,...]|none|all] [--ask <message|run|exec|stop>[,...]] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -154,10 +154,11 @@ Usage:
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge preferences [show] [--json] | save [--file <path>] [--json]   (save reads stdin without --file)
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
-  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--allow <message|run|exec|stop>[,...]|none|all] [--json]
+  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--allow <message|run|exec|stop>[,...]|none|all] [--ask <message|run|exec|stop>[,...]] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow] | wait <sessionId|shortId> [--timeout <s>] [--json]
   pbridge card archive|unarchive <sessionId|shortId> [--json]
   pbridge cards [--all] [--json]
+  pbridge approvals [list] | show <id> | approve <id> | deny <id> [--json]   (requests that sessions started with --ask are waiting to run)
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
 `;
   process.stdout.write(help);
@@ -206,6 +207,11 @@ export async function runCli(argv = process.argv.slice(2)) {
     if (cmd == 'remote') {
       const { runRemoteCommand } = await import('../remote/cli.mjs')
       return await runRemoteCommand({ positionals, flags, command })
+    }
+
+    if (cmd == 'approvals') {
+      const { runApprovalsCommand } = await import('./approvals.mjs')
+      return await runApprovalsCommand({ positionals, flags })
     }
 
     // --on 의 뜻이 다르다: RPC 하나를 넘기는 것이 아니라 이 컴퓨터에도 기록이 남는 세션을 띄운다(card/cli.mjs)
@@ -350,6 +356,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           mode: flags.mode || 'headless',
           initial_prompt: flags.p || flags.prompt || undefined,
           allow: parseAllowFlag(flags.allow) ?? undefined,
+          ask: flags.ask == undefined ? undefined : parseAskFlag(flags.ask),
           await_initial: !flags['no-wait'],
           spawned_by: flags.from || undefined,
           mock: Boolean(flags.mock),

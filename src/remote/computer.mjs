@@ -189,17 +189,22 @@ export class RemoteComputer {
     return new RpcError(code, `${message} (${detail}).`, data)
   }
 
+  // 상대에서 승인을 기다린다는 것을 부른 쪽에 알릴 때 이 컴퓨터의 이름을 붙인다
+  _waitingOf(onWaiting) {
+    return onWaiting && ((approval) => onWaiting({ ...approval, computer: this.entry.name }))
+  }
+
   // 아래 네 함수의 caller 는 상대에 보낼 모양이다(hub.outgoingCaller).
   // 상대의 메서드 하나를 실행한다. 로컬 클라이언트가 연결을 끊으면(ctx.signal) 상대의 실행도 취소한다
   async call(method, params, { timeoutMs, ctx, caller }) {
     await this.ensureConnected()
-    return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe, caller })
+    return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe, onWaiting: this._waitingOf(ctx.onWaiting), caller })
   }
 
   // 연결이 없으면 연결하고, deadline(ms)까지 응답을 기다린다. isDurable 은 exchange.mjs 의 것과 같다
-  async callWithin(method, params, { deadline, signal = null, isDurable = false, caller = null }) {
+  async callWithin(method, params, { deadline, signal = null, isDurable = false, caller = null, onWaiting = null }) {
     await this.ensureConnected()
-    return this.exchange.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable, caller })
+    return this.exchange.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable, caller, onWaiting: this._waitingOf(onWaiting) })
   }
 
   // 지금 연결에만 보낸다. 그 연결이 끊기면 다시 보내지 않고 실패한다
@@ -221,7 +226,7 @@ export class RemoteComputer {
   // broker.sendMessage 의 전달 단계. 답장은 연결이 없으면 보관하고, 그 밖의 메시지는 이유와 함께 실패한다.
   // 상대가 받았는지 모르면 실패로 적지 않고 delivery_status 를 unknown 으로 낸다
   // waitsForTurn 이면 상대의 워커가 턴을 마칠 때까지(turnTimeoutMs) 응답을 기다린다
-  async deliver({ row, skipGuards, waitsForTurn, turnTimeoutMs, signal, caller }) {
+  async deliver({ row, skipGuards, waitsForTurn, turnTimeoutMs, signal, onWaiting, caller }) {
     const isReply = this._isReply(row)
     if (isReply && this.state != 'rejected' && (!this.link || this._queuedReplies().length > 0)) return this._queueReply(row, caller)
     const message = {
@@ -233,7 +238,7 @@ export class RemoteComputer {
     const deadline = Date.now() + (waitsForTurn ? turnMs : SEND_TIMEOUT_MS)
     try {
       await this.ensureConnected()
-      const receipt = await this.exchange.request('message.send', message, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable: true, caller })
+      const receipt = await this.exchange.request('message.send', message, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable: true, caller, onWaiting: this._waitingOf(onWaiting) })
       return this._recordReceipt(row, receipt)
     } catch (err) {
       const isUndecided = err.code == 'REMOTE_RESULT_UNKNOWN' || err.code == 'ABORTED'

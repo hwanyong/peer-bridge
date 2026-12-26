@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { readOtherReaders } from '../runtime/file-access.mjs'
 import { readCaller, readTarget, sessionFromEnv } from '../session/caller.mjs'
-import { assertSessionAllowed, parseAllowFlag } from '../session/permission.mjs'
+import { assertSessionAllowed, parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
 import { readSessionHandle } from '../storage/db.mjs'
 import { CardUsageError, launchCard, stopCard, usage } from './service.mjs'
 import {
@@ -12,6 +12,7 @@ import {
   findCard,
   isRunningState,
   isThisHost,
+  isWaitingForApproval,
   listCards,
   observedState,
   readLog,
@@ -39,7 +40,7 @@ const RESUME_DEFAULT_PROMPT = 'Continue the task from where it stopped.'
 
 const LAUNCH_FLAGS = [
   'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'profile', 'resume', 'env-json', 'pass-env',
-  'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'on', 'allow', 'json',
+  'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'on', 'allow', 'ask', 'json',
 ]
 const FLAGS_OF = {
   launch: LAUNCH_FLAGS,
@@ -145,15 +146,15 @@ const readPrompt = (file, resuming) => {
   return text
 }
 
-const readAllowFlag = (flags) => {
+const readLimitFlags = (flags) => {
   try {
-    return parseAllowFlag(flags.allow)
+    return { allow: parseAllowFlag(flags.allow), ask: parseAskFlag(flags.ask) }
   } catch (err) {
     throw usage(err.message)
   }
 }
 
-// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider · --profile(codex) · --on · --pass-env · --allow 를 더 받는다.
+// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider · --profile(codex) · --on · --pass-env · --allow · --ask 를 더 받는다.
 // --env-json 과 --pass-env 에 같은 이름이 있으면 --env-json 의 값이다
 const readRequest = (flags, flagValues) => {
   const resume = textFlag(flags, 'resume')
@@ -172,7 +173,7 @@ const readRequest = (flags, flagValues) => {
     idlePollSec: secondsFlag(flags, 'idle-poll', IDLE_POLL_DEFAULT_SEC),
     idleTimeoutSec: secondsFlag(flags, 'idle-timeout', IDLE_TIMEOUT_DEFAULT_SEC),
     betweenTurnsTimeoutSec: secondsFlag(flags, 'between-turns-timeout', BETWEEN_TURNS_TIMEOUT_DEFAULT_SEC),
-    allow: readAllowFlag(flags),
+    ...readLimitFlags(flags),
   }
 }
 
@@ -199,8 +200,11 @@ const ownCaller = (config) => readCaller(config, sessionFromEnv(), (id) => readS
 
 const launchHere = async (request, config) => {
   const caller = ownCaller(config)
-  assertSessionAllowed(caller, 'card.launch', request)
-  return launchCard(request, config, { caller })
+  const waitsFor = assertSessionAllowed(caller, 'card.launch', request)
+  if (!waitsFor) return launchCard(request, config, { caller })
+  // 승인은 pbridged 가 받는다. 감독 프로세스가 요청하고 기다리므로 이 명령은 기다리지 않고 끝난다
+  await (await import('../client/rpc.mjs')).startDaemonDetached({ config })
+  return { ...(await launchCard(request, config, { caller, waitsFor })), extra: { confirmed: false } }
 }
 
 const launch = async (flags, flagValues, config) => {
@@ -210,6 +214,7 @@ const launch = async (flags, flagValues, config) => {
   const { sessionId, shortId, transcriptPath } = state
   const launched = { sessionId, shortId, statePath: statePathOf(cardsDir(config), sessionId), transcriptPath, ...extra }
   if (notice) process.stderr.write(`${notice}\n`)
+  if (isWaitingForApproval(state)) process.stderr.write(`${shortId} starts only after it is approved (pbridge approvals). Do not launch it again; follow it with "pbridge card wait ${shortId}".\n`)
   const unconfirmed = extra.confirmed == false ? ' unconfirmed' : ''
   process.stdout.write(flags.json ? `${JSON.stringify(launched)}\n` : `${sessionId} ${shortId}${unconfirmed}\n`)
   return 0
@@ -219,8 +224,13 @@ const printEntry = (entry, flags, format = contractEntry) =>
   process.stdout.write(flags.json ? `${JSON.stringify(format(entry), null, 2)}\n` : `${entry.shortId} ${entry.state} ${entry.exitReason ?? '-'}\n`)
 
 const stopHere = async (dir, card, config) => {
-  assertSessionAllowed(ownCaller(config), 'card.stop', {}, () => [readTarget(config, [card.sessionId])])
-  return stopCard(dir, card)
+  const capability = assertSessionAllowed(ownCaller(config), 'card.stop', {}, () => [readTarget(config, [card.sessionId])])
+  if (!capability) return stopCard(dir, card)
+  // 승인은 pbridged 가 받고, 승인되면 pbridged 가 멈춘다
+  const { callRpc, startDaemonDetached } = await import('../client/rpc.mjs')
+  await startDaemonDetached({ config })
+  await callRpc('card.stop', { sessionId: card.sessionId }, { config })
+  return observedState(dir, readState(dir, card.sessionId))
 }
 
 const stop = async (positionals, flags, config) => {
@@ -275,9 +285,9 @@ const wait = async (positionals, flags, config) => {
     const entry = observedState(dir, readState(dir, sessionId))
     if (!isRunningState(entry.state)) return finish(entry, 0)
     // 다른 기계가 적은 항목(remote 없음)은 적힌 state 가 지금도 맞는지 확인할 방법이 없다
-    const isKnown = entry.state != 'unknown' && (entry.remote || isThisHost(entry.host))
+    const isKnown = isWaitingForApproval(entry) || (entry.state != 'unknown' && (entry.remote || isThisHost(entry.host)))
     if (isKnown) knownAt = Date.now()
-    if (timeoutSec != null && Date.now() - startedAt >= timeoutSec * 1000) return finish(entry, WAIT_TIMEOUT_CODE, `Still ${entry.state} after ${timeoutSec}s.`)
+    if (timeoutSec != null && Date.now() - startedAt >= timeoutSec * 1000) return finish(entry, WAIT_TIMEOUT_CODE, `Still ${isWaitingForApproval(entry) ? 'waiting for approval' : entry.state} after ${timeoutSec}s.`)
     if (Date.now() - knownAt >= WAIT_UNKNOWN_MS) return finish(entry, WAIT_UNKNOWN_CODE, `The state of ${entry.shortId} has been unknown for ${WAIT_UNKNOWN_MS / 1000}s. The session may still be running.`)
     await sleep(POLL_MS)
   }
@@ -302,8 +312,8 @@ const list = (flags, config) => {
   }
   for (const e of entries) {
     const started = new Date(e.startedAt).toISOString().replace('T', ' ').slice(0, 19)
-    const reason = e.exitReason ? ` ${e.exitReason}` : ''
-    process.stdout.write(`${e.shortId}  ${e.service.padEnd(7)}${(e.state + reason).padEnd(22)}${e.name.padEnd(12)}${(e.model ?? '-').padEnd(24)}${(e.effort ?? '-').padEnd(8)}${started}\n`)
+    const state = isWaitingForApproval(e) ? 'waiting for approval' : [e.state, e.exitReason].filter(Boolean).join(' ')
+    process.stdout.write(`${e.shortId}  ${e.service.padEnd(7)}${state.padEnd(22)}${e.name.padEnd(12)}${(e.model ?? '-').padEnd(24)}${(e.effort ?? '-').padEnd(8)}${started}\n`)
   }
   return 0
 }

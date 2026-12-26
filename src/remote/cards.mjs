@@ -8,6 +8,7 @@ import {
   ensureCardsDir,
   findCard,
   isRunningState,
+  isWaitingForApproval,
   isSessionId,
   listRemoteStates,
   observedState,
@@ -119,8 +120,8 @@ export class RemoteCards {
   }
 
   _markUnknown(card) {
-    if (card.state == 'unknown' && card.status == null && card.pid == null) return
-    writeState(this.dir, { ...card, pid: null, status: null, state: 'unknown' })
+    if (card.state == 'unknown' && card.status == null && card.pid == null && card.detail == null) return
+    writeState(this.dir, { ...card, pid: null, status: null, state: 'unknown', detail: null })
   }
 
   _fail(sessionId, detail) {
@@ -166,7 +167,7 @@ export class RemoteCards {
   // ---- home: 띄우기 · 멈추기 ----
 
   // 기록을 먼저 만들고 보낸다. 보낸 뒤 답을 받지 못하면 실패로 적지 않고 unknown 으로 둔다(confirmed 거짓).
-  // 다시 연결되면 card.settle 이 그 세션이 있는지 물어 상태를 맞춘다
+  // 다시 연결되면 card.settle 이 그 세션이 있는지 물어 상태를 맞춘다. 상대가 승인을 기다리는 동안에도 confirmed 는 거짓이다
   // caller 는 띄우는 세션이다. 조상과 제한은 두 쪽이 각자 적고, 요청의 확인은 상대가 한다
   async launch({ remote, sessionId, request, timeoutMs }, caller) {
     const deadline = Date.now() + timeoutMs
@@ -191,7 +192,9 @@ export class RemoteCards {
     try {
       await computer.callWithin('card.launch', params, { deadline, isDurable: true, caller: this.hub.outgoingCaller(caller) })
       // 답을 기다리는 동안 연결이 바뀌었으면 상대가 상태를 보내던 것도 끊겼다
-      if (this._findOwn(sessionId).state == 'unknown') this._settleLater(homeId, 0)
+      const card = this._findOwn(sessionId)
+      if (isWaitingForApproval(card)) return { sessionId, confirmed: false, notice }
+      if (card.state == 'unknown') this._settleLater(homeId, 0)
       return { sessionId, confirmed: true, notice }
     } catch (err) {
       if (err.code == 'REMOTE_RESULT_UNKNOWN') {
@@ -209,14 +212,14 @@ export class RemoteCards {
   }
 
   // 상대가 멈춘 뒤의 기록을 낸다. 연결하지 못하면 기록을 바꾸지 않고 실패한다
-  async requestStop(sessionId, caller) {
+  async requestStop(sessionId, { caller, signal, onWaiting }) {
     const { remote } = this._findOwn(sessionId)
     const computer = this.hub.computerOf(remote.homeId, remote.name)
     const deadline = Date.now() + SETTLE_TIMEOUT_MS + STOP_WAIT_MS + UPDATE_TIMEOUT_MS
     await computer.ensureConnected()
     // 상대가 그 세션을 받지 않았으면 여기서 끝난 상태가 된다
     await this._settle(computer, sessionId)
-    if (isRunningState(this._findOwn(sessionId).state)) await computer.callWithin('card.stop', { sessionId }, { deadline, caller: this.hub.outgoingCaller(caller) })
+    if (isRunningState(this._findOwn(sessionId).state)) await computer.callWithin('card.stop', { sessionId }, { deadline, signal, caller: this.hub.outgoingCaller(caller), onWaiting })
     return { sessionId }
   }
 
@@ -320,7 +323,7 @@ export class RemoteCards {
 
   // ---- 실행하는 쪽 ----
 
-  async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }, caller) {
+  async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }, { caller, waitsFor }) {
     if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
     // 같은 요청이 다시 왔다(응답이 전달되지 않았다)
@@ -328,7 +331,7 @@ export class RemoteCards {
     if (!isRepeated) {
       // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
       const config = getConfig({ homeDir: this.config.homeDir })
-      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, caller })
+      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, caller, waitsFor })
     }
     await this._watch(homeId, sessionId, 0)
     return { received: true }
@@ -427,7 +430,7 @@ export class RemoteCards {
       case 'remote.card_launch':
         return this._withUsageCode(() => this.launch(params, ctx.caller))
       case 'remote.card_stop':
-        return this.requestStop(params.sessionId, ctx.caller)
+        return this.requestStop(params.sessionId, ctx)
       case 'remote.card_log':
         return this.requestLog(params)
       case 'remote.card_connect':
@@ -443,7 +446,7 @@ export class RemoteCards {
   async answer(homeId, method, params, ctx) {
     switch (method) {
       case 'card.launch':
-        return this._withUsageCode(() => this._runLaunch(homeId, params, ctx.caller))
+        return this._withUsageCode(() => this._runLaunch(homeId, params, ctx))
       case 'card.stop':
         return this._runStop(params.sessionId)
       case 'card.log': {

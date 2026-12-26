@@ -6,6 +6,7 @@ import { normalizeProjectPath } from '../project.mjs'
 import { toIncomingCaller, toOutgoingCaller } from '../session/caller.mjs'
 import { assertSessionAllowed } from '../session/permission.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
+import { RemoteApprovals } from './approvals.mjs'
 import { RemoteCards } from './cards.mjs'
 import { RemoteComputer } from './computer.mjs'
 import { RemoteExecs } from './execs.mjs'
@@ -59,6 +60,7 @@ export class RemoteHub {
     this.openings = new Set()
     this.cards = new RemoteCards({ hub: this, config })
     this.execs = new RemoteExecs({ hub: this, config })
+    this.approvals = new RemoteApprovals(this)
     this.computers = new Map(this.registry.list().map((entry) => [entry.home_id, this._createComputer(entry)]))
   }
 
@@ -73,6 +75,7 @@ export class RemoteHub {
     for (const computer of this.computers.values()) computer.stop({ announce })
     this.cards.stop()
     this.execs.stop()
+    this.approvals.stop()
   }
 
   _createComputer(entry) {
@@ -85,10 +88,12 @@ export class RemoteHub {
       onLinked: () => {
         this.cards.handleLinked(entry.home_id)
         this.execs.handleLinked(entry.home_id)
+        this.approvals.handleLinked(entry.home_id)
       },
       onUnlinked: () => {
         this.cards.handleUnlinked(entry.home_id)
         this.execs.handleUnlinked(entry.home_id)
+        this.approvals.handleUnlinked(entry.home_id)
       },
     })
   }
@@ -298,7 +303,8 @@ export class RemoteHub {
     return entry
   }
 
-  // 등록한 컴퓨터가 보낸 요청을 요청한 세션(received)의 제한으로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다
+  // 등록한 컴퓨터가 보낸 요청을 요청한 세션(received)의 제한으로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다. 승인이 필요하면 승인될
+  // 때까지 기다린다. card.launch 는 20초 안에 답해야 하므로 여기서 기다리지 않고, 띄운 감독 프로세스가 기다린다(waitsFor)
   async _answer(homeId, method, params, { caller: received, ...link }) {
     const caller = toIncomingCaller(received, this.registry.selfHomeId())
     if (method == 'remote.unpair') {
@@ -312,8 +318,15 @@ export class RemoteHub {
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
     const ctx = { ...link, caller }
     const labeled = applyOrigin(method, params, entry)
-    assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
+    const capability = assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
     assertFolders(method, params, entry.self_name)
+    // 상대의 pbridged 만 보낸다. 세션이 remote.call 로 보낸 것은 받지 않는다
+    if (['approval.notify', 'approval.closed'].includes(method)) {
+      if (caller) throw new RpcError('METHOD_NOT_FOUND', `Unknown method "${method}"`)
+      return this.approvals.receive(homeId, method, params)
+    }
+    if (method == 'card.launch') return this.cards.answer(homeId, method, params, { ...ctx, waitsFor: capability })
+    if (capability) await this.broker.approvals.waitForApproval({ caller, capability, method, params: labeled.params, signal: ctx.signal, onWaiting: ctx.onWaiting })
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
     if (method.startsWith('exec.')) return this.execs.answer(entry, method, params, ctx)
     return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
