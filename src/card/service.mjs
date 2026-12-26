@@ -13,9 +13,11 @@ import {
   CARD_EXECUTOR,
   CARD_SCHEMA_VERSION,
   CARD_SERVICES,
+  LAUNCH_WAIT_MS,
   SERVICE_BIN_KEYS,
   WAITING_DETAIL,
   cardsDir,
+  cardsOfServiceSession,
   ensureCardsDir,
   findCard,
   hostId,
@@ -28,9 +30,11 @@ import {
   newSessionId,
   observedState,
   readState,
+  runningPhrase,
   shortIdOf,
   statePathOf,
   transcriptPathOf,
+  withResumeLock,
   writeState,
 } from './store.mjs'
 
@@ -46,15 +50,13 @@ export class CardUsageError extends Error {}
 export const usage = (message) => new CardUsageError(message)
 
 const CLI_ENTRY = fileURLToPath(new URL('../../bin/pbridge.mjs', import.meta.url))
-// 감독 프로세스가 상태 파일에 pid 를 적기까지 기다리는 시간
-const LAUNCH_WAIT_MS = 10_000
 // 감독 프로세스가 between-turns 명령(5초)과 서비스 프로세스(최대 3.5초)를 멈추고 끝나기까지 기다리는 시간
 export const STOP_WAIT_MS = 15_000
 const POLL_MS = 100
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// --resume 의 이전 세션: 끝났고, 이어 갈 서비스 세션 id 가 있어야 한다. 이 컴퓨터에서 돌았거나, 이 컴퓨터가 등록한 컴퓨터에 띄운
+// --resume 의 이전 세션: 끝났고, 이어 갈 서비스 세션 id 가 있고, 그 서비스 세션을 쓰는 다른 카드도 끝났어야 한다. 이 컴퓨터에서 돌았거나, 이 컴퓨터가 등록한 컴퓨터에 띄운
 // 세션(remote 가 있다)이다
 export const readPrevious = async (dir, { resume, service, provider, profile }) => {
   if (!resume) return null
@@ -72,6 +74,8 @@ export const readPrevious = async (dir, { resume, service, provider, profile }) 
   if (isRunningState(observed.state)) throw usage(`--resume: card session ${previous.shortId} is still ${observed.state}; stop it first`)
   if (service && service != previous.service) throw usage(`--resume: card session ${previous.shortId} ran service "${previous.service}", not "${service}"`)
   if (!previous.serviceSessionId) throw usage(`--resume: card session ${previous.shortId} has no ${previous.service} session id to continue`)
+  const user = (await cardsOfServiceSession(dir, previous.sessionId)).find(({ state }) => isRunningState(state))
+  if (user) throw usage(`--resume: card session ${user.shortId} (${user.name}) already continues ${previous.shortId} and ${runningPhrase(user)}; wait for it to end or stop it first`)
   // provider · profile 은 그 codex 대화에 묶인 값이다. 이전 세션의 값을 다시 쓰고, 새로 받지 않는다
   if (provider) throw usage('--provider cannot be given with --resume; the session keeps the provider it started with')
   if (profile) throw usage('--profile cannot be given with --resume; the session keeps the profile it started with')
@@ -196,12 +200,8 @@ const startOutside = (config, sessionId, input) => {
   return false
 }
 
-// 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
-// recordCardSession 의 문장이다.
-// waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
-// launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행하고, homeBetweenTurns 는
-// 승인하는 쪽에 보여 줄 그 명령이다
-export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, homeBetweenTurns = null, caller = null, waitsFor = null } = {}) => {
+// 요청을 확인하고 상태 파일과 권한 기록을 적는다. 아직 아무것도 띄우지 않는다
+const createCard = async (request, config, { sessionId, launchedBy, hasRemoteBetweenTurns, homeBetweenTurns, caller, waitsFor }) => {
   const dir = cardsDir(config)
   const previous = await readPrevious(dir, request)
   const service = checkRequest(request, previous)
@@ -212,8 +212,6 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
   const bin = config[SERVICE_BIN_KEYS[service]]
   if (!path.isAbsolute(bin) || !fs.existsSync(bin)) throw usage(`${service} executable "${bin}" was not found on PATH`)
 
-  ensureHomeDir(config.homeDir)
-  ensureCardsDir(dir)
   const id = sessionId ?? newSessionId(dir)
   writeState(dir, {
     ...newCardState({ dir, sessionId: id, request, service, previous }),
@@ -225,7 +223,20 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     ...(launchedBy ? { launchedBy, hasRemoteBetweenTurns } : {}),
     ...(waitsFor ? { waitsFor, homeBetweenTurns, state: 'unknown', status: null, detail: WAITING_DETAIL } : {}),
   })
-  const notice = recordCardSession(config, { sessionId: id, request, service, previous, caller })
+  return { id, notice: recordCardSession(config, { sessionId: id, request, service, previous, caller }) }
+}
+
+// 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
+// recordCardSession 의 문장이다.
+// waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
+// launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행하고, homeBetweenTurns 는
+// 승인하는 쪽에 보여 줄 그 명령이다
+export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, homeBetweenTurns = null, caller = null, waitsFor = null } = {}) => {
+  const dir = cardsDir(config)
+  ensureHomeDir(config.homeDir)
+  ensureCardsDir(dir)
+  const create = () => createCard(request, config, { sessionId, launchedBy, hasRemoteBetweenTurns, homeBetweenTurns, caller, waitsFor })
+  const { id, notice } = await (request.resume ? withResumeLock(dir, create) : create())
   const input = { cwd: request.cwd, prompt: request.prompt, env: request.env }
   // 밖에 띄웠으면 null 이다. 그때는 상태 파일의 pid 만 본다
   const child = startOutside(config, id, input) ? null : await spawnSupervisor(config, id, input)
@@ -249,9 +260,6 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
   child?.unref()
   return { state, notice }
 }
-
-// 상태 파일을 만들었지만 감독 프로세스가 아직 pid 를 적지 않은 세션. 이때 observedState 는 pid 가 없어 process_gone 으로 읽는다
-export const isStarting = ({ state, pid, startedAt }) => isRunningState(state) && pid == null && Date.now() - startedAt < LAUNCH_WAIT_MS
 
 // 감독 프로세스에 멈춤을 요청하고 끝난 상태를 낸다(requestTermination). macOS · Linux 는 SIGTERM 이라 감독 프로세스가 between-turns 명령과
 // 서비스 프로세스를 멈추고 state stopped 를 적는다. Windows 는 감독 프로세스와 그 자손을 taskkill /T /F 로 끝낸다.

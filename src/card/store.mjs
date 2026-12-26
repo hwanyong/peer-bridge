@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { isProcessAlive } from '../config.mjs'
 import { restrictToOwner } from '../runtime/file-access.mjs'
 import { readDaemonPid } from '../runtime/daemon-process.mjs'
@@ -14,6 +15,7 @@ import { writePrivateFile, writePrivateJson } from '../storage/private-file.mjs'
 //   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · profile · betweenTurns 등)
 //   <homeDir>/cards/<sessionId>.jsonl  대화 기록(계약 4절)
 //   <homeDir>/cards/<sessionId>.log    감독 프로세스의 stdout · stderr(진행 줄)
+//   <homeDir>/cards/resume.lock        --resume 이 한 번에 하나씩 확인하고 적게 하는 잠금(withResumeLock)
 //   <homeDir>/cards/<sessionId>.turn.json  등록한 컴퓨터에 띄운 세션에만: 이쪽에서 실행한 between-turns 명령의 마지막 결과
 // 등록한 컴퓨터에 띄운 세션(remote 가 있다)의 상태와 대화 기록은 그 컴퓨터가 보낸 것을 pbridged 가 적는다(remote/cards.mjs).
 // 대화 기록과 env 가 비밀 값을 담을 수 있으므로 디렉터리는 0700, 파일은 0600 이다.
@@ -31,6 +33,11 @@ const RUNNING_STATES = ['working', 'idle', 'unknown']
 export const WAITING_DETAIL = 'waiting_for_approval'
 const DIR_MODE = 0o700
 const HOST_READ_TIMEOUT_MS = 5000
+// 감독 프로세스가 상태 파일에 pid 를 적기까지 기다리는 시간
+export const LAUNCH_WAIT_MS = 10_000
+const RESUME_LOCK_WAIT_MS = 15_000
+const RESUME_LOCK_POLL_MS = 50
+const SQLITE_BUSY = 5
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const STATE_SUFFIX = '.json'
 
@@ -163,11 +170,14 @@ const observedRemoteState = async (dir, entry) => {
   return { ...entry, pid: null, status: null, state: 'unknown', detail: null }
 }
 
-// 목록에 낼 상태(계약 3절). 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
+// 상태 파일을 만들었지만 감독 프로세스가 아직 pid 를 적지 않은 세션. 시간이 지나도 pid 가 없으면 감독 프로세스가 시작하지 못한 것이다
+const isStarting = ({ state, pid, startedAt }) => isRunningState(state) && pid == null && Date.now() - startedAt < LAUNCH_WAIT_MS
+
+// 목록에 낼 상태(계약 3절). 시작 중인 항목은 적힌 그대로 낸다. 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
 // 그래도 working · idle 이면 failed · error · process_gone 이다. 다른 기계의 항목은 적힌 그대로 낸다. 파일은 바꾸지 않는다.
 export const observedState = async (dir, entry, commands = undefined) => {
   if (entry.remote) return observedRemoteState(dir, entry)
-  if (!isThisHost(entry.host)) return entry
+  if (!isThisHost(entry.host) || isStarting(entry)) return entry
   if (await isSupervisorAlive(entry.pid, entry.sessionId, commands)) return entry
   const current = isRunningState(entry.state) ? readState(dir, entry.sessionId) : entry
   if (!isRunningState(current.state)) return { ...current, pid: null, status: null }
@@ -244,6 +254,28 @@ export const cardsOfServiceSession = async (dir, id) => {
     : [card]
   const commands = await readSupervisorCommands(cards)
   return Promise.all(cards.map((entry) => observedState(dir, entry, commands)))
+}
+
+// 같은 서비스 세션을 이어 가는 요청 둘이 서로를 보지 못하고 함께 띄우지 않게, 확인하고 상태 파일을 적는 동안(run) 이 폴더를 잠근다.
+// pbridge card 와 pbridged 가 다른 프로세스이므로 SQLite 의 쓰기 잠금을 쓴다. 쥔 프로세스가 끝나면 운영체제가 푼다
+export const withResumeLock = async (dir, run) => {
+  const db = new DatabaseSync(path.join(dir, 'resume.lock'))
+  const deadline = Date.now() + RESUME_LOCK_WAIT_MS
+  const lock = async () => {
+    try {
+      db.exec('BEGIN IMMEDIATE')
+    } catch (err) {
+      if (err.errcode != SQLITE_BUSY || Date.now() > deadline) throw err
+      await new Promise((resolve) => setTimeout(resolve, RESUME_LOCK_POLL_MS))
+      await lock()
+    }
+  }
+  try {
+    await lock()
+    return await run()
+  } finally {
+    db.close()
+  }
 }
 
 // 끝나지 않은 카드를 숨기지 않는 이유에 적는 말

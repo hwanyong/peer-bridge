@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { BETWEEN_TURNS_GRACE_MS, runBetweenTurns } from '../card/between-turns.mjs'
-import { CardUsageError, STOP_WAIT_MS, assertNewSessionId, checkRequest, isStarting, launchCard, newCardState, readPrevious, recordCardSession, stopCard } from '../card/service.mjs'
+import { CardUsageError, STOP_WAIT_MS, assertNewSessionId, checkRequest, launchCard, newCardState, readPrevious, recordCardSession, stopCard } from '../card/service.mjs'
 import {
   CARD_EXECUTOR,
   READ_CHUNK_BYTES,
@@ -419,10 +419,7 @@ export class RemoteCards {
     const update = (params) => computer.requestNow('card.update', { sessionId, ...params }, UPDATE_TIMEOUT_MS)
     try {
       // 상태를 먼저 읽는다. 감독 프로세스는 대화 기록을 쓴 뒤 끝난 상태를 쓰므로, 끝난 상태를 읽었으면 그 뒤에 읽는 대화 기록이 전부다
-      const written = readState(this.dir, sessionId)
-      // 아직 확인할 상태가 없다. 다음 간격에 보낸다
-      if (isStarting(written)) return
-      const card = await observedState(this.dir, written)
+      const card = await observedState(this.dir, readState(this.dir, sessionId))
       const state = { cwd: card.cwd, ...pick(card, MIRRORED_FIELDS) }
       for (;;) {
         const { text, next } = readLines(card.transcriptPath, watch.offset)
