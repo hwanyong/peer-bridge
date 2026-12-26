@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder'
 
 // RPC protocol version, returned by daemon.ping and daemon.status. Raise it when a request or response
 // shape changes in a way an older client or daemon cannot read. Clients fail explicitly on a value they
@@ -84,7 +85,9 @@ export function formatPeerMessageXml(envelope, { managedWorker = false } = {}) {
     envelope.from?.runtime && envelope.from?.name
       ? `${envelope.from.runtime}:${envelope.from.name}`
       : envelope.from?.name || envelope.from?.id || 'external';
-  const shortId = envelope.from?.id ? ` (${String(envelope.from.id).slice(0, 8)})` : '';
+  // 다른 컴퓨터에서 온 메시지의 id 는 주소 그대로다(cc:auth@studio, src/remote/origin.mjs). 잘라 붙이면 주소의 일부가 되풀이된다
+  const fromId = String(envelope.from?.id || '')
+  const shortId = fromId && !fromId.includes('@') ? ` (${fromId.slice(0, 8)})` : ''
   const attrs = [
     `msg-id="${escapeXmlAttr(envelope.msg_id)}"`,
     `thread-id="${escapeXmlAttr(envelope.thread_id)}"`,
@@ -197,10 +200,12 @@ export function encodeFrame(obj) {
   return `${JSON.stringify(obj)}\n`;
 }
 
+// StringDecoder: 한글처럼 여러 바이트인 글자가 두 chunk 로 나뉘어 와도 깨지지 않는다
 export function createLineSplitter(onLine) {
+  const decoder = new StringDecoder('utf8')
   let buf = '';
   return (chunk) => {
-    buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    buf += typeof chunk === 'string' ? chunk : decoder.write(chunk);
     let nl;
     while ((nl = buf.indexOf('\n')) !== -1) {
       const line = buf.slice(0, nl).trim();
@@ -217,6 +222,12 @@ export class RpcError extends Error {
     this.code = code;
     this.data = data;
   }
+}
+
+// JSON-RPC 응답의 error 칸. RpcError 가 아닌 예외는 INTERNAL_ERROR 로 낸다
+export const toRpcErrorFields = (err) => {
+  if (!(err instanceof RpcError)) return { code: 'INTERNAL_ERROR', message: err.message }
+  return { code: err.code, message: err.message, ...(err.data != undefined ? { data: err.data } : {}) }
 }
 
 // Text from sessions, transcripts and peers is printed to terminals. An ESC or C1 byte in it would run as a

@@ -46,7 +46,7 @@ flowchart LR
 ## 2. 핵심 컴포넌트 설계
 
 ### 2.1 로컬 브로커 데몬 (`pbridged`)
-- **전송 계층**: `~/.peer-bridge/broker.sock` (Unix Domain Socket, `0600` 권한) 기반 NDJSON / JSON-RPC 2.0 통신. TCP 포트 충돌 및 외부 네트워크 노출을 원천 차단합니다.
+- **전송 계층**: `~/.peer-bridge/broker.sock` (Unix Domain Socket, `0600` 권한) 기반 NDJSON / JSON-RPC 2.0 통신. TCP 포트를 열지 않습니다. 다른 컴퓨터와의 연결도 이 소켓을 네트워크에 열지 않고 SSH 자식 프로세스를 씁니다(2.3절).
 - **영속 저장소**: SQLite WAL 모드(`~/.peer-bridge/state.db`)에 3개 핵심 테이블을 유지합니다.
   - `peers`: `peer_id`, `runtime`(`cc`|`agy`|`codex`...), `session_id`, `name`, `cwd`, `pid`, `origin`(`attached`|`spawned`), `spawned_by`, `exec_mode`(`interactive`|`headless`|`pane`), `state`(`spawning`|`idle`|`busy`|`closing`|`archived`), `transport_caps`, `last_seen_at`
   - `messages`: `msg_id`, `thread_id`, `from_peer`, `to_raw`, `to_peer`, `body`, `kind`, `reply_expected`, `hop_count`, `max_hops`, `created_at`
@@ -70,6 +70,40 @@ flowchart LR
   - `SendMessage` / `ListAgents` MCP 도구로 발신 통일
   - `PostInvocation` / `Stop` 훅으로 턴 중 도착 메시지 즉시 주입
   - 유휴 대기자(`pbridge wait`), `ConversationService` 상태 동기화, 헤드리스 `agy --conversation -p` 드라이버 지원
+
+### 2.3 다른 컴퓨터와의 연결 (`src/remote/`)
+두 컴퓨터가 각자의 `pbridged` 와 `state.db` 를 갖고, 두 데몬이 SSH 로 만든 연결 하나로 요청을 주고받습니다. 명령 · 주소 · 줄 형식은 `03-interface-spec.md` 의 8절에 있습니다.
+
+```mermaid
+flowchart LR
+    subgraph A["등록 명령을 실행한 컴퓨터"]
+        A_D["pbridged"]
+        A_SSH["ssh (pbridged 의 자식 프로세스)"]
+        A_D <-->|stdin · stdout| A_SSH
+    end
+    subgraph B["상대 컴퓨터"]
+        B_S["pbridge remote serve"]
+        B_D["pbridged"]
+        B_S <-->|broker.sock| B_D
+    end
+    A_SSH <-->|SSH| B_S
+```
+
+| 파일 | 맡은 일 |
+|---|---|
+| `registry.mjs` | `remotes.json` 읽기 · 쓰기, 연결 키 확인, 폴더 짝으로 경로 바꾸기 |
+| `link.mjs` | 연결 하나. `ssh` 를 띄우거나 `remote serve` 의 소켓을 받아 시작 줄을 마칩니다 |
+| `exchange.mjs` | 요청과 응답. 다시 연결되면 같은 `request_key` 로 다시 보내고, 받은 요청의 결과를 10분 보관합니다 |
+| `computer.mjs` | 등록한 컴퓨터 하나의 연결 유지 · 재연결, 메시지 전달, 답장 보관 |
+| `hub.mjs` | `remote.*` 메서드, 주소 해석, 등록과 해제 |
+| `origin.mjs` | 받은 요청에 보낸 컴퓨터의 이름을 붙이기, 폴더가 있는지 확인 |
+| `outbound.mjs` | 보낼 요청의 보낸 쪽 · 폴더를 상대가 쓸 값으로 바꾸기 |
+| `serve.mjs` · `cli.mjs` | `pbridge remote …` 명령과 `--on` |
+
+- **양방향**: 한쪽이 연결을 걸면 양쪽 모두 그 연결로 요청을 보냅니다. 상대 컴퓨터에서 이 컴퓨터로 SSH 로그인이 되지 않아도 됩니다.
+- **권한**: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 씁니다. 받은 요청은 `BrokerServer._dispatch` 가 로컬 요청과 같은 코드로 실행하고, 권한을 나누는 목록은 없습니다.
+- **보낸 쪽 이름**: 요청에 적힌 이름이 아니라 연결 키로 찾은 등록 항목의 이름을 붙입니다.
+- **원격을 쓰지 않을 때**: `remotes.json` 에 항목이 없고 `remote.*` 요청도 없으면 `src/remote/hub.mjs` 를 읽어 들이지 않고 `broker.remote` 는 `null` 입니다.
 
 ---
 

@@ -13,8 +13,10 @@
 | 1 | `<runtime>:<name\|id>` | `agy:ui-review`, `cc:29c30b6f` | 지정된 런타임 범위 내에서 정확 이름 → ID prefix(6자 이상) 순으로 조회 |
 | 2 | `<name>` | `backend`, `ui-review` | 활성(`idle`/`busy`) 전체 피어 중 정확 이름 일치 조회 |
 | 3 | `<id-prefix>` / `<uuid>` | `a1b2c3d4`, `29c30b6f-...` | 6자 이상 고유 prefix 일치 조회 |
+| 4 | `<runtime>:<name>@<컴퓨터>` | `agy:ui-review@mini` | 앞의 세 형식으로 이 컴퓨터에서 찾지 못했고 `@` 뒤가 등록한 컴퓨터의 이름이면 그 컴퓨터의 피어(8절). `<runtime>` 을 뺄 수 없습니다 |
 
 ### 충돌 및 오류 처리 정책
+- **이름에 `@` 가 든 로컬 피어**: `ui@mini` 라는 이름의 로컬 피어가 있고 `mini` 도 등록했으면 `AMBIGUOUS_TARGET` 과 두 후보를 반환합니다.
 - **동명이인 충돌**: 예) `cc:backend`와 `agy:backend`가 동시에 활성화된 상태에서 `to="backend"`가 들어오면 임의 선택하지 않고 후보 목록(`cc:backend (29c30b6f)`, `agy:backend (a1b2c3d4)`)을 오류 메시지로 반환해 명시적 선택을 유도합니다.
 - **오프라인 세션**: 활성 연결은 없으나 최근 레지스트리에 기록된 세션 ID인 경우, `delivery_mode`에 따라 `queue_until_idle` 대기 또는 헤드리스 재개(`--resume` / `--conversation -p`) 여부를 결정합니다.
 
@@ -39,6 +41,8 @@ SendMessage(to, message) 호출 수신
  │
  └─ 4. 어디에도 없음 → 훅 allow 통과 (네이티브 에러 흐름 유지) 또는 후보 피어 힌트 제공
 ```
+
+등록한 컴퓨터의 주소(`agy:ui@mini`)도 1 에 해당합니다. 네이티브 `SendMessage` 로는 보낼 수 없는 주소이므로, 전송이 실패하면 allow 로 넘기지 않고 이유를 적어 deny 합니다. 이때 `message.send` 의 제한 시간은 20초입니다(이 컴퓨터의 피어는 10초).
 
 ---
 
@@ -68,7 +72,7 @@ SendMessage(to, message) 호출 수신
 
 - `kind`: `"prompt"` | `"reply"` | `"ack"` | `"system"`
 - `reply_expected`: `false`일 경우 수신 측 프롬프트에 "회신 불필요(단순 통보/최종 응답)" 지침을 명시해 무한 핑퐁을 차단합니다.
-- `hop_count` / `max_hops`: 동일 `thread_id` 내에서 왕복 횟수가 `max_hops`(기본 6)에 도달하면 브로커가 자동 전달을 중단하고 사용자 확인 상태로 전환합니다. `hop_count` 는 브로커가 스레드 상태에서 계산하며 요청으로 정할 수 없습니다. 요청의 `max_hops` 는 그 스레드의 값(새 스레드는 데몬 기본값 `PBRIDGE_MAX_HOPS`)보다 낮출 때만 적용되고 높이지 못합니다.
+- `hop_count` / `max_hops`: 동일 `thread_id` 내에서 왕복 횟수가 `max_hops`(기본 6)에 도달하면 브로커가 자동 전달을 중단하고 사용자 확인 상태로 전환합니다. `hop_count` 는 브로커가 스레드 상태에서 계산하며 요청으로 정할 수 없습니다. 등록한 컴퓨터의 브로커가 보낸 메시지는 그 브로커가 계산한 값과 이쪽 값 가운데 큰 값을 씁니다. 요청의 `max_hops` 는 그 스레드의 값(새 스레드는 데몬 기본값 `PBRIDGE_MAX_HOPS`)보다 낮출 때만 적용되고 높이지 못합니다.
 - `delivery_mode`: `"immediate"`(즉시 깨우기/스텝 간 주입) | `"queue_until_idle"`(현재 턴 종료 후 주입)
 
 ---
@@ -279,6 +283,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
+- `pbridge remote add|list|remove|map`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
 - `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 6절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
   - `save` 는 `--file` 이 없으면 stdin 을 끝까지 읽고, stdin 이 터미널이면 거절합니다. 빈 내용도 거절합니다. 파일 전체를 바꿔 쓰고(임시 파일에 쓴 뒤 rename, mode 0600), `PBRIDGE_HOME` 이 없으면 `daemon start` 와 같이 실행 중인 사용자만 쓰는 폴더로 만듭니다. 출력은 `{ saved: true, path, bytes }` 입니다.
@@ -315,3 +320,78 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 ### 7.2 협업 워크플로우 템플릿 (`workflows` 테이블)
 - **`cross-review`**: `author` 초안 → `reviewer` 검증(`VERDICT: APPROVED` / `VERDICT: CHANGES_REQUESTED`) → 최대 `max_rounds`회 수정 루프 수행. 임시 스폰 피어는 `auto_close`로 자동 아카이브합니다.
 - **`fanout-join`**: 복수의 이종/동종 워커에 병렬 Task Contract를 Fan-out(`Promise.allSettled`)하고, 선택적 `join_to`/`join_spawn` 피어에서 종합 보고서를 생성한 뒤 `coordinator`로 최종 콜백합니다.
+
+---
+
+## 8. 다른 컴퓨터의 피어 (`pbridge remote`)
+
+등록한 컴퓨터의 피어 목록을 보고, 메시지를 보내고, 답장을 받습니다. 구조는 `02-architecture.md` 의 2.3절에 있습니다. 두 컴퓨터 모두 peer-bridge 가 설치되어 있어야 하고, 등록 명령을 실행하는 컴퓨터에서 상대 컴퓨터로 비밀번호 입력 없이 SSH 로그인이 되어야 합니다.
+
+### 8.1 명령
+
+```
+pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
+pbridge remote list [--json]
+pbridge remote remove <name> [--json]
+pbridge remote map <name> [<local-dir> <remote-dir> | --clear] [--json]
+pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop … --on <name>
+pbridge send agy:ui@mini "<message>" [--wait-reply]
+```
+
+- `<name>` 은 이쪽이 상대를 부르는 이름이고 `--as` 는 상대가 이쪽을 부르는 이름입니다. 둘 다 `^[a-z0-9][a-z0-9-]{0,31}$` 이고, `--as` 의 기본값은 호스트 이름을 이 규칙으로 바꾼 것입니다. 한 번 등록하면 상대 컴퓨터에도 이쪽이 등록됩니다.
+- `--command` 는 `ssh` 대신 실행할 argv 전체입니다. 그 명령의 stdin · stdout 이 상대의 `pbridge remote serve` 와 이어져야 합니다.
+- `pbridge remote serve` 는 `ssh` 가 상대 컴퓨터에서 실행하는 내부 명령입니다. `pbridged` 가 없으면 띄웁니다.
+- `--on` 은 그 명령의 RPC 를 상대의 `pbridged` 에서 실행합니다. `peers --on mini` 의 주소는 `agy:ui@mini` 이고 `--json` 항목에 `remote: "mini"` 가 있습니다. 작업 위임(`task`)은 그 피어가 있는 컴퓨터에 만들어야 하므로 `task delegate agy:ui "…" --on mini` 로 씁니다.
+- `--cwd` 와 현재 폴더는 `remote map` 으로 적은 짝 가운데 가장 긴 앞부분으로 바꾸고, 맞는 짝이 없으면 같은 경로를 보냅니다. 상대에 그 폴더가 없으면 `REMOTE_CWD_NOT_FOUND` 입니다.
+- `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` 입니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
+
+| `state` | 뜻 | 자동 재연결 |
+|---|---|---|
+| `connected` | 연결됨 | - |
+| `connecting` | 연결하는 중 | - |
+| `disconnected` | 끊김. `last_error` 가 이유 | 1초부터 두 배씩, 최대 60초 간격 |
+| `stopped` | 상대가 `pbridge daemon stop` 으로 멈춤 | 하지 않음. 다음 요청이 연결하고 데몬을 띄움 |
+| `rejected` | 상대가 등록을 해제함 | 하지 않음 |
+
+### 8.2 등록 파일과 연결 형식
+
+`<PBRIDGE_HOME>/remotes.json`(0600)은 `pbridged` 만 씁니다. 등록 명령을 실행한 쪽의 항목에는 연결 키 `key` 와 `connect.argv` 가 있고, 받은 쪽의 항목에는 `key_sha256` 이 있고 `connect` 는 `null` 입니다. 같은 상대인지는 `home_id`(`PBRIDGE_HOME` 마다 하나인 UUID)로 판정합니다.
+
+연결의 줄마다 JSON 하나입니다. 시작 줄은 다음 순서입니다.
+
+| 보내는 쪽 | 내용 |
+|---|---|
+| 받는 컴퓨터 | `{"pbridge_link":1,"version","home_id","host_id","platform","boot_id"}` |
+| 거는 컴퓨터 | `{"pbridge_link":1,"op":"attach","home_id","key","boot_id"}`, 등록할 때는 `{"op":"pair","home_id","name","peer_name","key_sha256",…}` |
+| 받는 컴퓨터 | `{"ok":true}` 또는 `{"ok":false,"error":{"code","message"}}` |
+
+그 뒤로는 양쪽 모두 `{"jsonrpc":"2.0","id","request_key","method","params"}` 를 보냅니다. `link.push`(구독 이벤트) · `link.cancel` · `link.bye`(데몬 정지)는 연결 자체의 줄입니다. 같은 `request_key` 를 다시 받으면 다시 실행하지 않고 보관한 결과를 냅니다.
+
+### 8.3 보낸 쪽과 답장
+
+- 받는 쪽은 `from.name` 의 첫 `@` 앞만 쓰고 연결에서 얻은 이름을 붙입니다. `studio` 의 `cc:auth` 는 `cc:auth@studio` 로 보입니다. 요청의 `from.id` · `from.cwd` 는 버립니다. `callback_to` · `coordinator` · `spawned_by` 도 `@` 가 없으면 같은 이름을 붙입니다.
+- 두 컴퓨터를 거치는 전송은 지원하지 않습니다(`REMOTE_RELAY_UNSUPPORTED`). 두 컴퓨터를 직접 등록합니다.
+- `--wait-reply` 는 로컬과 같습니다. 대상이 헤드리스 워커면 그 턴의 결과가, 아니면 대상이 보낸 다음 메시지가 답입니다.
+- 연결이 없을 때 새 메시지는 바로 실패합니다. 답장은 `queued`(`channel: "remote-queue"`, `expires_at`)로 보관하고 다시 연결되면 오래된 것부터 보내며, 24시간이 지나면 `expired` 입니다. 답장으로 보는 것은 `kind` 가 `reply` 인 메시지, 받을 쪽이 같은 `thread_id` 로 보낸 적이 있는 메시지, 받을 쪽이 24시간 안에 `reply_expected` 로 말을 건 메시지입니다.
+- 보냈지만 결과를 모르면 `delivery_status: "unknown"` 이고 `pbridge send` 의 종료 코드는 3 입니다. 같은 `msg_id` 는 상대가 한 번만 받습니다.
+
+### 8.4 오류 코드
+
+| 코드 | 뜻 |
+|---|---|
+| `REMOTE_NOT_REGISTERED` | 등록하지 않은 이름이거나, 상대에 이쪽이 등록되어 있지 않거나, 연결 키가 다름 |
+| `REMOTE_NAME_TAKEN` | 다른 컴퓨터가 이미 쓰는 이름 |
+| `REMOTE_UNREACHABLE` | 15초 안에 연결하지 못함. 메시지에 `ssh` 의 stderr 가 있고 `data` 에 `last_error` · `last_connected_at` |
+| `REMOTE_NOT_CONNECTED` | 연결을 받기만 하는 쪽인데 지금 연결이 없음 |
+| `REMOTE_ALREADY_CONNECTED` | 같은 상대의 연결이 이미 있고 응답함 |
+| `REMOTE_RESULT_UNKNOWN` | 요청을 보낸 뒤 상대 데몬이 다시 시작했거나 제한 시간이 지남. 실행됐을 수 있음 |
+| `REMOTE_REPLY_EXPIRED` | 보관한 답장이 24시간 안에 나가지 못함(`messages.error`) |
+| `REMOTE_VERSION` | 두 peer-bridge 의 연결 형식이 다름 |
+| `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
+| `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
+
+### 8.5 남는 위험
+
+1. 등록하면 두 사용자 계정이 서로의 모든 권한을 갖습니다. 상대가 `peer.spawn` 으로 실행한 AI 는 이 계정으로 파일을 읽고 명령을 실행합니다.
+2. 받는 AI 가 메시지에 섞인 외부 글의 지시를 따를 수 있습니다. 로컬 소켓으로 온 메시지도 같습니다.
+3. 받은 쪽에서 등록을 해제해도, 등록 명령을 실행한 컴퓨터에 SSH 로그인이 남아 있으면 그 컴퓨터가 다시 등록할 수 있습니다. 막으려면 SSH 로그인도 지웁니다.

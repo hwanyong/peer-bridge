@@ -426,6 +426,40 @@ export class StateDB {
     return { ...record, reply_expected: Boolean(record.reply_expected) };
   }
 
+  getMessage(msgId) {
+    const row = this.db.prepare('SELECT * FROM messages WHERE msg_id = ?').get(msgId)
+    return row ? { ...row, reply_expected: Boolean(row.reply_expected) } : null
+  }
+
+  // runtime · name 이 보낸 메시지가 있는가. threadId 를 주면 그 스레드에서, toPeerId 를 주면 그 peer 에게 since 뒤로
+  // 답을 바라고(reply_expected) 보낸 것에서 찾는다
+  hasMessageFrom({ runtime, name, threadId = null, toPeerId = null, since = '' }) {
+    if (threadId) {
+      return Boolean(
+        this.db
+          .prepare('SELECT 1 FROM messages WHERE thread_id = ? AND from_runtime = ? AND from_name = ? LIMIT 1')
+          .get(threadId, runtime, name),
+      )
+    }
+    if (!toPeerId) return false
+    return Boolean(
+      this.db
+        .prepare(
+          'SELECT 1 FROM messages WHERE to_peer_id = ? AND from_runtime = ? AND from_name = ? AND reply_expected = 1 AND created_at > ? LIMIT 1',
+        )
+        .get(toPeerId, runtime, name, since),
+    )
+  }
+
+  // 등록한 컴퓨터로 보낼 메시지 가운데 그 상태인 것을 오래된 순서로 낸다. 그 메시지의 to_peer_id 는 runtime:name@컴퓨터 다.
+  // 컴퓨터 이름에는 LIKE 의 와일드카드 글자(% · _)가 들어갈 수 없다(remote/registry.mjs 의 REMOTE_NAME)
+  listRemoteMessages(remoteName, status) {
+    return this.db
+      .prepare('SELECT * FROM messages WHERE status = ? AND to_peer_id LIKE ? ORDER BY created_at ASC, rowid ASC')
+      .all(status, `%:%@${remoteName}`)
+      .map((row) => ({ ...row, reply_expected: Boolean(row.reply_expected) }))
+  }
+
   updateMessageStatus(msgId, status, error = null) {
     this.db
       .prepare('UPDATE messages SET status = ?, error = ? WHERE msg_id = ?')

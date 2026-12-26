@@ -45,7 +45,7 @@ const MCP_TOOLS = [
       properties: {
         to: {
           type: 'string',
-          description: 'Target peer handle, name, or ID prefix (e.g. "agy:ui-review", "backend").',
+          description: 'Target peer handle, name, or ID prefix (e.g. "agy:ui-review", "backend"). A peer on a registered computer is "<runtime>:<name>@<computer>", as in the reply-to of its messages.',
         },
         message: {
           type: 'string',

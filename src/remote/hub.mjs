@@ -1,0 +1,324 @@
+import crypto from 'node:crypto'
+import path from 'node:path'
+import { hostId } from '../card/store.mjs'
+import { RpcError, makeHandle, parseAddress } from '../protocol.mjs'
+import { normalizeProjectPath } from '../project.mjs'
+import { PACKAGE_VERSION } from '../version.mjs'
+import { RemoteComputer } from './computer.mjs'
+import { acceptLink, dialLink } from './link.mjs'
+import { applyOrigin, assertFolders } from './origin.mjs'
+import { toRemoteParams } from './outbound.mjs'
+import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
+
+// 등록한 컴퓨터들과의 연결을 pbridged 안에서 유지하고 remote.* 메서드를 처리한다. BrokerServer 가 등록한 컴퓨터가 있거나
+// remote.* 요청이 왔을 때만 읽어 들인다. 권한을 나누는 목록은 없다: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓴다.
+// 이 폴더의 예외는 그 연결을 끊는 것으로 끝나고 pbridged 를 멈추지 않는다
+
+// 등록할 때 시작 줄을 마치는 데 쓰는 시간. ssh 의 ConnectTimeout(10초)과 상대 pbridged 를 띄우는 시간(최대 5초)보다 길다
+const PAIR_TIMEOUT_MS = 20_000
+const CALL_DEFAULT_TIMEOUT_MS = 60_000
+const UNPAIR_TIMEOUT_MS = 3000
+// 다른 컴퓨터를 거쳐 가는 요청이라 연결로는 받지 않는다. 두 컴퓨터를 직접 등록해야 한다
+const RELAY_METHODS = ['remote.call', 'remote.accept']
+
+const SSH_ARGS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ClearAllForwardings=yes']
+// 비대화형 SSH 의 PATH 에는 Homebrew · ~/.local/bin 이 없을 수 있어 로그인 셸로 실행한다
+const LOGIN_SHELL_COMMAND = `exec "$SHELL" -lc 'exec pbridge remote serve'`
+// Windows 의 기본 셸은 위 명령을 실행하지 못한다
+const PLAIN_COMMAND = 'pbridge remote serve'
+// ssh 자신의 실패(255)와 로그인 셸이 pbridge 를 찾지 못한 것(127)은 명령을 바꿔도 같다
+const FINAL_EXIT_CODES = [255, 127]
+
+const sshArgv = (destination, command) => ['ssh', ...SSH_ARGS, destination, command]
+
+// 등록할 때 차례로 시도할 argv. command(argv 전체)를 주면 그것 하나다
+const connectCandidates = ({ destination, command }) => {
+  if (command != undefined) {
+    const isArgv = Array.isArray(command) && command.length > 0 && command.every((arg) => typeof arg == 'string' && arg != '')
+    if (isArgv) return [command]
+    throw new RpcError('INVALID_PARAMS', '--command must be a JSON array of non-empty strings')
+  }
+  if (typeof destination != 'string' || destination == '') throw new RpcError('INVALID_PARAMS', 'Missing the ssh destination')
+  // ssh 가 옵션으로 읽는다
+  if (destination.startsWith('-')) throw new RpcError('INVALID_PARAMS', `The ssh destination must not start with "-", got ${JSON.stringify(destination)}`)
+  return [sshArgv(destination, LOGIN_SHELL_COMMAND), sshArgv(destination, PLAIN_COMMAND)]
+}
+
+export class RemoteHub {
+  // dispatch(method, params, ctx) 는 BrokerServer._dispatch 다
+  constructor({ broker, config, dispatch }) {
+    this.broker = broker
+    this.dispatch = dispatch
+    this.registry = new RemoteRegistry(config)
+    this.bootId = crypto.randomUUID()
+    this.isStopping = false
+    // 시작 줄을 마치지 않은 소켓
+    this.openings = new Set()
+    this.computers = new Map(this.registry.list().map((entry) => [entry.home_id, this._createComputer(entry)]))
+  }
+
+  start() {
+    for (const computer of this.computers.values()) computer.start()
+  }
+
+  // announce 는 사용자가 daemon.shutdown 으로 멈출 때만 참이다. 상대는 그때만 자동으로 다시 연결하지 않는다
+  stop({ announce }) {
+    this.isStopping = true
+    for (const socket of this.openings) socket.destroy()
+    for (const computer of this.computers.values()) computer.stop({ announce })
+  }
+
+  _createComputer(entry) {
+    return new RemoteComputer({
+      entry,
+      broker: this.broker,
+      identity: () => this._identity(),
+      onRequest: (method, params, ctx) => this._answer(entry.home_id, method, params, ctx),
+    })
+  }
+
+  _identity() {
+    return {
+      version: PACKAGE_VERSION,
+      home_id: this.registry.selfHomeId(),
+      host_id: hostId(),
+      platform: process.platform,
+      boot_id: this.bootId,
+    }
+  }
+
+  _computerNamed(name) {
+    const entry = this.registry.byName(name)
+    if (entry) return this.computers.get(entry.home_id)
+    const names = this.registry.list().map((item) => item.name)
+    throw new RpcError(
+      'REMOTE_NOT_REGISTERED',
+      `No computer is registered as "${name}". ${names.length ? `Registered: ${names.join(', ')}` : 'Register one with "pbridge remote add <name> <ssh-destination>"'}.`,
+    )
+  }
+
+  // 항목을 저장하고 그 컴퓨터의 연결 상태를 새로 만든다. 앞의 연결은 옛 키로 맺은 것이라 닫는다
+  _register(entry) {
+    const previous = this.computers.get(entry.home_id)
+    // 보관한 답장은 @<이름> 주소로 찾으므로 이름이 바뀌면 보낼 수 없다
+    if (previous && previous.entry.name != entry.name) previous.dropReplies()
+    previous?.stop({ announce: false })
+    const saved = this.registry.upsert(entry)
+    const computer = this._createComputer(saved)
+    this.computers.set(saved.home_id, computer)
+    return computer
+  }
+
+  _unregister(homeId) {
+    const computer = this.computers.get(homeId)
+    this.registry.remove(homeId)
+    this.computers.delete(homeId)
+    computer?.dropReplies()
+    computer?.stop({ announce: false })
+  }
+
+  // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
+  handle(method, params, ctx) {
+    switch (method) {
+      case 'remote.add':
+        return this.add(params)
+      case 'remote.list':
+        return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => computer.describe()) }
+      case 'remote.remove':
+        return this.remove(params)
+      case 'remote.map':
+        return this.map(params)
+      case 'remote.call':
+        return this.call(params, ctx)
+      default:
+        throw new RpcError('METHOD_NOT_FOUND', `Unknown RPC method "${method}"`)
+    }
+  }
+
+  async add({ name, self_name: selfName = defaultSelfName(), destination, command }) {
+    assertRemoteName(name, 'The computer name')
+    assertRemoteName(selfName, 'The --as name')
+    const key = createKey()
+    const dialed = await this._pair(connectCandidates({ destination, command }), { name, selfName, key })
+    const { home_id: homeId, host_id: remoteHostId, platform, boot_id: bootId } = dialed.hello
+    const computer = this._register({
+      name,
+      self_name: selfName,
+      home_id: homeId,
+      host_id: remoteHostId,
+      platform,
+      key,
+      connect: { argv: dialed.argv },
+    })
+    computer.attach(dialed.link, bootId)
+    return { remote: computer.describe() }
+  }
+
+  async _pair(candidates, { name, selfName, key }) {
+    const { home_id: homeId, host_id: ownHostId, platform } = this._identity()
+    const failures = []
+    for (const argv of candidates) {
+      try {
+        const dialed = await dialLink({
+          argv,
+          identity: this._identity(),
+          timeoutMs: PAIR_TIMEOUT_MS,
+          opening: (hello) => {
+            if (hello.home_id == homeId) throw new RpcError('INVALID_PARAMS', 'That destination is this same PBRIDGE_HOME.')
+            this.registry.assertNameFree(name, hello.home_id)
+            return { op: 'pair', home_id: homeId, host_id: ownHostId, platform, name: selfName, peer_name: name, key_sha256: hashKey(key), boot_id: this.bootId }
+          },
+        })
+        return { ...dialed, argv }
+      } catch (err) {
+        if (err.code != 'REMOTE_UNREACHABLE') throw err
+        failures.push(err.message)
+        const exitCode = err.data?.exit_code
+        if (exitCode == null || FINAL_EXIT_CODES.includes(exitCode)) break
+      }
+    }
+    throw new RpcError('REMOTE_UNREACHABLE', `Cannot connect to ${name}: ${failures.join('; then ')}`)
+  }
+
+  async remove({ name }) {
+    const computer = this._computerNamed(name)
+    const isRemovedThere = computer.isConnected && (await computer.requestUnpair(UNPAIR_TIMEOUT_MS))
+    this._unregister(computer.entry.home_id)
+    return { removed: name, removed_there: isRemovedThere }
+  }
+
+  map({ name, local, remote, clear }) {
+    const computer = this._computerNamed(name)
+    const { home_id: homeId, paths } = computer.entry
+    if (clear) return { remote: name, paths: this._setPaths(computer, homeId, []) }
+    if (!local && !remote) return { remote: name, paths }
+    if (!path.isAbsolute(String(local)) || !path.win32.isAbsolute(String(remote))) {
+      throw new RpcError('INVALID_PARAMS', 'Both folders must be absolute paths')
+    }
+    return { remote: name, paths: this._setPaths(computer, homeId, withPath(paths, normalizeProjectPath(local), remote)) }
+  }
+
+  _setPaths(computer, homeId, paths) {
+    computer.entry = this.registry.setPaths(homeId, paths)
+    return computer.entry.paths
+  }
+
+  // 그 컴퓨터의 pbridged 에서 로컬 RPC 메서드 하나를 실행한다
+  async call({ remote, method, params = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
+    if (typeof method != 'string' || !method) throw new RpcError('INVALID_PARAMS', 'Missing "method"')
+    if (RELAY_METHODS.includes(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    const computer = this._computerNamed(remote)
+    if (params.from) this.assertNotRelayed(this.broker._resolveSender(params.from, params.cwd || null), { handle: remote })
+    const sent = toRemoteParams(params, { broker: this.broker, mapCwd: (cwd) => mapPath(computer.entry.paths, cwd) })
+    return computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx })
+  }
+
+  // pbridge remote serve 가 이은 소켓을 받는다
+  async accept(socket) {
+    this.openings.add(socket)
+    const accepted = await acceptLink({
+      socket,
+      identity: this._identity(),
+      authorize: (opening) => (opening.op == 'pair' ? this._acceptPair(opening) : this._acceptAttach(opening)),
+    })
+    this.openings.delete(socket)
+    if (!accepted) return
+    // 확인하는 동안 등록이 풀렸을 수 있다
+    const computer = this.computers.get(accepted.entry.home_id)
+    if (!computer || this.isStopping) return accepted.link.close()
+    computer.attach(accepted.link, accepted.opening.boot_id)
+  }
+
+  // SSH 로그인이 되는 쪽만 remote serve 를 실행할 수 있으므로 승인을 따로 묻지 않는다
+  _acceptPair({ home_id: homeId, host_id: remoteHostId, platform, name, peer_name: peerName, key_sha256: keySha256 }) {
+    assertRemoteName(name, 'The --as name')
+    assertRemoteName(peerName, 'The computer name')
+    if (typeof homeId != 'string' || !homeId || !/^[0-9a-f]{64}$/.test(keySha256)) throw new RpcError('INVALID_PARAMS', 'The pair request is incomplete')
+    const taken = this.registry.byName(name)
+    if (taken && taken.home_id != homeId) {
+      throw new RpcError('REMOTE_NAME_TAKEN', `That computer already knows another computer as "${name}". Choose another name for this one with --as.`)
+    }
+    const computer = this._register({
+      name,
+      self_name: peerName,
+      home_id: homeId,
+      host_id: remoteHostId,
+      platform,
+      key_sha256: keySha256,
+      connect: null,
+    })
+    return computer.entry
+  }
+
+  async _acceptAttach({ op, home_id: homeId, key }) {
+    const entry = this.registry.byHome(homeId)
+    if (op != 'attach' || !isKeyOf(entry, key)) {
+      throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there. Register it again with "pbridge remote add".')
+    }
+    const computer = this.computers.get(homeId)
+    if (computer.isConnected && !(await computer.closeIfDead())) {
+      throw new RpcError('REMOTE_ALREADY_CONNECTED', 'Another connection from this computer is already open there.')
+    }
+    return entry
+  }
+
+  // 등록한 컴퓨터가 보낸 요청을 로컬 요청과 같은 _dispatch 로 실행한다
+  async _answer(homeId, method, params, ctx) {
+    if (method == 'remote.unpair') {
+      // 응답을 보낸 뒤에 연결을 닫는다
+      setImmediate(() => this._unregister(homeId))
+      return { ok: true }
+    }
+    if (RELAY_METHODS.includes(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    const entry = this.registry.byHome(homeId)
+    if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
+    assertFolders(method, params, entry.self_name)
+    const labeled = applyOrigin(method, params, entry)
+    return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
+  }
+
+  // runtime:name@<등록한 컴퓨터> 를 나눈다. 그 형식이 아니면 null
+  _splitAddress(raw) {
+    const { runtime, query } = parseAddress(raw)
+    const at = query.lastIndexOf('@')
+    if (at <= 0) return null
+    const entry = this.registry.byName(query.slice(at + 1))
+    return entry ? { runtime, name: query.slice(0, at), entry } : null
+  }
+
+  // broker 가 주소를 해석할 때 로컬에서 찾은 결과(local)를 받아, 등록한 컴퓨터의 주소면 그 대상으로 바꾼다. 네트워크는 쓰지 않는다
+  resolveTarget(raw, local) {
+    const address = this._splitAddress(raw)
+    if (!address) return local
+    const { runtime, name, entry } = address
+    if (!runtime) {
+      if (local.ok || local.code != 'NOT_FOUND') return local
+      return { ...local, message: `${local.message} An address on another computer needs its runtime, for example "agy:${name}@${entry.name}".` }
+    }
+    const handle = `${runtime}:${name}@${entry.name}`
+    if (local.ok || local.code != 'NOT_FOUND') {
+      const candidates = [...(local.candidates || [local.ok ? `${makeHandle(local.peer)} (on this computer)` : `${raw} (on this computer)`]), `${handle} (on ${entry.name})`]
+      return { ok: false, code: 'AMBIGUOUS_TARGET', candidates, message: `Ambiguous target "${raw}". Candidates: ${candidates.join(', ')}` }
+    }
+    return {
+      ok: true,
+      match_type: 'remote',
+      peer: { peer_id: handle, handle, runtime, name: `${name}@${entry.name}`, state: 'remote', remote: entry.name },
+    }
+  }
+
+  // 다른 컴퓨터에서 받은 보낸 쪽 이름으로 또 다른 컴퓨터에 보내면 답장 주소가 틀리게 된다
+  assertNotRelayed(sender, target) {
+    if (!this._splitAddress(`${sender.runtime}:${sender.name}`)) return
+    throw new RpcError(
+      'REMOTE_RELAY_UNSUPPORTED',
+      `${sender.runtime}:${sender.name} is on another computer and cannot send to ${target.handle} through this one. Register the two computers with each other.`,
+    )
+  }
+
+  // broker.sendMessage 의 전달 단계. row 는 messages 에 적은 행이다
+  deliver({ target, ...delivery }) {
+    const { entry } = this._splitAddress(target.handle)
+    return this.computers.get(entry.home_id).deliver(delivery)
+  }
+}

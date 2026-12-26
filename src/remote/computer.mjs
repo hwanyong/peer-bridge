@@ -1,0 +1,303 @@
+import { RpcError, nowIso } from '../protocol.mjs'
+import { RequestExchange } from './exchange.mjs'
+import { dialLink } from './link.mjs'
+import { toRemoteMessage } from './outbound.mjs'
+
+// 등록한 컴퓨터 하나의 연결 상태. 연결을 거는 쪽(entry.connect 가 있다)이면 끊길 때마다 다시 연결하고,
+// 보내지 못한 답장을 보관했다가 다시 연결되면 보낸다.
+// state: connected · connecting · disconnected · stopped(상대 사용자가 데몬을 멈췄다) · rejected(상대가 등록을 풀었다).
+// stopped · rejected 에서는 자동으로 다시 연결하지 않고, 새 요청이 있을 때 한 번 시도한다
+const DIAL_TIMEOUT_MS = 15_000
+const RETRY_FIRST_MS = 1000
+const RETRY_MAX_MS = 60_000
+// 연결이 이보다 오래 이어졌으면 다음 재시도 간격을 처음부터 센다
+const STABLE_LINK_MS = 10_000
+// 답을 기다리지 않는 message.send 의 제한 시간(연결 시간을 더한 값). Claude Code 훅의 제한 시간 20초보다 짧다
+const SEND_TIMEOUT_MS = 18_000
+const TURN_DEFAULT_TIMEOUT_MS = 180_000
+// 워커 턴의 제한 시간이 지난 뒤 상대가 그 결과를 보낼 때까지의 여유
+const TURN_MARGIN_MS = 5000
+const REPLY_KEEP_MS = 24 * 60 * 60_000
+
+const isQuietState = (state) => state == 'stopped' || state == 'rejected'
+
+export class RemoteComputer {
+  // identity() 는 시작 줄에 넣을 이쪽의 home_id · boot_id 등이다
+  constructor({ entry, broker, identity, onRequest }) {
+    this.entry = entry
+    this.broker = broker
+    this.db = broker.db
+    this.identity = identity
+    this.exchange = new RequestExchange({ onRequest, onBye: () => this._handleBye() })
+    this.link = null
+    this.state = 'disconnected'
+    this.lastError = null
+    this.lastConnectedAt = null
+    this.linkedAt = 0
+    this.dialing = null
+    this.retryTimer = null
+    this.retryMs = RETRY_FIRST_MS
+    this.isStopped = false
+    this.stopping = new AbortController()
+    this.isFlushing = false
+    // 앞의 pbridged 가 보내는 중에 끝난 메시지. 상대가 받았는지 알 수 없다
+    for (const row of this.db.listRemoteMessages(entry.name, 'sending')) this.db.updateMessageStatus(row.msg_id, 'unknown', 'REMOTE_RESULT_UNKNOWN')
+  }
+
+  get isConnected() {
+    return this.link != null
+  }
+
+  start() {
+    if (this.entry.connect) this._dialInBackground()
+  }
+
+  stop({ announce }) {
+    this.isStopped = true
+    this.stopping.abort()
+    clearTimeout(this.retryTimer)
+    if (announce) this.link?.send({ jsonrpc: '2.0', method: 'link.bye', params: { reason: 'daemon_stop' } })
+    this.exchange.failAll('this pbridged closed the connection')
+    this.exchange.stopRuns()
+    this.link?.close()
+  }
+
+  describe() {
+    this._expireReplies()
+    const { name, self_name, platform, paths, connect } = this.entry
+    return {
+      name,
+      state: this.state,
+      last_connected_at: this.lastConnectedAt,
+      last_error: this.lastError,
+      queued_replies: this._queuedReplies().length,
+      can_dial: Boolean(connect),
+      self_name,
+      platform,
+      paths,
+    }
+  }
+
+  // 시작 줄을 마친 연결을 쓴다
+  attach(link, bootId) {
+    link.onClose = () => this._handleClose(link)
+    const previous = this.link
+    clearTimeout(this.retryTimer)
+    this.link = link
+    this.state = 'connected'
+    this.lastError = null
+    this.lastConnectedAt = nowIso()
+    this.linkedAt = Date.now()
+    previous?.close()
+    this.exchange.attach(link, bootId)
+    if (!link.isOpen) return this._handleClose(link)
+    this._flushReplies()
+  }
+
+  _handleClose(link) {
+    this.exchange.detach(link)
+    if (this.link !== link) return
+    this.link = null
+    if (Date.now() - this.linkedAt > STABLE_LINK_MS) this.retryMs = RETRY_FIRST_MS
+    if (isQuietState(this.state)) return
+    this.state = 'disconnected'
+    this.lastError = 'The connection closed.'
+    this._scheduleRetry()
+  }
+
+  // 상대가 pbridge daemon stop 으로 멈춘다. 다시 연결하면 그 데몬이 다시 뜨므로 새 요청이 있을 때까지 연결하지 않는다
+  _handleBye() {
+    this.state = 'stopped'
+    this.lastError = 'pbridged on that computer was stopped.'
+    this.exchange.failAll('pbridged on that computer was stopped')
+    this.link?.close()
+  }
+
+  closeIfDead() {
+    return this.exchange.closeIfDead(this.link)
+  }
+
+  _scheduleRetry() {
+    if (this.isStopped || !this.entry.connect) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => this._dialInBackground(), this.retryMs)
+    this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS)
+  }
+
+  // 실패한 이유는 lastError 에 남는다
+  async _dialInBackground() {
+    if (this.isStopped) return
+    try {
+      await this.ensureConnected()
+    } catch (err) {
+      if (!(err instanceof RpcError)) this.lastError = err.message
+    }
+  }
+
+  // 연결이 없으면 한 번 시도한다. 이미 시도하는 중이면 그 결과를 함께 기다린다
+  async ensureConnected() {
+    if (this.link) return
+    if (!this.entry.connect) throw this._connectionError('REMOTE_NOT_CONNECTED', `${this.entry.name} is not connected. It connects to this computer by itself`)
+    this.dialing ??= this._dial()
+    await this.dialing
+  }
+
+  async _dial() {
+    clearTimeout(this.retryTimer)
+    const stateBefore = this.state
+    this.state = 'connecting'
+    const identity = this.identity()
+    try {
+      const { link, hello } = await dialLink({
+        argv: this.entry.connect.argv,
+        identity,
+        timeoutMs: DIAL_TIMEOUT_MS,
+        signal: this.stopping.signal,
+        opening: (hello) => {
+          if (hello.home_id != this.entry.home_id) throw new RpcError('REMOTE_NOT_REGISTERED', 'That destination is now a different PBRIDGE_HOME. Register it again with "pbridge remote add".')
+          return { op: 'attach', home_id: identity.home_id, key: this.entry.key, boot_id: identity.boot_id }
+        },
+      })
+      if (this.isStopped) return link.close()
+      this.attach(link, hello.boot_id)
+    } catch (err) {
+      this.lastError = err.message
+      if (err.code == 'REMOTE_NOT_REGISTERED') this.state = 'rejected'
+      else this.state = isQuietState(stateBefore) ? stateBefore : 'disconnected'
+      if (!isQuietState(this.state)) this._scheduleRetry()
+      throw this._connectionError(err.code || 'REMOTE_UNREACHABLE', `Cannot connect to ${this.entry.name}: ${err.message}`)
+    } finally {
+      this.dialing = null
+    }
+  }
+
+  _connectionError(code, message) {
+    const data = { remote: this.entry.name, last_error: this.lastError, last_connected_at: this.lastConnectedAt }
+    const detail = data.last_connected_at ? `last connected ${data.last_connected_at}` : 'not connected since this pbridged started'
+    return new RpcError(code, `${message} (${detail}).`, data)
+  }
+
+  // 상대의 메서드 하나를 실행한다. 로컬 클라이언트가 연결을 끊으면(ctx.signal) 상대의 실행도 취소한다
+  async call(method, params, { timeoutMs, ctx }) {
+    await this.ensureConnected()
+    return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe })
+  }
+
+  // 상대의 등록 항목도 지운다. 지웠으면 참이다
+  async requestUnpair(timeoutMs) {
+    try {
+      await this.exchange.request('remote.unpair', {}, { timeoutMs, link: this.link })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // broker.sendMessage 의 전달 단계. 답장은 연결이 없으면 보관하고, 그 밖의 메시지는 이유와 함께 실패한다.
+  // 상대가 받았는지 모르면 실패로 적지 않고 delivery_status 를 unknown 으로 낸다
+  // waitsForTurn 이면 상대의 워커가 턴을 마칠 때까지(turnTimeoutMs) 응답을 기다린다
+  async deliver({ row, skipGuards, waitsForTurn, turnTimeoutMs, signal }) {
+    const isReply = this._isReply(row)
+    if (isReply && this.state != 'rejected' && (!this.link || this._queuedReplies().length > 0)) return this._queueReply(row)
+    const message = {
+      ...toRemoteMessage(this.broker, row, skipGuards),
+      ...(waitsForTurn ? { await_delivery: true } : {}),
+      ...(turnTimeoutMs ? { timeout_ms: turnTimeoutMs } : {}),
+    }
+    const turnMs = DIAL_TIMEOUT_MS + (turnTimeoutMs || TURN_DEFAULT_TIMEOUT_MS) + TURN_MARGIN_MS
+    const deadline = Date.now() + (waitsForTurn ? turnMs : SEND_TIMEOUT_MS)
+    try {
+      await this.ensureConnected()
+      const receipt = await this.exchange.request('message.send', message, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable: true })
+      return this._recordReceipt(row, receipt)
+    } catch (err) {
+      const isUndecided = err.code == 'REMOTE_RESULT_UNKNOWN' || err.code == 'ABORTED'
+      // 같은 msg_id 는 상대가 한 번만 받으므로 답장은 다시 보내도 된다
+      if (isReply && (isUndecided || err.code == 'REMOTE_UNREACHABLE')) return this._queueReply(row)
+      if (!isUndecided) {
+        this._recordDelivery(row, 'failed', err.message)
+        throw err
+      }
+      this._recordDelivery(row, 'unknown', err.message)
+      return { ok: false, delivery_status: 'unknown', channel: 'remote', target_state: 'unknown', message: err.message }
+    }
+  }
+
+  _recordDelivery(row, status, error = null) {
+    this.db.updateMessageStatus(row.msg_id, status, error)
+    this.db.insertDelivery({ msg_id: row.msg_id, peer_id: row.to_peer_id, channel: 'remote', status, error })
+  }
+
+  // 상대 broker 의 응답. 이쪽 messages 의 delivered 는 「상대 broker 가 받았다」 이고, 상대 안에서의 상태는 delivery_status 로 낸다
+  _recordReceipt(row, receipt) {
+    const status = receipt.blocked ? 'blocked' : receipt.ok ? 'delivered' : 'failed'
+    this._recordDelivery(row, status, receipt.ok ? null : receipt.code || receipt.error || receipt.worker_result?.error || null)
+    return receipt
+  }
+
+  // 답장인가: kind 가 reply 이거나, 받을 쪽이 같은 스레드로 보낸 적이 있거나, 24시간 안에 답을 바라고 보낸 적이 있다
+  // (thread_id 없이 답하는 AI 가 있다)
+  _isReply(row) {
+    if (row.kind == 'reply') return true
+    const separator = row.to_peer_id.indexOf(':')
+    const from = { runtime: row.to_peer_id.slice(0, separator), name: row.to_peer_id.slice(separator + 1) }
+    if (this.db.hasMessageFrom({ ...from, threadId: row.thread_id })) return true
+    return this.db.hasMessageFrom({ ...from, toPeerId: row.from_peer_id, since: new Date(Date.now() - REPLY_KEEP_MS).toISOString() })
+  }
+
+  _queuedReplies() {
+    return this.db.listRemoteMessages(this.entry.name, 'queued')
+  }
+
+  _queueReply(row) {
+    this.db.updateMessageStatus(row.msg_id, 'queued')
+    this.db.insertDelivery({ msg_id: row.msg_id, peer_id: row.to_peer_id, channel: 'remote-queue', status: 'queued' })
+    if (this.link) this._flushReplies()
+    else this._dialInBackground()
+    return {
+      ok: true,
+      delivery_status: 'queued',
+      channel: 'remote-queue',
+      target_state: 'unknown',
+      expires_at: new Date(Date.parse(row.created_at) + REPLY_KEEP_MS).toISOString(),
+    }
+  }
+
+  _expireReplies() {
+    for (const row of this._queuedReplies()) {
+      if (Date.parse(row.created_at) + REPLY_KEEP_MS < Date.now()) this._recordDelivery(row, 'expired', 'REMOTE_REPLY_EXPIRED')
+    }
+  }
+
+  // 등록을 풀 때 보낼 곳이 없어진 답장
+  dropReplies() {
+    for (const row of this._queuedReplies()) this._recordDelivery(row, 'failed', 'REMOTE_NOT_REGISTERED')
+  }
+
+  // 보관한 답장을 오래된 것부터 하나씩 보낸다. 연결이 끊기거나 결과를 모르면 남은 것을 두고 멈춘다. 다음 연결에서 이어 간다
+  async _flushReplies() {
+    if (this.isFlushing) return
+    this.isFlushing = true
+    this._expireReplies()
+    while (this.link && !this.isStopped) {
+      const [row] = this._queuedReplies()
+      if (!row) break
+      if (!(await this._sendQueued(row))) break
+    }
+    this.isFlushing = false
+  }
+
+  async _sendQueued(row) {
+    // 이쪽 broker 의 반복 차단 검사를 이미 지난 메시지다
+    const message = toRemoteMessage(this.broker, row, true)
+    try {
+      const receipt = await this.exchange.request('message.send', message, { timeoutMs: SEND_TIMEOUT_MS, isDurable: true })
+      if (!this.isStopped) this._recordReceipt(row, receipt)
+      return true
+    } catch (err) {
+      if (this.isStopped || ['REMOTE_RESULT_UNKNOWN', 'REMOTE_UNREACHABLE'].includes(err.code)) return false
+      this._recordDelivery(row, 'failed', err.message)
+      return true
+    }
+  }
+}

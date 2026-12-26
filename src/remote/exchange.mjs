@@ -1,0 +1,205 @@
+import crypto from 'node:crypto'
+import { RpcError, toRpcErrorFields } from '../protocol.mjs'
+
+// 등록한 컴퓨터 하나와 주고받는 요청 · 응답. 연결(link.mjs)이 끊겼다 다시 이어져도 이어 간다.
+//   보낸 요청: 응답이 올 때까지 pending 에 두고, 다시 연결되면 같은 request_key 로 다시 보낸다
+//   받은 요청: request_key 마다 실행 중인 Promise 와 결과를 끝난 뒤 RESULT_KEEP_MS 까지 둔다. 같은 key 가 다시 오면
+//     다시 실행하지 않고 그 결과를 보낸다. 연결이 끊겨도 실행 중인 요청은 멈추지 않는다
+// 상대 pbridged 가 다시 시작했으면(boot_id 가 바뀌었다) 상대가 둔 결과도 없다. 이미 보낸 요청은 REMOTE_RESULT_UNKNOWN 으로
+// 끝내고, isDurable 인 것(DB 에 남는 msg_id 로 중복을 가리는 message.send)만 다시 보낸다
+const RESULT_KEEP_MS = 10 * 60_000
+const PING_TIMEOUT_MS = 3000
+// 응답 뒤에도 link.push 로 이벤트가 이어지는 메서드. 끊기면 상대가 구독을 풀고, 다시 연결되면 이쪽이 다시 구독한다
+const SUBSCRIBE_METHODS = ['channel.subscribe', 'monitor.subscribe']
+
+export class RequestExchange {
+  // onRequest(method, params, ctx) 는 받은 요청을 실행한다. onBye(reason) 는 상대가 직접 멈춘다고 알렸을 때 불린다
+  constructor({ onRequest, onBye }) {
+    this.onRequest = onRequest
+    this.onBye = onBye
+    this.link = null
+    this.peerBootId = null
+    this.nextId = 1
+    this.pending = new Map()
+    this.subscriptions = new Map()
+    this.runs = new Map()
+    // 지금 연결로 받은 요청. link.cancel 의 id 로 찾는다
+    this.activeRuns = new Map()
+  }
+
+  attach(link, bootId) {
+    const isRebooted = this.peerBootId != null && this.peerBootId != bootId
+    this.link = link
+    this.peerBootId = bootId
+    link.start((msg) => this._receive(link, msg))
+    for (const request of [...this.pending.values()]) {
+      if (request.isSent && isRebooted && !request.isDurable) request.fail(this._unknownResult(request, 'pbridged on that computer restarted'))
+      else this._transmit(request)
+    }
+    for (const [id, subscription] of this.subscriptions) {
+      link.send({ jsonrpc: '2.0', id, request_key: crypto.randomUUID(), method: subscription.method, params: subscription.params })
+    }
+  }
+
+  detach(link) {
+    if (this.link !== link) return
+    this.link = null
+    for (const run of this.activeRuns.values()) {
+      if (run.isSubscription) run.stop()
+    }
+    this.activeRuns.clear()
+    for (const request of [...this.pending.values()]) {
+      if (request.link) request.fail(new RpcError('REMOTE_UNREACHABLE', 'The connection closed.'))
+    }
+  }
+
+  // 결과를 기다리는 요청을 모두 끝낸다. 상대가 멈췄거나, 등록을 풀었거나, 이쪽 pbridged 가 멈출 때다
+  failAll(reason) {
+    for (const request of [...this.pending.values()]) {
+      request.fail(request.isSent ? this._unknownResult(request, reason) : new RpcError('REMOTE_UNREACHABLE', reason))
+    }
+    this.subscriptions.clear()
+  }
+
+  stopRuns() {
+    for (const run of this.runs.values()) clearTimeout(run.keepTimer)
+    for (const run of this.activeRuns.values()) run.stop()
+    this.runs.clear()
+    this.activeRuns.clear()
+  }
+
+  _unknownResult({ method }, reason) {
+    return new RpcError('REMOTE_RESULT_UNKNOWN', `"${method}" was sent but its result is unknown: ${reason}. It may have run.`)
+  }
+
+  _transmit(request) {
+    if (!this.link) return
+    if (request.link && request.link !== this.link) return
+    request.isSent = true
+    this.link.send({ jsonrpc: '2.0', id: request.id, request_key: request.key, method: request.method, params: request.params })
+  }
+
+  // 응답을 기다린다. 연결이 없으면 다시 연결될 때 보낸다. timeoutMs 안에 끝나지 않으면, 보낸 요청은 REMOTE_RESULT_UNKNOWN 이고
+  // 보내지 못한 요청은 REMOTE_UNREACHABLE 이다. link 를 주면 그 연결에만 보내고 그 연결이 끊기면 실패한다.
+  // 구독 메서드면 응답 뒤에 구독을 푸는 함수를 onSubscribed 에 넘긴다
+  request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null }) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++
+      const finish = (settle, value) => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        this.pending.delete(id)
+        settle(value)
+      }
+      const request = {
+        id,
+        key: crypto.randomUUID(),
+        method,
+        params,
+        link,
+        isDurable,
+        isSent: false,
+        onPush,
+        succeed: (result) => {
+          finish(resolve, result)
+          if (!onSubscribed || !SUBSCRIBE_METHODS.includes(method)) return
+          this.subscriptions.set(id, { method, params, onPush })
+          onSubscribed(() => this.cancel(id))
+        },
+        fail: (err) => finish(reject, err),
+      }
+      const onAbort = () => {
+        this.cancel(id)
+        request.fail(new RpcError('ABORTED', `"${method}" was cancelled`))
+      }
+      const timer = setTimeout(() => {
+        const reason = `no answer in ${Math.round(timeoutMs / 1000)}s`
+        request.fail(request.isSent ? this._unknownResult(request, reason) : new RpcError('REMOTE_UNREACHABLE', reason))
+        // 응답이 없는 까닭이 끊긴 연결일 수 있다. 확인용 요청(link)이 아니면 연결을 확인해 끊긴 것이면 닫는다
+        if (!link && this.link) this.closeIfDead(this.link)
+      }, timeoutMs)
+      this.pending.set(id, request)
+      if (signal?.aborted) return onAbort()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this._transmit(request)
+    })
+  }
+
+  cancel(id) {
+    this.subscriptions.delete(id)
+    this.link?.send({ jsonrpc: '2.0', method: 'link.cancel', params: { id } })
+  }
+
+  async isAlive(link) {
+    try {
+      await this.request('daemon.ping', {}, { timeoutMs: PING_TIMEOUT_MS, link })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async closeIfDead(link) {
+    if (await this.isAlive(link)) return false
+    link.close()
+    return true
+  }
+
+  _receive(link, msg) {
+    if (msg.method == 'link.push') {
+      const request = this.subscriptions.get(msg.params?.id) || this.pending.get(msg.params?.id)
+      return request?.onPush?.(msg.params.event)
+    }
+    if (msg.method == 'link.cancel') return this.activeRuns.get(msg.params?.id)?.stop()
+    if (msg.method == 'link.bye') return this.onBye(msg.params?.reason)
+    if (msg.method) return this._answer(link, msg)
+    const request = this.pending.get(msg.id)
+    if (!request) return
+    if (msg.error) return request.fail(new RpcError(msg.error.code || 'RPC_ERROR', msg.error.message, msg.error.data))
+    request.succeed(msg.result)
+  }
+
+  async _answer(link, { id, request_key: key, method, params }) {
+    const run = this.runs.get(key) || this._run(link, { id, key, method, params: params || {} })
+    this.activeRuns.set(id, run)
+    const outcome = await run.outcome
+    if (!run.isSubscription && this.activeRuns.get(id) === run) this.activeRuns.delete(id)
+    link.send({ jsonrpc: '2.0', id, ...outcome })
+  }
+
+  _run(link, { id, key, method, params }) {
+    const controller = new AbortController()
+    const unsubscribes = []
+    const isSubscription = SUBSCRIBE_METHODS.includes(method)
+    const run = {
+      isSubscription,
+      keepTimer: null,
+      stop: () => {
+        controller.abort()
+        for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
+      },
+    }
+    const execute = async () => {
+      try {
+        const result = await this.onRequest(method, params, {
+          signal: controller.signal,
+          push: (event) => link.send({ jsonrpc: '2.0', method: 'link.push', params: { id, event } }),
+          onUnsubscribe: (unsubscribe) => unsubscribes.push(unsubscribe),
+        })
+        // 구독을 여는 동안 연결이 끊기거나 취소됐으면 바로 푼다
+        if (controller.signal.aborted) run.stop()
+        return { result: result ?? null }
+      } catch (err) {
+        return { error: toRpcErrorFields(err) }
+      } finally {
+        if (key && !isSubscription) {
+          run.keepTimer = setTimeout(() => this.runs.delete(key), RESULT_KEEP_MS)
+          run.keepTimer.unref()
+        }
+      }
+    }
+    if (key && !isSubscription) this.runs.set(key, run)
+    run.outcome = execute()
+    return run
+  }
+}

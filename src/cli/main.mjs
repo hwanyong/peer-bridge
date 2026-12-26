@@ -51,6 +51,17 @@ const readArtifactFlags = (values = []) =>
     .map((value) => value.trim())
     .filter(Boolean)
 
+// --on <컴퓨터> 를 받는 명령. 그 명령의 RPC 를 등록한 컴퓨터의 데몬에서 실행한다(remote/cli.mjs)
+const REMOTE_COMMANDS = ['peers', 'spawn', 'close', 'task', 'workflow', 'logs', 'daemon']
+
+const readRemoteFlag = (cmd, sub, flags) => {
+  if (flags.on == undefined) return null
+  if (typeof flags.on != 'string') throw new Error('--on needs the name of a registered computer.')
+  if (!REMOTE_COMMANDS.includes(cmd)) throw new Error(`"pbridge ${cmd}" does not take --on. Commands that do: ${REMOTE_COMMANDS.join(', ')}.`)
+  if (cmd == 'daemon' && sub == 'start') throw new Error('"pbridge daemon start" does not take --on. Any request to that computer starts its daemon.')
+  return flags.on
+}
+
 // flags 는 같은 플래그가 여러 번 오면 마지막 값을, flagValues 는 플래그마다 받은 값 전부를 순서대로 갖는다
 function parseArgs(argv) {
   const positionals = [];
@@ -126,6 +137,9 @@ Usage:
   pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>]... [--coordinator <peer>] [--async] [--json]
   pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
+  pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
+  pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
+  pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop ... --on <name>   (run it on a registered computer; send to its peers as <runtime>:<peer>@<name>)
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
   pbridge mcp [--runtime agy|cc|codex] [--channel] [--name <n>] [--session <id>]
   pbridge hook <cc|agy|codex> <event>
@@ -182,6 +196,14 @@ export async function runCli(argv = process.argv.slice(2)) {
       throw new Error(`Missing command before ${given.join(' ')}. Run "pbridge --help".`)
     }
 
+    if (cmd == 'remote') {
+      const { runRemoteCommand } = await import('../remote/cli.mjs')
+      return await runRemoteCommand({ positionals, flags })
+    }
+
+    const remote = readRemoteFlag(cmd, positionals[1], flags)
+    const rpc = remote ? (await import('../remote/cli.mjs')).callRpcOn(remote) : callRpc
+
     if (cmd === 'daemon') {
       const sub = positionals[1] || 'status';
       const config = getConfig();
@@ -214,13 +236,13 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
 
       if (sub === 'status') {
-        const running = await isDaemonRunning({ config });
+        const running = remote || (await isDaemonRunning({ config }));
         if (!running) {
           if (asJson) printJson({ running: false, home_dir: config.homeDir, sock_path: config.sockPath });
           else process.stdout.write(`pbridged is stopped (${config.sockPath})\n`);
           return 1;
         }
-        const status = await callRpc('daemon.status', {}, { config, timeoutMs: 3000 });
+        const status = await rpc('daemon.status', {}, { config, timeoutMs: 3000 });
         if (asJson) printJson({ running: true, ...status });
         else {
           process.stdout.write(
@@ -231,7 +253,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
 
       if (sub === 'stop') {
-        const res = await stopDaemon({ config });
+        const res = remote ? await rpc('daemon.shutdown', {}, { timeoutMs: 5000 }) : await stopDaemon({ config });
         if (asJson) printJson(res);
         else process.stdout.write('pbridged stopped\n');
         return 0;
@@ -242,12 +264,15 @@ export async function runCli(argv = process.argv.slice(2)) {
 
     if (cmd === 'peers') {
       const scopeCwd = resolveCliScopeCwd(flags);
-      const res = await callRpc('peer.list', {
+      const res = await rpc('peer.list', {
         runtime: flags.runtime || null,
         cwd: scopeCwd,
         include_offline: Boolean(flags.offline || flags.all),
         include_native_claude: Boolean(flags.native),
       });
+      // 다른 컴퓨터의 peer 는 pbridge send 에 그대로 쓸 수 있는 주소로 낸다
+      if (remote) res.peers = res.peers.map((peer) => ({ ...peer, handle: `${peer.handle}@${remote}`, remote }))
+      const handleWidth = remote ? Math.max(20, ...res.peers.map(({ handle }) => handle.length)) : 20
       if (asJson) {
         printJson(res);
       } else {
@@ -261,12 +286,12 @@ export async function runCli(argv = process.argv.slice(2)) {
           }
         } else {
           process.stdout.write(
-            `${pad('HANDLE', 20)} ${pad('STATE', 10)} ${pad('ORIGIN', 9)} ${pad('MODE', 12)} ${pad('SESSION/ID', 14)} CWD\n`,
+            `${pad('HANDLE', handleWidth)} ${pad('STATE', 10)} ${pad('ORIGIN', 9)} ${pad('MODE', 12)} ${pad('SESSION/ID', 14)} CWD\n`,
           );
           for (const p of res.peers) {
             const sid = (p.session_id || p.peer_id || '').slice(0, 12);
             process.stdout.write(
-              `${pad(p.handle, 20)} ${pad(p.state, 10)} ${pad(p.origin, 9)} ${pad(p.exec_mode, 12)} ${pad(sid, 14)} ${p.cwd || '-'}\n`,
+              `${pad(p.handle, handleWidth)} ${pad(p.state, 10)} ${pad(p.origin, 9)} ${pad(p.exec_mode, 12)} ${pad(sid, 14)} ${p.cwd || '-'}\n`,
             );
           }
         }
@@ -276,7 +301,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
     if (cmd === 'register') {
       const runtime = positionals[1] || flags.runtime;
-      const res = await callRpc('peer.register', {
+      const res = await rpc('peer.register', {
         runtime,
         name: flags.name,
         session_id: flags.session || process.env.ANTIGRAVITY_CONVERSATION_ID || null,
@@ -296,7 +321,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
     if (cmd === 'spawn') {
       const runtime = positionals[1] || flags.runtime;
-      const res = await callRpc(
+      const res = await rpc(
         'peer.spawn',
         {
           runtime,
@@ -344,7 +369,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         else if (flags.detach) policy = 'detach';
         else if (flags.graceful) policy = 'graceful';
       }
-      const res = await callRpc('peer.close', {
+      const res = await rpc('peer.close', {
         target,
         policy,
         force: Boolean(flags.force),
@@ -369,7 +394,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       const waitReply = Boolean(flags['wait-reply'] || flags.await);
       // --timeout: 답을 기다리는 초. 없으면 broker 의 기본값(180초)이다
       const replyTimeoutMs = waitReply && flags.timeout ? Math.max(100, Number(flags.timeout) * 1000) : undefined;
-      const res = await callRpc(
+      const res = await rpc(
         'message.send',
         {
           to,
@@ -383,17 +408,21 @@ export async function runCli(argv = process.argv.slice(2)) {
           wait_reply: waitReply,
           timeout_ms: replyTimeoutMs,
         },
-        { timeoutMs: waitReply ? Math.max(240_000, (replyTimeoutMs ?? 0) + 5000) : 30_000 },
+        // 25초: 다른 컴퓨터에 연결하는 시간과 응답이 돌아오는 시간(remote/computer.mjs)보다 길다
+        { timeoutMs: waitReply ? Math.max(240_000, (replyTimeoutMs ?? 0) + 25_000) : 30_000 },
       );
       if (asJson) {
         printJson(res);
       } else if (res.blocked) {
         process.stderr.write(`BLOCKED [${res.code}]: ${res.message}\n`);
         return 2;
+      } else if (res.delivery_status == 'unknown') {
+        process.stderr.write(`UNKNOWN: ${res.msg_id} -> ${res.resolved_to}: ${res.message}\n`)
       } else {
         process.stdout.write(
           `Sent ${res.msg_id} -> ${res.resolved_to} (thread=${res.thread_id}, hop=${res.hop_count}/${res.max_hops}, status=${res.delivery_status})\n`,
         );
+        if (res.channel == 'remote-queue') process.stdout.write(`That computer is not connected. The reply is sent when it connects, until ${res.expires_at}\n`)
         if (res.worker_result?.response) {
           process.stdout.write(`Reply: ${res.worker_result.response}\n`);
         }
@@ -401,11 +430,13 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (res.reply) process.stdout.write(`Reply from ${res.reply.from.runtime}:${res.reply.from.name}: ${res.reply.body}\n`);
         else if (res.reply_status) process.stdout.write(`No reply (${res.reply_status})\n`);
       }
+      // 3: 다른 컴퓨터가 메시지를 받았는지 모른다
+      if (res.delivery_status == 'unknown') return 3
       return res.blocked ? 2 : 0;
     }
 
     if (cmd === 'poll') {
-      const res = await callRpc('message.poll', {
+      const res = await rpc('message.poll', {
         session_id: flags.session || undefined,
         target: flags.target || positionals[1] || undefined,
         peer_id: flags.peer || undefined,
@@ -423,7 +454,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     if (cmd === 'wait') {
       const timeoutSec = flags.timeout ? Number(flags.timeout) : 600;
       const timeoutMs = Math.max(100, timeoutSec * 1000);
-      const res = await callRpc(
+      const res = await rpc(
         'message.wait',
         {
           session_id: flags.session || undefined,
@@ -454,7 +485,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     }
 
     if (cmd === 'logs') {
-      const res = await callRpc('logs.tail', {
+      const res = await rpc('logs.tail', {
         thread_id: flags.thread || undefined,
         peer: flags.peer || undefined,
         cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
@@ -519,7 +550,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         const prompt = positionals.slice(3).join(' ') || flags.prompt || flags.p;
         const artifacts = readArtifactFlags(flagValues.artifact)
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 180_000;
-        const res = await callRpc(
+        const res = await rpc(
           'task.create',
           {
             to,
@@ -551,7 +582,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         const requestId = positionals[2] || flags.id;
         const summary = positionals.slice(3).join(' ') || flags.summary || undefined;
         const status = flags.failed ? 'failed' : flags.cancelled ? 'cancelled' : 'completed';
-        const res = await callRpc('task.complete', {
+        const res = await rpc('task.complete', {
           request_id: requestId,
           status,
           summary,
@@ -563,7 +594,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
 
       if (sub === 'status') {
-        const res = await callRpc('task.get', { request_id: positionals[2] || flags.id });
+        const res = await rpc('task.get', { request_id: positionals[2] || flags.id });
         if (asJson) printJson(res);
         else {
           process.stdout.write(
@@ -575,7 +606,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
       if (sub === 'wait') {
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 180_000;
-        const res = await callRpc(
+        const res = await rpc(
           'task.wait',
           { request_id: positionals[2] || flags.id, timeout_ms: timeoutMs },
           { timeoutMs: timeoutMs + 5_000 },
@@ -585,7 +616,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         return res.status === 'failed' ? 1 : 0;
       }
 
-      const res = await callRpc('task.list', {
+      const res = await rpc('task.list', {
         status: typeof flags.status === 'string' ? flags.status : undefined,
         workflow_id: typeof flags.workflow === 'string' ? flags.workflow : undefined,
         cwd: resolveCliScopeCwd(flags),
@@ -606,7 +637,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       if (sub === 'cross-review') {
         const artifacts = readArtifactFlags(flagValues.artifact)
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
-        const res = await callRpc(
+        const res = await rpc(
           'workflow.run',
           {
             template: 'cross-review',
@@ -648,7 +679,7 @@ export async function runCli(argv = process.argv.slice(2)) {
             .map((to, idx) => ({ label: `worker-${idx + 1}`, to, prompt }));
         }
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
-        const res = await callRpc(
+        const res = await rpc(
           'workflow.run',
           {
             ...specObj,
@@ -673,7 +704,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
 
       if (sub === 'status') {
-        const res = await callRpc('workflow.get', { workflow_id: positionals[2] || flags.id });
+        const res = await rpc('workflow.get', { workflow_id: positionals[2] || flags.id });
         if (asJson) printJson(res);
         else process.stdout.write(`Workflow ${res.workflow_id} (${res.template}): ${res.status}\n`);
         return 0;
@@ -681,7 +712,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
       if (sub === 'wait') {
         const timeoutMs = flags.timeout ? Number(flags.timeout) : 300_000;
-        const res = await callRpc(
+        const res = await rpc(
           'workflow.wait',
           { workflow_id: positionals[2] || flags.id, timeout_ms: timeoutMs },
           { timeoutMs: timeoutMs + 5_000 },
@@ -692,7 +723,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
 
       if (sub === 'cancel') {
-        const res = await callRpc('workflow.cancel', {
+        const res = await rpc('workflow.cancel', {
           workflow_id: positionals[2] || flags.id,
           reason: typeof flags.reason === 'string' ? flags.reason : undefined,
         });
@@ -701,7 +732,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         return 0;
       }
 
-      const res = await callRpc('workflow.list', {
+      const res = await rpc('workflow.list', {
         status: typeof flags.status === 'string' ? flags.status : undefined,
         template: typeof flags.template === 'string' ? flags.template : undefined,
         cwd: resolveCliScopeCwd(flags),

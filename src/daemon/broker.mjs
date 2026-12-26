@@ -380,8 +380,14 @@ export class PeerBroker extends EventEmitter {
     return result;
   }
 
+  // 주소를 이 컴퓨터의 peer 에서 찾고, 등록한 컴퓨터가 있으면 runtime:name@<컴퓨터> 도 본다(remote/hub.mjs)
+  _resolveTarget(raw, opts) {
+    const local = resolveTarget(this.db, raw, opts)
+    return this.remote ? this.remote.resolveTarget(raw, local) : local
+  }
+
   resolvePeer(params = {}) {
-    const res = resolveTarget(this.db, params.target, {
+    const res = this._resolveTarget(params.target, {
       includeOffline: Boolean(params.include_offline),
       checkNativeClaude: params.check_native_claude !== false,
       claudeDir: this.config.claudeDir,
@@ -427,7 +433,7 @@ export class PeerBroker extends EventEmitter {
       return { id: null, runtime: 'cli', name: 'user' };
     }
     if (typeof from === 'string') {
-      const res = resolveTarget(this.db, from, {
+      const res = this._resolveTarget(from, {
         includeOffline: true,
         checkNativeClaude: false,
         cwd: cwd || null,
@@ -453,7 +459,8 @@ export class PeerBroker extends EventEmitter {
   //   skipNoReplyGuard: reply_expected=false 로 닫힌 스레드에 보내도 막지 않는다
   //   skipHopGuard: max_hops 를 넘어도 막지 않는다
   // signal 은 RPC 서버가 연결이 끊기면 abort 하는 신호다. wait_reply 의 답 대기를 그때 끝낸다
-  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null } = {}) {
+  // inbound 는 등록한 컴퓨터에서 온 메시지에만 있다: 보낸 broker 가 정한 msg_id · hop_count · skip_guards(remote/origin.mjs)
+  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null, inbound = null } = {}) {
     const toRaw = String(params.to || '').trim();
     const body = String(params.body ?? params.message ?? '');
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
@@ -464,11 +471,15 @@ export class PeerBroker extends EventEmitter {
       throw new RpcError('INVALID_PARAMS', `Invalid message kind "${kind}"`);
     }
 
+    // 상대가 다시 연결한 뒤 같은 메시지를 다시 보냈다. 두 번 전달하지 않고 지금 상태로 답한다
+    const received = inbound?.msg_id ? this.db.getMessage(inbound.msg_id) : null
+    if (received) return this._describeReceived(received)
+
     let sender = this._resolveSender(params.from, params.cwd || null);
     const effectiveCwd =
       params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
 
-    const resolved = resolveTarget(this.db, toRaw, {
+    const resolved = this._resolveTarget(toRaw, {
       includeOffline: false,
       checkNativeClaude: params.check_native_claude !== false,
       claudeDir: this.config.claudeDir,
@@ -483,6 +494,10 @@ export class PeerBroker extends EventEmitter {
     }
 
     const target = resolved.peer;
+    const isRemoteTarget = resolved.match_type == 'remote'
+    if (isRemoteTarget) this.remote.assertNotRelayed(sender, target)
+    const skipsNoReplyGuard = skipNoReplyGuard || Boolean(inbound?.skip_guards)
+    const skipsHopGuard = skipHopGuard || Boolean(inbound?.skip_guards)
     const threadId = params.thread_id || makeId('thr');
     const existingThread = this.db.getThreadState(threadId);
     // The broker counts hops from the thread state; a sender cannot reset the count. A sender may lower
@@ -491,13 +506,13 @@ export class PeerBroker extends EventEmitter {
     const requestedMaxHops = Number(params.max_hops);
     const maxHops =
       Number.isInteger(requestedMaxHops) && requestedMaxHops > 0 ? Math.min(requestedMaxHops, hopCeiling) : hopCeiling;
-    const hopCount = existingThread ? existingThread.last_hop + 1 : 1;
+    const hopCount = Math.max(existingThread ? existingThread.last_hop + 1 : 1, inbound?.hop_count ?? 1);
     const replyExpected = params.reply_expected !== false;
     const deliveryMode = params.delivery_mode || 'immediate';
 
     // Loop Guard checks (enforced hard in broker)
     if (kind !== 'system') {
-      if (existingThread?.no_reply_from_peer && !skipNoReplyGuard) {
+      if (existingThread?.no_reply_from_peer && !skipsNoReplyGuard) {
         const senderKey = sender.id || `${sender.runtime}:${sender.name}`;
         if (senderKey !== existingThread.no_reply_from_peer) {
           const blockedMsg = this.db.insertMessage({
@@ -538,7 +553,7 @@ export class PeerBroker extends EventEmitter {
         }
       }
 
-      if (hopCount > maxHops && !skipHopGuard) {
+      if (hopCount > maxHops && !skipsHopGuard) {
         const blockedMsg = this.db.insertMessage({
           thread_id: threadId,
           from_peer_id: sender.id,
@@ -594,6 +609,7 @@ export class PeerBroker extends EventEmitter {
     });
 
     const msgRow = this.db.insertMessage({
+      msg_id: inbound?.msg_id,
       thread_id: threadId,
       from_peer_id: sender.id,
       from_runtime: sender.runtime,
@@ -606,7 +622,8 @@ export class PeerBroker extends EventEmitter {
       hop_count: hopCount,
       max_hops: maxHops,
       delivery_mode: deliveryMode,
-      status: 'queued',
+      // queued 인 원격 메시지는 다시 연결되면 보낼 답장이다(remote/computer.mjs)
+      status: isRemoteTarget ? 'sending' : 'queued',
     });
 
     const envelope = buildEnvelope(msgRow, params.contract || null);
@@ -721,10 +738,23 @@ export class PeerBroker extends EventEmitter {
       replyExpected,
       base,
     }
-    const deliver = () =>
-      replyWaiter
-        ? this._deliverToReplyWaiter(target, msgRow, replyWaiter, base)
-        : this._deliverWithoutWorker(target, msgRow, payload, delivery)
+    // 답을 기다리는 동안 다른 컴퓨터의 워커가 턴을 마치면 그 결과가 답이므로 대기를 끝낸다
+    const answered = new AbortController()
+    const deliver = async () => {
+      if (isRemoteTarget) {
+        const sent = await this.remote.deliver({
+          target,
+          row: msgRow,
+          skipGuards: skipsNoReplyGuard && skipsHopGuard,
+          waitsForTurn: Boolean(params.wait_reply || params.await_delivery),
+          turnTimeoutMs: Number(params.timeout_ms) || null,
+          signal,
+        })
+        return { ...sent, ...base }
+      }
+      if (replyWaiter) return this._deliverToReplyWaiter(target, msgRow, replyWaiter, base)
+      return this._deliverWithoutWorker(target, msgRow, payload, delivery)
+    }
     if (!waitsForReplyMessage) return deliver()
 
     // 대기를 먼저 걸고 보낸다. 받는 쪽은 이 메시지를 받은 뒤에야 답할 수 있다
@@ -732,14 +762,33 @@ export class PeerBroker extends EventEmitter {
     // pushed XML 의 reply-to 로 답하는 agent 는 thread_id 를 넘기지 않을 수 있다
     const replyWait = this._waitReplyMessage(sender.id, threadId, {
       timeoutMs: Number(params.timeout_ms) || REPLY_WAIT_DEFAULT_MS,
-      signal,
+      signal: signal ? AbortSignal.any([signal, answered.signal]) : answered.signal,
       anyThread: Boolean(mailbox),
     })
     try {
-      const sent = deliver()
+      const sent = await deliver()
+      if (sent.worker_result || !sent.ok) return sent
       return { ...sent, ...(await replyWait) }
     } finally {
+      answered.abort()
       if (mailbox) this._closeReplyMailbox(mailbox.peer_id)
+    }
+  }
+
+  // 이미 받은 메시지의 지금 상태. 같은 msg_id 를 다시 받았을 때 sendMessage 가 답한다
+  _describeReceived(row) {
+    const target = this.db.getPeer(row.to_peer_id)
+    return {
+      ok: !['failed', 'blocked'].includes(row.status),
+      msg_id: row.msg_id,
+      thread_id: row.thread_id,
+      resolved_to: target ? makeHandle(target) : row.to_raw,
+      to_peer_id: row.to_peer_id,
+      target_state: target?.state || 'closed',
+      hop_count: row.hop_count,
+      max_hops: row.max_hops,
+      delivery_status: row.status,
+      ...(row.error ? { error: row.error } : {}),
     }
   }
 
@@ -1484,7 +1533,7 @@ export class PeerBroker extends EventEmitter {
     const sender = this._resolveSender(params.from, params.cwd || null);
     const effectiveCwd =
       params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
-    const resolved = resolveTarget(this.db, toRaw, {
+    const resolved = this._resolveTarget(toRaw, {
       includeOffline: false,
       checkNativeClaude: false,
       skipNativePidCheck: this.skipNativePidCheck,
@@ -1492,6 +1541,12 @@ export class PeerBroker extends EventEmitter {
     });
     if (!resolved.ok) {
       throw new RpcError(resolved.code, resolved.message, { candidates: resolved.candidates });
+    }
+    // task 의 상태는 그 작업을 하는 컴퓨터의 데몬에 있어야 상대가 task complete 로 끝낼 수 있다
+    if (resolved.match_type == 'remote') {
+      const { runtime, name, remote } = resolved.peer
+      const there = `${runtime}:${name.slice(0, name.lastIndexOf('@'))}`
+      throw new RpcError('INVALID_PARAMS', `A task runs on the computer of its peer. Create it there: "--on ${remote}" with the address ${there}.`)
     }
 
     const target = resolved.peer;

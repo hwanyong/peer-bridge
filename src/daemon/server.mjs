@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { ensureHomeDir, getConfig, isNamedPipePath, isProcessAlive } from '../config.mjs';
-import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
+import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs';
 import { PeerBroker } from './broker.mjs';
 
 // How often PeerBroker.closeEndedPeers() runs while no request comes, so monitor subscribers see
@@ -16,6 +16,37 @@ export class BrokerServer {
     this.sockets = new Set();
     this.closing = false;
     this.endedPeerTimer = null;
+    this.remoteLoading = null
+  }
+
+  // src/remote/ 는 등록한 컴퓨터가 있거나 remote.* 요청이 왔을 때만 읽어 들인다. 그 전에는 broker.remote 가 null 이다
+  _loadRemote() {
+    this.remoteLoading ??= this._createRemote()
+    return this.remoteLoading
+  }
+
+  async _createRemote() {
+    const { RemoteHub } = await import('../remote/hub.mjs')
+    const hub = new RemoteHub({
+      broker: this.broker,
+      config: this.config,
+      dispatch: (method, params, ctx) => this._dispatch(method, params, ctx),
+    })
+    this.broker.remote = hub
+    hub.start()
+    return hub
+  }
+
+  // 등록 파일을 읽지 못해도 이 컴퓨터 안의 기능은 그대로 쓴다. 이유는 로그에 남고, pbridge remote 명령도 같은 오류를 낸다
+  async _loadRegisteredRemotes() {
+    if (!fs.existsSync(this.config.remotesPath)) return
+    try {
+      const { readRemoteCount } = await import('../remote/registry.mjs')
+      if (readRemoteCount(this.config) > 0) await this._loadRemote()
+    } catch (err) {
+      this.remoteLoading = null
+      process.stderr.write(`Cannot load ${this.config.remotesPath}: ${err.message}\n`)
+    }
   }
 
   async start() {
@@ -56,6 +87,7 @@ export class BrokerServer {
     this.broker.closeEndedPeers();
     this.endedPeerTimer = setInterval(() => this.broker.closeEndedPeers(), ENDED_PEER_CHECK_MS);
     this.endedPeerTimer.unref();
+    await this._loadRegisteredRemotes()
     return this.broker.getStatus();
   }
 
@@ -100,6 +132,7 @@ export class BrokerServer {
       }
 
       const { id, method, params = {} } = req;
+      if (method == 'remote.accept') return acceptRemote(id)
       try {
         const result = await this._dispatch(method, params, {
           signal: ac.signal,
@@ -110,19 +143,28 @@ export class BrokerServer {
           writeSafe({ jsonrpc: '2.0', id, result });
         }
       } catch (err) {
-        const code = err instanceof RpcError ? err.code : 'INTERNAL_ERROR';
-        const data = err instanceof RpcError ? err.data : undefined;
-        if (id !== undefined) {
-          writeSafe({
-            jsonrpc: '2.0',
-            id,
-            error: { code, message: err.message, ...(data !== undefined ? { data } : {}) },
-          });
-        }
+        if (id !== undefined) writeSafe({ jsonrpc: '2.0', id, error: toRpcErrorFields(err) })
       }
     };
 
-    socket.on('data', createLineSplitter(onLine));
+    const splitLines = createLineSplitter(onLine)
+    socket.on('data', splitLines)
+
+    // pbridge remote serve 의 연결. 이 줄 뒤로는 로컬 RPC 가 아니라 다른 컴퓨터와의 연결(src/remote/link.mjs)이다.
+    // 닫는 것도 그 모듈이 맡으므로 stop() 이 바로 끊는 sockets 에서 뺀다
+    const acceptRemote = async (id) => {
+      socket.off('data', splitLines)
+      socket.pause()
+      try {
+        const hub = await this._loadRemote()
+        this.sockets.delete(socket)
+        await hub.accept(socket)
+      } catch (err) {
+        this.remoteLoading = this.broker.remote ? this.remoteLoading : null
+        writeSafe({ jsonrpc: '2.0', id, error: toRpcErrorFields(err) })
+        socket.end()
+      }
+    }
   }
 
   async _dispatch(method, params, ctx) {
@@ -135,7 +177,7 @@ export class BrokerServer {
       case 'daemon.status':
         return this.broker.getStatus();
       case 'daemon.shutdown':
-        setImmediate(() => this.stop());
+        setImmediate(() => this.stop({ announce: true }));
         return { shutting_down: true };
       case 'peer.register':
         return this.broker.registerPeer(params);
@@ -150,7 +192,7 @@ export class BrokerServer {
       case 'peer.close':
         return this.broker.closePeer(params);
       case 'message.send':
-        return this.broker.sendMessage(params, { signal: ctx.signal });
+        return this.broker.sendMessage(params, { signal: ctx.signal, inbound: ctx.inbound });
       case 'message.poll':
         return this.broker.pollMessages(params);
       case 'message.wait':
@@ -190,14 +232,17 @@ export class BrokerServer {
       case 'logs.tail':
         return this.broker.tailLogs(params);
       default:
+        if (String(method).startsWith('remote.')) return (await this._loadRemote()).handle(method, params, ctx)
         throw new RpcError('METHOD_NOT_FOUND', `Unknown RPC method "${method}"`);
     }
   }
 
-  async stop() {
+  // announce: 사용자가 멈춘 것(daemon.shutdown)이면 등록한 컴퓨터에 알려, 상대가 자동으로 다시 연결해 이 데몬을 되살리지 않게 한다
+  async stop({ announce = false } = {}) {
     if (this.closing) return;
     this.closing = true;
     clearInterval(this.endedPeerTimer);
+    this.broker.remote?.stop({ announce })
 
     for (const sock of this.sockets) {
       try {
