@@ -55,9 +55,8 @@ while ($null -ne ($line = $reader.ReadLine())) {
   [Console]::Out.Flush()
 }`
 
-// 띄워 둔 PowerShell 프로세스. powershell.exe 를 요청마다 새로 띄우면 GitHub 러너에서 한 번에 350~515 ms 가 들고,
-// pbridge tui 는 2500 ms 마다 갱신하므로 그 비용을 계속 낸다. 요청은 보낸 차례대로 처리되고 응답도 그 차례로 오므로
-// pending 의 맨 앞이 다음 응답 줄의 주인이다
+// 띄워 둔 PowerShell 프로세스. powershell.exe 를 요청마다 새로 띄우면 GitHub 러너에서 한 번에 350~515 ms 가 든다.
+// 요청은 보낸 차례대로 처리되고 응답도 그 차례로 오므로 pending 의 맨 앞이 다음 응답 줄의 주인이다
 const host = { child: null, pending: [], buffer: '' }
 
 const settle = (entry, value) => {

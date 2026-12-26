@@ -87,6 +87,9 @@ export async function collectMonitorSnapshot(config, opts = {}) {
   const runtime = opts.runtime && opts.runtime !== 'all' ? opts.runtime : null;
   const cwd = opts.cwd || null;
 
+  // 스냅숏은 pbridged 가 운영체제의 도구를 실행한 결과를 담고, 그 도구마다 제한 시간이 따로 있다(Windows 의 PowerShell 은 15초,
+  // runtime/windows-tools.mjs). 요청의 제한 시간을 그보다 짧게 두면 도구가 늦은 것만으로 pbridge tui 가 실패하므로 callRpc 의
+  // 기본값을 쓴다. pbridged 가 끝나면 연결이 닫혀 그 전에 실패한다
   if (!opts.noDaemon && (await isDaemonRunning({ config }))) {
     const snap = await callRpc(
       'monitor.snapshot',
@@ -96,7 +99,7 @@ export async function collectMonitorSnapshot(config, opts = {}) {
         runtime,
         cwd,
       },
-      { config, timeoutMs: 3000 },
+      { config },
     );
     return snap;
   }

@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { cardsDir, isRunningState, isWaitingForApproval, listCardStates } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
-import { readLockedFiles, readLockedFilesAsync } from './file-access.mjs'
+import { readLockedFiles } from './file-access.mjs'
 import { readCommandLines } from './processes.mjs'
 import { cleanSummary, makeHandle } from '../protocol.mjs';
 import { resolveSpawnTarget } from './spawn-target.mjs'
@@ -783,19 +783,6 @@ function detectActivePresenceLocks(presenceDir, { skipPidCheck = false, lockDete
   return locks;
 }
 
-// discoverHostPeers 가 scanAntigravityHostPeers 앞에서 불러 presenceLockCache 를 채운다. Windows 의 잠금 확인은
-// PowerShell 한 번(GitHub 러너에서 350~515 ms)이라, 기다리는 동안 daemon · TUI 의 이벤트 루프를 막지 않으려는 것이다
-async function refreshPresenceLocks(geminiDir) {
-  for (const { dir } of antigravityDirs(geminiDir)) {
-    const presenceDir = path.join(dir, 'presence');
-    if (freshPresenceLocks(presenceDir)) continue;
-    const lockPaths = presenceLockPaths(presenceDir);
-    if (lockPaths.length === 0) continue;
-    const locks = presenceLocksOf(await readLockedFilesAsync(lockPaths));
-    presenceLockCache.set(presenceDir, { ts: Date.now(), locks });
-  }
-}
-
 // agy 의 데이터 폴더 두 곳. CLI(agy)와 IDE(Antigravity)가 같은 형식(conversation_summaries.db · presence/)을 쓴다
 const antigravityDirs = (geminiDir) => [
   { dir: path.join(geminiDir, 'antigravity-cli'), source: 'agy-cli', allowStopped: true },
@@ -1110,7 +1097,6 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,
   });
-  if (config.geminiDir && !opts.skipPidCheck && !opts.agyLockDetector) await refreshPresenceLocks(config.geminiDir);
   const agyPeers = scanAntigravityHostPeers(config.geminiDir, {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,

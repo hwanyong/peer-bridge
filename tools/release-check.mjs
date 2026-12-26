@@ -92,12 +92,22 @@ const PIPE_CASES = [
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const firstLine = (text) => (text ?? '').trim().split('\n')[0]
+const lastLine = (text) => (text ?? '').trim().split('\n').at(-1)
 const parsedJson = (text) => {
   try {
     return JSON.parse(text)
   } catch {
     return null
   }
+}
+
+// 실패한 pbridge 명령의 이유. --json 명령은 오류를 stdout 의 JSON 한 개({"ok": false, "error": {…}})로 내고 stderr 에는 적지 않는다
+// (src/cli/main.mjs). stderr 의 마지막 줄은 --json 이 아닌 명령의 오류이거나 예외로 죽은 이유다
+const failureDetail = ({ status, signal, stdout, stderr }) => {
+  if (status == 0) return ''
+  const error = parsedJson(stdout)?.error
+  const parts = [signal ? `신호 ${signal}` : '', error ? `오류 ${error.code}: ${error.message}` : '', lastLine(stderr) ? `stderr 마지막 줄: ${lastLine(stderr)}` : '']
+  return parts.filter(Boolean).map((part) => ` · ${part}`).join('')
 }
 
 const failures = []
@@ -616,7 +626,7 @@ const checkClaudeProvider = async () => {
   fs.writeFileSync(path.join(sessions, `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: proj, startedAt: Date.now(), kind: 'interactive', name: 'rc-provider' }))
   const snapshot = pbridge(['tui', '--once', '--json', '--all'])
   const row = findObject(parsedJson(snapshot.stdout), (o) => o.session_id == sessionId)
-  report('pbridge tui 의 Claude Code 행이 claude 프로세스의 --settings 에서 provider 를 읽는다', row?.provider == 'rc-provider', `provider ${row?.provider} · 행 ${row ? '있음' : '없음'} · 종료 코드 ${snapshot.status}`)
+  report('pbridge tui 의 Claude Code 행이 claude 프로세스의 --settings 에서 provider 를 읽는다', row?.provider == 'rc-provider', `provider ${row?.provider} · 행 ${row ? '있음' : '없음'} · 종료 코드 ${snapshot.status}${failureDetail(snapshot)}`)
   child.kill()
 }
 
@@ -670,12 +680,13 @@ const checkAgyPresenceLock = async () => {
   // 이벤트 루프를 붙잡으면 tui 가 끝나지 않고 spawnSync 의 timeout 으로 죽으므로 종료 코드도 본다
   const started = Date.now()
   const tui = pbridge(['tui', '--once', '--json', '--all', '--history'])
+  const elapsedMs = Date.now() - started
   const snapshot = parsedJson(tui.stdout)
   const stateOf = (id) => findObject(snapshot, (o) => o.session_id == id)?.display_state ?? '행 없음'
   report(
     name,
     tui.status == 0 && stateOf(held) == 'done' && stateOf(free) == 'stopped',
-    `잠금 건 대화 ${stateOf(held)} · 잠금 없는 대화 ${stateOf(free)} · tui 종료 코드 ${tui.status} · ${Date.now() - started} ms`,
+    `잠금 건 대화 ${stateOf(held)} · 잠금 없는 대화 ${stateOf(free)} · tui 종료 코드 ${tui.status} · ${elapsedMs} ms${failureDetail(tui)}`,
   )
   holder.kill()
 }

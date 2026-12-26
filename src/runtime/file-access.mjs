@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import { parseJsonArray, runPowerShell, runPowerShellAsync, systemExe } from './windows-tools.mjs'
+import { parseJsonArray, runPowerShell, systemExe } from './windows-tools.mjs'
 
 // 파일을 실행 중인 사용자 밖의 누가 읽을 수 있는지. 비밀 값을 담은 파일(card launch 의 --env-json)을 받기 전에 본다.
 // 반환값은 읽을 수 있는 쪽의 이름 목록이고, 빈 배열이면 실행 중인 사용자만 읽을 수 있다.
@@ -53,36 +53,33 @@ export const readOtherReaders = (file) => {
   ]
 }
 
-// 다른 프로세스가 잠금을 건 파일. 그 파일에 배타 잠금을 걸 수 없으면 잠긴 것이다. 잠금을 걸 수 있으면 바로 푼다.
-//   macOS · Linux: flock(LOCK_EX | LOCK_NB). perl 을 쓰고, 없으면 python3 을 쓴다
-//   Windows: 0번 바이트 1개에 LockFile. agy 실행 파일에 든 flock 패키지(google3/third_party/golang/flock, macOS 판에서
-//     unix.Flock 을 부른다)가 gofrs/flock 이면 Windows 에서 LockFileEx 로 거는 범위다. 실제 agy 로는 아직 확인하지 않았다
-// 반환값은 잠긴 경로의 Set 이고, 도구를 실행하지 못했으면 null 이다
+// 다른 프로세스가 배타 잠금을 건 파일. agy 는 열려 있는 대화의 lock 파일에 gofrs/flock 의 TryLock 으로 배타 잠금을 건다
+// (agy 실행 파일에 google3/third_party/golang/flock 이 들어 있고, macOS 의 agy 1개가 거는 잠금이 LOCK_EX 인 것을 2026-12-26 에 확인했다).
+//   macOS · Linux: flock(LOCK_EX | LOCK_NB)을 걸어 보고, 걸리면 바로 푼다. perl 을 쓰고, 없으면 python3 을 쓴다.
+//     도구를 실행하지 못했으면 null 이다
+//   Windows: gofrs/flock 은 LockFileEx 로 0번 바이트 1개에 배타 잠금을 건다. 그 잠금은 다른 핸들의 읽기도 막으므로 1바이트를 읽어 본다.
+//     빈 파일이어도 잠겨 있으면 ERROR_LOCK_VIOLATION(Node 의 EBUSY)이고, 아니면 0바이트를 읽는다. 외부 프로세스를 띄우지 않는다
+// 반환값은 잠긴 경로의 Set 이다
 const FLOCK_PERL = 'for my $f (@ARGV) { if (open(my $fh, "<", $f)) { if (!flock($fh, LOCK_EX | LOCK_NB)) { print "$f\\n"; } else { flock($fh, LOCK_UN); } close($fh); } }'
 const FLOCK_PYTHON = 'import fcntl, os, sys\nfor p in sys.argv[1:]:\n try:\n  fd = os.open(p, os.O_RDONLY)\n  try:\n   fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n   fcntl.flock(fd, fcntl.LOCK_UN)\n  except BlockingIOError:\n   print(p)\n  finally:\n   os.close(fd)\n except OSError:\n  pass'
-// 경로는 줄바꿈으로 이어 env 로 넘긴다. Windows 의 파일 이름에는 줄바꿈이 들어갈 수 없다
-const LOCK_SCRIPT = `$files = $env:PBRIDGE_LOCK_FILES -split "\`n"
-$locked = @($files | Where-Object {
-  try {
-    $stream = [System.IO.File]::Open($_, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
-  } catch {
-    return $false
-  }
-  try {
-    $stream.Lock(0, 1)
-    $stream.Unlock(0, 1)
-    $false
-  } catch [System.IO.IOException] {
-    $true
-  } finally {
-    $stream.Dispose()
-  }
-})
-ConvertTo-Json -Compress -InputObject $locked`
 
-const lockedSet = (text) => {
-  const files = parseJsonArray(text)
-  return files == null ? null : new Set(files.map(String))
+const isReadBlocked = (file) => {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+  } catch {
+    // 목록을 읽은 뒤 지워졌거나 열 수 없다. 잠긴 것으로 보지 않는다
+    return false
+  }
+  try {
+    fs.readSync(fd, Buffer.alloc(1), 0, 1, 0)
+    return false
+  } catch (err) {
+    if (err.code == 'EBUSY') return true
+    throw err
+  } finally {
+    fs.closeSync(fd)
+  }
 }
 
 const readFlocked = (files) => {
@@ -94,12 +91,5 @@ const readFlocked = (files) => {
 
 export const readLockedFiles = (files) => {
   if (files.length == 0) return new Set()
-  if (process.platform != 'win32') return readFlocked(files)
-  return lockedSet(runPowerShell(LOCK_SCRIPT, { env: { PBRIDGE_LOCK_FILES: files.join('\n') } }))
-}
-
-// readLockedFiles 와 같고, Windows 에서 PowerShell 을 기다리는 동안 이벤트 루프를 막지 않는다
-export const readLockedFilesAsync = async (files) => {
-  if (files.length == 0 || process.platform != 'win32') return readLockedFiles(files)
-  return lockedSet(await runPowerShellAsync(LOCK_SCRIPT, { env: { PBRIDGE_LOCK_FILES: files.join('\n') } }))
+  return process.platform == 'win32' ? new Set(files.filter(isReadBlocked)) : readFlocked(files)
 }
