@@ -75,8 +75,8 @@ export class RemoteExecs {
   async _start({ execId, remote, cardSessionId, argv, cwd, timeoutSec, env }, { signal, caller, onWaiting }) {
     const computer = remote ? this.hub.computerNamed(remote) : this.hub.computerOf(this.hub.cards.launcherOf(cardSessionId))
     const { name, home_id: homeId, paths, connect } = computer.entry
-    // 연결을 받기만 하는 쪽이면 상대가 다시 연결하기를 기다린다(exchange.request)
-    if (connect) await computer.ensureConnected()
+    // 연결을 받기만 하는 쪽이면 상대가 다시 연결하기를 기다린다(exchange.request). 이쪽 사용자가 끊었으면 기다려도 연결되지 않는다
+    if (connect || computer.isPaused) await computer.ensureConnected()
     if (signal.aborted) throw new RpcError('ABORTED', 'The caller is gone')
     this.calls.set(execId, { homeId, signal })
     signal.addEventListener('abort', () => this._release(execId), { once: true })
