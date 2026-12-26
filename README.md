@@ -52,7 +52,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | A git worktree per session | `claude --worktree`, `claude remote-control --spawn worktree` |
 | Operate desktop GUI apps | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` or its CLI), from any agent |
 | One agent hands work to another vendor's agent: cross-review, fan-out | **peer-bridge** |
-| Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote add`](docs/03-interface-spec.md)), over your existing SSH login |
+| Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), over SSH |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
 **It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.11) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
@@ -284,7 +284,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 - **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code and check that the expected files exist on disk, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
-- **To connect AI sessions on your own computers to each other, use `peer-bridge`.** After `pbridge remote add mini <ssh-destination>`, a session on one computer can message a session on the other and get its reply, and `pbridge card launch --on mini` runs a task there ([interface spec §5.7 and §8](docs/03-interface-spec.md)).
+- **To connect AI sessions on your own computers to each other, use `peer-bridge`.** Run `pbridge remote setup mini <user>@<address>` once: it checks each step (SSH login, peer-bridge there, registration, AI logins) and asks before it changes anything. After that, a session on one computer can message a session on the other and get its reply, and `pbridge card launch --on mini` runs a task there ([interface spec §5.7 and §8](docs/03-interface-spec.md)).
 - **To drive a session yourself from a phone or browser, and for cloud runs and worktrees, use the vendors' own tools** (see [Approach](#approach-compose-the-official-tools)): Claude Code Remote Control and the Claude app, Codex in the ChatGPT app, Antigravity Remote Control. peer-bridge works alongside them in the same terminal sessions.
 - **A full-stack ADE (like Paseo) can still join.** Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
 
@@ -354,7 +354,9 @@ pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <s>]
 pbridge card archive <id> | unarchive <id>   # hide a finished card session from pbridge tui (nothing is deleted) / show it again
 pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
 
-# Your other computers (peer-bridge installed on both, SSH login without a password prompt)
+# Your other computers. setup checks SSH login, Node.js, peer-bridge and AI logins there, does what is missing after you confirm it, and registers both
+pbridge remote find                           # computers in this network with SSH turned on (macOS)
+pbridge remote setup <name> <user>@<address> [--check]   # safe to run again; --check changes nothing
 pbridge remote add <name> <ssh-destination> | list | remove <name> | map <name> <local-dir> <remote-dir>
 pbridge remote mode <name> [full | allowlist message,list,run,exec,stop,logs]   # what that computer may do on this one (default: full)
 pbridge remote exec <name> [--cwd <dir>] [--timeout <s>] -- <command>    # run one command there; --home instead of <name>, inside a card session, means the computer that launched it

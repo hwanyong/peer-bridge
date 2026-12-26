@@ -89,10 +89,10 @@
 | `card.list` 와 `card.updated` 이벤트 | 카드 세션 목록과 변경 알림. 상대 컴퓨터의 목록도 `remote.call` 로 읽음 | 목록은 `pbridge cards --json` 명령뿐임. 시험에서 카드가 시작하고 끝나는 동안 이벤트가 오지 않았음 | k18 |
 | `monitor.snapshot` 의 `parents` · `allow` | 조직도와 제한 | `normalizeBrokerPeer`(`src/runtime/host-discovery.mjs`)가 정한 항목만 내므로 `spawned_by` 도 나오지 않음. k14 는 `peer.list` 에만 더하는 계획임 | k14 |
 | `monitor.snapshot` 의 `open_command` | 「터미널에서 열기」 의 명령. 이 컴퓨터가 연결을 거는 상대의 세션이면 `ssh -t` 를 붙인 명령 | `src/tui/viewer.mjs` 가 TUI 안에서 만듦. 데몬의 응답에는 외부 도구가 등록한 값만 있음 | k18 |
-| `daemon.status` 의 `version` | 실행 중인 `pbridged` 의 판. 설치한 판과 다르면 다시 시작하도록 안내 | `protocol_version` 만 있음 | k18 |
+| `daemon.status` 의 `version` | 실행 중인 `pbridged` 의 판. 설치한 판과 다르면 다시 시작하도록 안내 | 있음. 연결 형식 `link_version` 도 있음 | k17 |
 | `approval.list` · `approval.answer` 와 이벤트 | 승인 요청 목록, 답하기 | 없음. 이름은 k11 이 정함 | k11 |
 | `pbridge usage --json` | AI 사용량(3.3) | `agy` 만 `pbridge doctor` 로 읽을 수 있음 | k18 |
-| 연결 도우미 명령의 `--json` | 단계 이름 · 상태 · 원인 코드 · 다음 행동 | 없음 | k17 |
+| 연결 도우미 명령의 `--json` | 단계 이름 · 상태 · 원인 코드 · 다음 행동 | 있음. `pbridge remote find` · `pbridge remote setup`(`03-interface-spec.md` 8.9절). AI 확인은 등록 뒤에 함 | k17 |
 
 연결 도우미의 `--json` 은 단계가 바뀔 때마다 한 줄씩 내야 진행 중 화면을 그릴 수 있습니다. 끝날 때 한 번만 내면 설치하는 동안 화면이 바뀌지 않습니다. 사용자의 확인(지문, 설치, 이름)이 필요하면 그 단계에서 끝내고, 앱이 확인을 받은 뒤 인자를 붙여 다시 실행하는 모양을 권합니다. k17 의 「단계마다 따로 확인할 수 있고 여러 번 실행해도 된다」 와 맞습니다.
 

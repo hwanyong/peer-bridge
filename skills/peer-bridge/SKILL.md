@@ -78,13 +78,14 @@ pbridge spawn codex --name deep-auditor --effort high --mode headless --json
 ## 5. Agents on Another Computer
 When the user names another computer, run `pbridge remote list` and use the registered `<name>` that matches. Registering lets each computer do everything on the other, as if local, unless the user limited it with `pbridge remote mode`.
 
-**Not registered:** ask the user for the SSH destination (`user@host` or an ssh config alias, with passwordless login) and the name to call that computer. peer-bridge must be installed there too. Then:
+**Not registered:** ask the user for the SSH destination (`user@host` or an ssh config alias; `pbridge remote find` lists computers in this network) and the name to call that computer. Then:
 ```bash
-pbridge remote add mini user@host      # also registers this computer there; --as <name> sets what it calls this one
+pbridge remote setup mini user@host    # SSH login, peer-bridge there, registration of both computers, AI logins
 pbridge remote list                    # state, last error
 pbridge remote map mini <local-dir> <remote-dir>   # only when the project folder differs there
 pbridge remote remove mini
 ```
+`setup` changes nothing without a confirmation. When it stops at `Needs your confirmation`, show the user what will change (for a host key, the fingerprint to compare on that computer), and run the printed command only after they agree. ssh asks for the password in a terminal, so for `--approve key` give the user the command to run themselves. Run `setup` again to go on; finished steps stay as they are.
 
 **Use it:** `--on <name>` runs `peers`, `spawn`, `close`, `task`, `workflow`, `logs`, `daemon status|stop` on that computer. `send` takes no `--on`; address the peer as `<runtime>:<name>@<computer>`.
 ```bash

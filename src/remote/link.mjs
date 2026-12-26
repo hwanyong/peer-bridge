@@ -1,14 +1,12 @@
 import { spawn } from 'node:child_process'
 import os from 'node:os'
-import { RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs'
+import { LINK_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs'
 import { terminateChild } from '../runtime/processes.mjs'
 
 // 두 pbridged 를 잇는 연결 하나. 줄마다 JSON 하나다.
 //   dialLink    등록 명령을 실행한 쪽. argv(ssh …)를 띄우고 그 stdin · stdout 을 쓴다
 //   acceptLink  상대 쪽. pbridge remote serve 가 이은 로컬 소켓을 쓴다
 // 시작 줄 세 개(받는 쪽의 소개, 거는 쪽의 attach 또는 pair, 받는 쪽의 ok)를 마치면 양쪽 모두 요청을 보낼 수 있다
-const LINK_VERSION = 1
-
 const STDERR_LINES = 5
 const OPENING_TIMEOUT_MS = 10_000
 // 닫은 뒤 이 시간이 지나도 상대가 끝내지 않은 소켓 · ssh 를 강제로 끝낸다. 그동안 마지막에 쓴 줄(link.bye)이 나간다
@@ -110,8 +108,8 @@ const describeExit = ({ argv, stderr, code, spawnError }) => {
   const text = stderr.join(' / ')
   const status = code == null ? '' : `exit code ${code}`
   const reason = [text, status].filter(Boolean).join(', ')
-  if (code == 127) return `${reason}. Install peer-bridge on that computer`
-  if (code == 255 && /host key verification failed/i.test(text)) return `${reason}. Run ssh to that computer once by hand to accept its host key`
+  if (code == 127) return `${reason}. Install peer-bridge on that computer, or run "pbridge remote setup", which does it with you`
+  if (code == 255 && /host key verification failed/i.test(text)) return `${reason}. Run "pbridge remote setup" to check its host key`
   return reason
 }
 

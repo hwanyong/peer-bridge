@@ -3,12 +3,11 @@ import { getConfig } from '../config.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { CAPABILITIES } from './access.mjs'
+import { ADD_TIMEOUT_MS } from './hub.mjs'
 
 // pbridge remote … 와, 다른 명령의 --on <컴퓨터>
-const USAGE = `Usage: pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | mode <name> [full | allowlist <${CAPABILITIES.join('|')}>[,...]] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
+const USAGE = `Usage: pbridge remote find | setup <name> <ssh-destination> | add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | mode <name> [full | allowlist <${CAPABILITIES.join('|')}>[,...]] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
 
-// 상대의 셸 두 가지를 차례로 시도하는 시간(hub.mjs 의 PAIR_TIMEOUT_MS 두 번)보다 길다
-const ADD_TIMEOUT_MS = 45_000
 // 연결을 거는 시간(computer.mjs 의 DIAL_TIMEOUT_MS)과 응답이 돌아오는 시간의 여유
 const CALL_MARGIN_MS = 20_000
 
@@ -80,6 +79,15 @@ export const runRemoteCommand = async ({ positionals, flags, command: argv }) =>
     const { serveRemote } = await import('./serve.mjs')
     await serveRemote()
     return 0
+  }
+  if (sub == 'info') {
+    const { readInfo } = await import('./info.mjs')
+    process.stdout.write(`${JSON.stringify(readInfo())}\n`)
+    return 0
+  }
+  if (sub == 'find' || sub == 'setup') {
+    const { runFindCommand, runSetupCommand } = await import('./setup-cli.mjs')
+    return sub == 'find' ? runFindCommand({ positionals, flags }) : runSetupCommand({ positionals, flags })
   }
   if (sub == 'exec') {
     const { runExecCommand } = await import('./exec-cli.mjs')

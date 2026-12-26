@@ -12,6 +12,7 @@ import { acceptLink, dialLink } from './link.mjs'
 import { applyOrigin, assertFolders } from './origin.mjs'
 import { toRemoteParams } from './outbound.mjs'
 import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
+import { assertDestination, remoteCommands, sshArgv } from './ssh.mjs'
 
 // 등록한 컴퓨터들과의 연결을 pbridged 안에서 유지하고 remote.* 메서드를 처리한다. BrokerServer 가 등록한 컴퓨터가 있거나
 // remote.* 요청이 왔을 때만 읽어 들인다. 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓰고, 사용자가 모드를 allowlist 로 바꾼 컴퓨터만
@@ -20,6 +21,8 @@ import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, 
 
 // 등록할 때 시작 줄을 마치는 데 쓰는 시간. ssh 의 ConnectTimeout(10초)과 상대 pbridged 를 띄우는 시간(최대 5초)보다 길다
 const PAIR_TIMEOUT_MS = 20_000
+// remote.add 를 부르는 쪽의 제한 시간. 상대의 셸 두 가지를 차례로 시도하는 시간보다 길다
+export const ADD_TIMEOUT_MS = 45_000
 const CALL_DEFAULT_TIMEOUT_MS = 60_000
 const UNPAIR_TIMEOUT_MS = 3000
 // 다른 컴퓨터를 거쳐 가는 요청이라 연결로는 받지 않는다. 두 컴퓨터를 직접 등록해야 한다
@@ -29,15 +32,8 @@ const isLocalCardMethod = (method) => String(method).startsWith('remote.card_')
 // 이 컴퓨터의 pbridge remote exec 만 부르는 요청(execs.mjs). 연결로 오는 것은 exec.* 이다
 const isLocalExecMethod = (method) => String(method).startsWith('remote.exec_')
 
-const SSH_ARGS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ClearAllForwardings=yes']
-// 비대화형 SSH 의 PATH 에는 Homebrew · ~/.local/bin 이 없을 수 있어 로그인 셸로 실행한다
-const LOGIN_SHELL_COMMAND = `exec "$SHELL" -lc 'exec pbridge remote serve'`
-// Windows 의 기본 셸은 위 명령을 실행하지 못한다
-const PLAIN_COMMAND = 'pbridge remote serve'
 // ssh 자신의 실패(255)와 로그인 셸이 pbridge 를 찾지 못한 것(127)은 명령을 바꿔도 같다
 const FINAL_EXIT_CODES = [255, 127]
-
-const sshArgv = (destination, command) => ['ssh', ...SSH_ARGS, destination, command]
 
 // 등록할 때 차례로 시도할 argv. command(argv 전체)를 주면 그것 하나다
 const connectCandidates = ({ destination, command }) => {
@@ -46,10 +42,8 @@ const connectCandidates = ({ destination, command }) => {
     if (isArgv) return [command]
     throw new RpcError('INVALID_PARAMS', '--command must be a JSON array of non-empty strings')
   }
-  if (typeof destination != 'string' || destination == '') throw new RpcError('INVALID_PARAMS', 'Missing the ssh destination')
-  // ssh 가 옵션으로 읽는다
-  if (destination.startsWith('-')) throw new RpcError('INVALID_PARAMS', `The ssh destination must not start with "-", got ${JSON.stringify(destination)}`)
-  return [sshArgv(destination, LOGIN_SHELL_COMMAND), sshArgv(destination, PLAIN_COMMAND)]
+  assertDestination(destination)
+  return remoteCommands('pbridge remote serve').map((line) => sshArgv(destination, line))
 }
 
 export class RemoteHub {

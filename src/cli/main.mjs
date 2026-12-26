@@ -140,6 +140,8 @@ Usage:
   pbridge workflow cross-review --author <peer> --reviewer <peer> --prompt "<text>" [--rounds <n>] [--artifact <p1,p2>]... [--coordinator <peer>] [--async] [--json]
   pbridge workflow fanout (--spec <json|file> | --workers <p1,p2> --prompt "<text>") [--join <peer>] [--coordinator <peer>] [--async] [--json]
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
+  pbridge remote find [--json]   (computers in this network with SSH turned on; macOS)
+  pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|pbridge|register|ai] [--check] [--host-key <fingerprint>] [--approve <key|install|register>[,...]] [--json]   (checks each step of connecting a computer and does what is missing after you confirm it; safe to run again)
   pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
   pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
   pbridge remote mode <name> [full | allowlist <message|list|run|exec|stop|logs>[,...]] [--json]   (what that computer may do on this one; full by default)

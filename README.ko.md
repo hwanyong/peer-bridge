@@ -52,7 +52,7 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 세션마다 git worktree | `claude --worktree`, `claude remote-control --spawn worktree` |
 | 데스크톱 GUI 앱 조작 | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` 또는 CLI), 어느 에이전트에서나 |
 | 한 에이전트가 다른 회사의 에이전트에게 작업을 넘김: 교차 리뷰, `fanout` | **peer-bridge** |
-| 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote add`](docs/03-interface-spec.md)), 지금 쓰는 SSH 로그인으로 연결 |
+| 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), SSH 로 연결 |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
 **지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 168 kB 패키지(0.11.11, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
@@ -260,7 +260,7 @@ npm start            # node src/main.mjs 와 같습니다
 
 - **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 예상한 산출물 파일이 디스크에 있는지 확인하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
-- **내 컴퓨터들의 AI 세션을 서로 연결할 때는 `peer-bridge` 를 씁니다.** `pbridge remote add mini <ssh-destination>` 로 등록하면 한 컴퓨터의 세션이 다른 컴퓨터의 세션에 메시지를 보내고 답장을 받으며, `pbridge card launch --on mini` 로 그 컴퓨터에서 작업을 실행합니다([인터페이스 명세 5.7절 · 8절](docs/03-interface-spec.md)).
+- **내 컴퓨터들의 AI 세션을 서로 연결할 때는 `peer-bridge` 를 씁니다.** `pbridge remote setup mini <계정>@<주소>` 를 한 번 실행하면 단계마다(SSH 로그인, 상대의 peer-bridge, 등록, AI 로그인) 확인하고, 바꾸기 전에 묻습니다. 그 뒤로 한 컴퓨터의 세션이 다른 컴퓨터의 세션에 메시지를 보내고 답장을 받으며, `pbridge card launch --on mini` 로 그 컴퓨터에서 작업을 실행합니다([인터페이스 명세 5.7절 · 8절](docs/03-interface-spec.md)).
 - **사람이 폰 · 브라우저로 세션을 조작하거나, 클라우드 실행 · worktree 가 필요할 때는 각 회사의 도구를 씁니다** ([접근 방식](#접근-방식-공식-도구를-조합한다) 참고): Claude Code Remote Control 과 Claude 앱, ChatGPT 앱의 Codex, Antigravity Remote Control 입니다. peer-bridge 는 같은 터미널 세션에서 이 도구들과 함께 동작합니다.
 - **풀스택 ADE(예: Paseo)도 연결할 수 있습니다**: 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
 
@@ -327,7 +327,9 @@ pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <초>]
 pbridge card archive <id> | unarchive <id>   # 끝난 카드 세션을 pbridge tui 에서 숨김(지우지 않음) / 다시 보이게 함
 pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계약 v1)
 
-# 다른 내 컴퓨터 (두 컴퓨터 모두 peer-bridge 설치, 비밀번호 입력 없는 SSH 로그인)
+# 다른 내 컴퓨터. setup 은 SSH 로그인 · 상대의 Node.js · peer-bridge · AI 로그인을 확인하고, 안 된 것을 확인받아 진행한 뒤 두 컴퓨터를 등록
+pbridge remote find                            # 같은 네트워크에서 SSH 를 켠 컴퓨터(macOS)
+pbridge remote setup <이름> <계정>@<주소> [--check]   # 다시 실행해도 됨. --check 는 아무것도 바꾸지 않음
 pbridge remote add <이름> <ssh-destination> | list | remove <이름> | map <이름> <이쪽 폴더> <상대 폴더>
 pbridge remote mode <이름> [full | allowlist message,list,run,exec,stop,logs]   # 그 컴퓨터가 이 컴퓨터에 할 수 있는 일(기본값 full)
 pbridge remote exec <이름> [--cwd <폴더>] [--timeout <초>] -- <명령>   # 그 컴퓨터에서 명령 하나를 실행. 카드 세션 안에서는 이름 대신 --home 이 띄운 컴퓨터

@@ -9,6 +9,7 @@ import {
   codexProfileProblem,
   EFFORT_VALUE,
   EXEC_MODES,
+  LINK_VERSION,
   MESSAGE_KINDS,
   ORIGINS,
   PROTOCOL_VERSION,
@@ -31,6 +32,7 @@ import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs'
 import { MockStreamWorker, createHeadlessWorker } from '../runtime/workers.mjs';
 import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
+import { PACKAGE_VERSION } from '../version.mjs'
 import { resolveTarget } from './resolver.mjs';
 
 // peer.spawn 의 settings: cc 를 띄울 때 `claude --settings` 로 넘기는 설정 파일의 절대 경로.
@@ -256,6 +258,8 @@ export class PeerBroker extends EventEmitter {
     const activePeers = this.db.listPeers({ includeOffline: false });
     return {
       protocol_version: PROTOCOL_VERSION,
+      version: PACKAGE_VERSION,
+      link_version: LINK_VERSION,
       pid: process.pid,
       started_at: this.startedAt,
       home_dir: this.config.homeDir,

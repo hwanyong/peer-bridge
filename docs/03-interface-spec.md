@@ -337,7 +337,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
-- `pbridge remote add|list|remove|map|mode`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
+- `pbridge remote find|setup|add|list|remove|map|mode|exec`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
 - `pbridge card launch|stop|tail|wait|archive|unarchive`, `pbridge cards`: 작업 하나를 detached 세션으로 실행합니다(5.6절). `card launch --on <컴퓨터>` 는 다른 컴퓨터에서 실행합니다(5.7절)
 - `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 7절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
@@ -380,11 +380,13 @@ pbridge card launch --resume <id> --name k12 --json
 
 ## 8. 다른 컴퓨터의 피어 (`pbridge remote`)
 
-등록한 컴퓨터의 피어 목록을 보고, 메시지를 보내고, 답장을 받고, 카드 세션을 띄웁니다(카드 세션은 5.7절). 구조는 `02-architecture.md` 의 2.3절에 있습니다. 두 컴퓨터 모두 peer-bridge 가 설치되어 있어야 하고, 등록 명령을 실행하는 컴퓨터에서 상대 컴퓨터로 비밀번호 입력 없이 SSH 로그인이 되어야 합니다.
+등록한 컴퓨터의 피어 목록을 보고, 메시지를 보내고, 답장을 받고, 카드 세션을 띄웁니다(카드 세션은 5.7절). 구조는 `02-architecture.md` 의 2.3절에 있습니다. 두 컴퓨터 모두 peer-bridge 가 설치되어 있어야 하고, 등록 명령을 실행하는 컴퓨터에서 상대 컴퓨터로 비밀번호 입력 없이 SSH 로그인이 되어야 합니다. `pbridge remote setup` 은 이 두 가지를 확인하고, 안 된 것을 함께 진행한 뒤 등록합니다(8.9절).
 
 ### 8.1 명령
 
 ```
+pbridge remote find [--json]
+pbridge remote setup <name> <ssh-destination> …                       # 8.9절
 pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
 pbridge remote list [--json]
 pbridge remote remove <name> [--json]
@@ -548,3 +550,56 @@ pbridge remote exec --home -- node /path/to/uhd-kanban.mjs comment k1 --kind pro
 2. 명령을 실행하는 `pbridged` 가 SIGKILL 로 끝나면 부른 쪽은 123 을 받고, 명령은 스스로 끝날 때까지 남을 수 있습니다.
 3. 로컬에서 띄운 카드 세션의 `--home` 은 `--timeout` 을 넘겼을 때 그 명령만 멈춥니다. 그 명령이 띄운 다른 프로세스는 남을 수 있습니다.
 4. 두 컴퓨터 모두 `remote exec` 가 있는 판이어야 합니다. 상대가 이전 판이면 종료 코드 125 입니다.
+
+### 8.9 연결 도우미 (`pbridge remote find` · `pbridge remote setup`)
+
+`remote add` 를 하기 전에 필요한 것까지 차례로 확인하고, 안 된 것을 사용자의 확인을 받아 진행합니다. 코드는 `src/remote/setup.mjs`(단계)와 `src/remote/setup-cli.mjs`(인자 · 출력)에 있습니다.
+
+```
+pbridge remote find [--json]
+pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|pbridge|register|ai] [--check] [--host-key <지문>] [--approve <key|install|register>[,...]] [--json]
+```
+
+| 단계 | 확인 | 진행 |
+|---|---|---|
+| `find` | 같은 네트워크에서 Bonjour 로 `_ssh._tcp` 를 알리는 컴퓨터(macOS 의 `dns-sd`). 다른 OS 에서는 주소를 직접 적습니다 | 주소 목록 |
+| `login` | 호스트 키, 비밀번호 없는 SSH 로그인 | 호스트 키를 `known_hosts` 에 저장, 로그인 키 만들기, 상대의 `~/.ssh/authorized_keys` 에 공개 키 추가 |
+| `pbridge` | 상대의 Node.js 판, `peer-bridge` 의 설치와 연결 형식, 실행 중인 `pbridged` 의 연결 형식 | `npm install -g peer-bridge@<이 컴퓨터의 판>`, `pbridge skills install`, 옛 `pbridged` 중지 |
+| `register` | 등록 항목, 상대 `pbridged` 까지의 요청과 응답 | `remote add` 와 같은 등록 |
+| `ai` | 상대의 `pbridged` 에서 실행한 `pbridge doctor` | 로그인할 AI 와 명령을 안내 |
+
+- **다시 실행.** 단계마다 먼저 확인하고, 이미 되어 있으면 아무것도 바꾸지 않습니다. 멈춘 뒤 같은 명령을 다시 실행하면 안 된 단계부터 이어집니다. `--step` 은 그 단계 하나만 실행합니다.
+- **사용자의 확인.** 바꿀 것이 있으면 무엇이 바뀌는지 내고 멈춥니다. 확인한 뒤 `--host-key` 나 `--approve` 를 붙여 다시 실행합니다. 터미널에서 `--json` 없이 실행하면 그 자리에서 묻고 이어 갑니다. `--check` 는 묻지 않고 아무것도 바꾸지 않습니다.
+- **호스트 키.** `--host-key` 에는 상대 컴퓨터에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 로 본 지문을 적습니다. 지금 받은 키의 지문과 다르면 저장하지 않습니다. 저장된 키와 달라졌으면(`HOST_KEY_CHANGED`) `--host-key` 로도 바꾸지 않고, 옛 키를 지우는 명령을 안내합니다.
+- **비밀번호.** `ssh` 가 터미널에서 직접 묻고 `pbridge` 는 읽거나 저장하지 않습니다. 터미널이 없는 앱은 `SSH_ASKPASS` 와 `SSH_ASKPASS_REQUIRE=force` 로 자기 입력 창을 `ssh` 에 줍니다.
+- **로그인 키.** 사용자의 `ssh` 설정(`ssh -G`)에 있는 키 가운데 암호가 없는 것이나 `ssh-agent` 에 있는 것을 씁니다. 없으면 `id_ed25519` 를 암호 없이 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
+- **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
+- **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 단계는 같은 명령을 셸 없이 실행하지만, Windows 상대로 실행해 확인하지는 않았습니다.
+
+**`--json`.** 단계의 상태가 바뀔 때마다 JSON 한 줄을 냅니다. 마지막 줄은 `type` 이 `end` 입니다.
+
+```
+{"schema_version":1,"type":"step","step":"login","state":"running","code":null,"message":"Checking the SSH login to mini.local","changed":false,"details":{},"next":[]}
+{"schema_version":1,"type":"step","step":"login","state":"confirm","code":"HOST_KEY_UNKNOWN","message":"…","changed":false,"details":{"fingerprints":[{"fingerprint":"SHA256:…","type":"ED25519"}],…},"next":[{"kind":"command","where":"there","command":"ssh-keygen -lf …","text":"…"},{"kind":"confirm","args":["--host-key","SHA256:…"],"changes":[{"where":"here","text":"Save this host key in …"}]}]}
+{"schema_version":1,"type":"end","step":"login","state":"confirm"}
+```
+
+| `state` | 뜻 | 종료 코드 |
+|---|---|---|
+| `running` | 확인하거나 진행하는 중. `message` 가 지금 하는 일 | - |
+| `done` | 됨. `changed` 가 거짓이면 이미 되어 있었음 | 0 |
+| `confirm` | 사용자의 확인이 필요해 멈춤 | 2 |
+| `failed` | 실패. 인자가 틀렸을 때도 종료 코드는 1 이고, 그때는 단계 줄이 없음 | 1 |
+
+`next` 의 항목은 `kind` 가 `confirm`(확인한 뒤 붙일 `args` 와 그때 바뀌는 `changes`) · `command`(실행할 명령) · `instruction`(안내) 가운데 하나입니다. `where` 는 `here`(이 컴퓨터) 또는 `there`(상대 컴퓨터)입니다. `details` 에는 `find` 의 `computers`, `login` 의 `fingerprints`, `pbridge` 의 두 컴퓨터의 판, `ai` 의 `ais`(`runtime` · `state` · `summary`)가 있습니다.
+
+| 단계 | `confirm` 의 원인 코드 | `failed` 의 원인 코드 |
+|---|---|---|
+| `find` | - | `NO_COMPUTERS` · `SEARCH_UNAVAILABLE` |
+| `login` | `HOST_KEY_UNKNOWN` · `LOGIN_REQUIRED` | `HOST_KEY_CHANGED` · `HOST_KEY_MISMATCH`(적은 지문과 다름) · `KEY_LOCKED`(키에 암호가 있음) · `LOGIN_DENIED`(비밀번호나 계정이 틀림) · `PASSWORD_PROMPT_UNAVAILABLE` · `KEY_NEEDS_MANUAL_SETUP`(상대가 비밀번호 로그인을 받지 않거나 Windows) · `KEY_NOT_CREATED` · `KEY_NOT_ADDED` · `KEY_NOT_ACCEPTED` |
+| `pbridge` | `PBRIDGE_MISSING` · `VERSION_MISMATCH`(상대가 낮음) · `DAEMON_OUTDATED` | `NODE_MISSING` · `NODE_TOO_OLD` · `INSTALL_FAILED` · `VERSION_MISMATCH`(이쪽이 낮음). 설치한 뒤에도 맞지 않으면 왼쪽의 코드 |
+| `register` | `NOT_REGISTERED` · `CONNECTION_FAILED`(등록했지만 연결되지 않음) | `REMOTE_NAME_TAKEN` · `REGISTERED_AS_OTHER_NAME` · `SAME_COMPUTER` · `PBRIDGE_NOT_READY` · `LOCAL_DAEMON_OUTDATED`, 8.4절의 코드 |
+| `ai` | - | `AI_LOGIN_REQUIRED` · `AI_NOT_INSTALLED` · `AI_NOT_READY` · `AI_CHECK_FAILED` · `PBRIDGE_NOT_READY` · `REMOTE_NOT_REGISTERED` · `REMOTE_NOT_ALLOWED` |
+| `login` 부터 모두 | - | `ADDRESS_NOT_FOUND` · `SSH_OFF`(연결을 거절함. 원격 로그인을 켜는 위치를 안내) · `UNREACHABLE` · `SSH_NOT_INSTALLED` · `SSH_FAILED`(그 밖. `details.ssh_error` 에 `ssh` 의 stderr) |
+
+`pbridge remote info` 는 `setup` 이 상대 컴퓨터에서 실행하는 내부 명령입니다. 연결 형식 · 판 · `home_id` 를 JSON 한 줄로 내고, `pbridged` 를 띄우거나 파일을 쓰지 않습니다. 이 명령이 없는 판(0.11.11 까지)은 원격 연결을 하지 못하는 판입니다. 상대의 명령은 로그인 셸에서 실행하고, 거기에 `pbridge` 가 없으면 대화형 셸의 `PATH` 를 씁니다. nvm 처럼 `.zshrc` · `.bashrc` 에서 `PATH` 를 정하는 도구로 설치한 `pbridge` 도 찾습니다. `remote add` 와 다시 연결할 때도 같습니다.

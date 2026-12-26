@@ -8,6 +8,8 @@ import { StringDecoder } from 'node:string_decoder'
 // shape changes in a way an older client or daemon cannot read. Clients fail explicitly on a value they
 // do not know; a daemon older than this field answers without it (read as 0).
 export const PROTOCOL_VERSION = 1;
+// 두 컴퓨터의 pbridged 를 잇는 연결(remote/link.mjs)의 형식. 값이 다르면 서로 연결하지 않는다
+export const LINK_VERSION = 1
 export const RUNTIMES = new Set(['cc', 'agy', 'codex', 'cli', 'custom']);
 export const ORIGINS = new Set(['spawned', 'attached']);
 export const EXEC_MODES = new Set(['headless', 'pane', 'interactive', 'external']);
