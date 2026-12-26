@@ -11,7 +11,8 @@
 **한 번 설치합니다** (Node.js 22.13 이상):
 
 ```bash
-npm install -g peer-bridge --allow-scripts=peer-bridge
+npm install -g peer-bridge
+pbridge skills install
 ```
 
 **그다음 평소처럼 말로 지시합니다.** Claude Code 에서의 예:
@@ -63,13 +64,12 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 
 ### 1단계 — 전역 설치 (최초 1회)
 ```bash
-npm install -g peer-bridge --allow-scripts=peer-bridge
+npm install -g peer-bridge
+pbridge skills install
 ```
-설치 시 `pbridge` CLI와 함께 AI 스킬(`~/.agents/skills`, `~/.claude/skills`, 그리고 폴더가 있을 경우 `~/.codex/skills`)이 **자동으로 등록**됩니다. *(기존 훅·설정 파일 무변경)*
+첫 번째 명령은 `pbridge` CLI를 설치하며 설치 스크립트를 실행하지 않습니다. 두 번째 명령은 `peer-bridge` AI 스킬을 `~/.agents/skills`, `~/.claude/skills`, 그리고 폴더가 있을 경우 `~/.codex/skills`에 씁니다. *(기존 훅·설정 파일 무변경)*
 
-*(npm 12 이상은 `--allow-scripts` 에 패키지 이름이 있을 때만 그 패키지의 `postinstall` 스크립트를 실행하고, `pnpm` · `bun` 은 실행하지 않습니다. 스킬이 설치되지 않았다면 `pbridge skills install` 을 한 번 실행해 주세요.)*
-
-*(설치는 그 설치의 `pbridge` 가 `PATH` 에서 처음 나오는 `pbridge` 일 때만 스킬을 씁니다. 그래서 `PATH` 에 없는 폴더에 `npm install -g --prefix <폴더>` 로 설치하면 기존 스킬 사본은 그대로 남습니다. npm 7 이상은 제거 스크립트를 실행하지 않으므로, 스킬을 지우려면 `npm uninstall -g peer-bridge` 전에 `pbridge skills uninstall` 을 실행해 주세요.)*
+*(패키지를 업그레이드한 뒤에는 `pbridge skills install` 을 다시 실행해 스킬을 새 판본에 맞춰 주세요. 스킬을 지우려면 `npm uninstall -g peer-bridge` 전에 `pbridge skills uninstall` 을 실행해 주세요. 패키지를 제거해도 스킬은 남습니다.)*
 
 ### 2단계 — 평소 쓰는 AI 프롬프트에 `peer-bridge`만 언급
 어느 프로젝트 폴더에서든 **Claude Code**, **Antigravity**, **Codex CLI**를 열고 자연어로 지시하세요:
@@ -158,7 +158,7 @@ If an AI cannot take work, use the next one in this list.
 
 ### 1. 설치 → 프롬프트 한 줄 → 자동 멀티 AI 교차 리뷰 (설정 0개)
 
-복잡한 CLI 플래그를 외우거나 `.mcp.json`을 편집할 필요가 없습니다. 프롬프트에 `peer-bridge`만 언급하면 자동 설치된 스킬이 작동해 데몬 실행, 프로젝트별 워커 스폰, 산출물 디스크 검증(`verifyArtifacts`), `cross-review` 승인 루프, 임시 워커 정리까지 한 번에 처리합니다.
+복잡한 CLI 플래그를 외우거나 `.mcp.json`을 편집할 필요가 없습니다. 프롬프트에 `peer-bridge`만 언급하면 설치한 스킬이 작동해 데몬 실행, 프로젝트별 워커 스폰, 산출물 디스크 검증(`verifyArtifacts`), `cross-review` 승인 루프, 임시 워커 정리까지 한 번에 처리합니다.
 
 ![설치 후 프롬프트 한 줄로 자동 교차 리뷰가 동작하는 화면](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/03-live-workflow-walkthrough.png)
 
@@ -247,7 +247,7 @@ npm start            # node src/main.mjs 와 같습니다
 | 비교 항목 | **`peer-bridge` (`pbridge`)** | 단일 CLI 내장 팀 *(Claude Agent Teams, Antigravity `/swarm`)* | MCP 기반 CLI 브릿지 *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` 세션 매니저 *(`Claude Squad`, `Agent Deck`)* | 풀스택 데스크톱 / 웹 ADE *(`Paseo`, `Superset`, `Overstory`)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
-| **초기 설정 난이도** | **`npm i -g` 1줄 (스킬 자동 설치, 설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
+| **초기 설정 난이도** | **`npm i -g` + `pbridge skills install` 2줄 (설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
 | **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex`) | **완전 지원(단일 모델 맹점 돌파)** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
 | **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **MCP 도구 스키마 없음** (각 CLI 의 스킬 목록에 스킬 이름 · 설명 1개, 스킬 본문은 필요할 때 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
 | **검증된 엔지니어링 워크플로우** | **`verifyArtifacts`(예상 파일이 디스크에 있는지 확인) + 다중 라운드 `cross-review` · `fanout-join` 내장** | 프롬프트 기반 조율 | 주로 동기식 / 읽기 전용 자문 | 없음 (인간 수동 조종) | 주로 읽기 전용 자문 / 칸반 보드 라우팅 |
@@ -290,7 +290,7 @@ npm start            # node src/main.mjs 와 같습니다
 ## 자주 묻는 질문 (FAQ)
 
 ### 사용하기 전에 `.mcp.json`이나 훅(hooks)을 따로 설정해야 하나요?
-아니요. `npm install -g peer-bridge --allow-scripts=peer-bridge` 실행 시 전역 AI 스킬 경로(`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge` 등)에 CLI 직결형 `SKILL.md`가 자동 설치됩니다. 별도 설정 없이 프롬프트에 `peer-bridge`만 언급하면 바로 동작합니다.
+아니요. `npm install -g peer-bridge` 다음에 `pbridge skills install` 을 실행하면 전역 AI 스킬 경로(`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge` 등)에 CLI 직결형 `SKILL.md`가 설치됩니다. 별도 설정 없이 프롬프트에 `peer-bridge`만 언급하면 바로 동작합니다.
 
 ### `pbridge tui` 독립 뷰어는 LLM API 토큰을 추가로 소비하나요?
 아니요. **토큰 소비는 `0`** 입니다. 로컬 브로커의 IPC 이벤트와 호스트 메타데이터 파일만 읽기 전용으로 조회합니다.

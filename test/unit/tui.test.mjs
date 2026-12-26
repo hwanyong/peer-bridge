@@ -687,7 +687,7 @@ test('Cross-platform Desktop OS config: Windows Named Pipes, POSIX sockets, and 
   assert.equal(fallbackBin, 'nonexistent-tool-xyz');
 });
 
-test('Zero-config global skill auto-installer: install, custom-skill protection, status, and uninstall', (t) => {
+test('Global skill installer: install, custom-skill protection, status, and uninstall', (t) => {
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pbridge-skills-test-'));
   t.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }));
 

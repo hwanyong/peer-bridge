@@ -142,6 +142,14 @@ Usage:
   process.stdout.write(help);
 }
 
+// npm install 은 스킬을 설치하지 않는다. 사본이 없거나 이 판과 다르면 다음에 실행할 명령을 알린다.
+// 인자 없는 pbridge 에서만 부른다. 그 호출에는 --json 이 올 수 없다
+function printSkillHint() {
+  const { skills } = getGlobalSkillsStatus()
+  const state = skills.every((s) => !s.installed) ? 'not installed' : skills.some((s) => s.current == false) ? 'outdated' : null
+  if (state) process.stdout.write(`\nThe peer-bridge AI skill is ${state}. Run "pbridge skills install".\n`)
+}
+
 function pad(str, len) {
   const s = String(str ?? '');
   return s.length >= len ? s.slice(0, len) : s + ' '.repeat(len - s.length);
@@ -163,6 +171,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (!cmd && Object.keys(flags).length == 0) {
     printHelp();
+    printSkillHint()
     return 0;
   }
 
@@ -182,7 +191,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           try {
             installGlobalSkills();
           } catch {
-            // best-effort fallback for package managers that skip postinstall
+            // 스킬 설치에 실패해도 daemon 은 시작한다
           }
         }
         if (flags.foreground) {

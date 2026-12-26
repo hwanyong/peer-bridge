@@ -11,7 +11,8 @@
 **Install once** (Node.js 22.13 or later):
 
 ```bash
-npm install -g peer-bridge --allow-scripts=peer-bridge
+npm install -g peer-bridge
+pbridge skills install
 ```
 
 **Then ask in plain language**, for example in Claude Code:
@@ -63,13 +64,12 @@ Requires **Node.js `>= 22.13.0`** (uses built-in `node:sqlite`, zero external np
 
 ### Step 1 — Install Once
 ```bash
-npm install -g peer-bridge --allow-scripts=peer-bridge
+npm install -g peer-bridge
+pbridge skills install
 ```
-That automatically installs both the `pbridge` CLI and the `peer-bridge` AI skill (`~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` when present). There are **zero config files to edit and zero hooks modified**.
+The first command installs the `pbridge` CLI and runs no install script. The second writes the `peer-bridge` AI skill into `~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills` when present. There are **zero config files to edit and zero hooks modified**.
 
-*(npm 12 and later run a package's `postinstall` script only when `--allow-scripts` names the package, and `pnpm` and `bun` skip it. If the skill was not installed, run `pbridge skills install` once.)*
-
-*(The install writes the skill only when its `pbridge` is the first `pbridge` on `PATH`, so `npm install -g --prefix <dir>` into a folder that is not on `PATH` leaves your skill copies as they are. npm 7 and later do not run uninstall scripts: to remove the skill, run `pbridge skills uninstall` before `npm uninstall -g peer-bridge`.)*
+*(Run `pbridge skills install` again after you upgrade, so that the skill matches the new version. To remove the skill, run `pbridge skills uninstall` before `npm uninstall -g peer-bridge`: uninstalling the package leaves the skill in place.)*
 
 ### Step 2 — Just Mention `peer-bridge` in Any AI Prompt
 Open **Claude Code**, **Antigravity**, or **Codex CLI** in any project and ask in plain language:
@@ -156,7 +156,7 @@ After the setup, prompts can stay short:
 
 ### 1. Install → Prompt → Automated Multi-Agent Cross-Review (Zero Config)
 
-You never need to memorize CLI flags or edit `.mcp.json`. Mention `peer-bridge` in your prompt and your agent activates the auto-installed skill to start `pbridged`, spawn project-scoped workers, verify disk artifacts (`verifyArtifacts`), run the `cross-review` loop, and archive ephemeral workers:
+You never need to memorize CLI flags or edit `.mcp.json`. Mention `peer-bridge` in your prompt and your agent activates the installed skill to start `pbridged`, spawn project-scoped workers, verify disk artifacts (`verifyArtifacts`), run the `cross-review` loop, and archive ephemeral workers:
 
 ```mermaid
 sequenceDiagram
@@ -236,7 +236,7 @@ Key releases: in a terminal that implements flags 1, 2 and 8 of the [kitty keybo
 
 ```mermaid
 flowchart LR
-    subgraph Clients["AI Coding Agents (Auto-Installed CLI Skill)"]
+    subgraph Clients["AI Coding Agents (Installed CLI Skill)"]
         CC["Claude Code (cc)"]
         AGY["Google Antigravity (agy)"]
         CDX["OpenAI Codex CLI (codex)"]
@@ -271,7 +271,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 | Capability | **`peer-bridge` (`pbridge`)** | Native Single-CLI Teams *(Claude Agent Teams, Antigravity `/swarm`)* | MCP-Based CLI Bridges *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` Session Switchers *(`Claude Squad`, `Agent Deck`)* | Full-Stack Desktop / Web ADEs *(`Paseo`, `Superset`, `Overstory`)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
-| **Setup Friction** | **`npm i -g` (1 command, auto-skill, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
+| **Setup Friction** | **`npm i -g` + `pbridge skills install` (2 commands, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
 | **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
 | **Idle Context / Schema Token Overhead** | **No MCP tool schemas** (one skill name and description in each CLI's skill list; the skill body loads on demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
 | **Verified Engineering Workflows** | **Built-in `verifyArtifacts` (expected files must exist on disk) + multi-round `cross-review` & `fanout-join`** | Prompt-only coordination | Mostly synchronous / read-only advice | None (manual human steering) | Mostly advisor / Kanban ticket routing |
@@ -314,7 +314,7 @@ The runners are GitHub's `macos-latest`, `ubuntu-latest` and `windows-latest` im
 ## Frequently Asked Questions (FAQ)
 
 ### Do I need to configure `.mcp.json` or hooks before using `peer-bridge`?
-No. `npm install -g peer-bridge --allow-scripts=peer-bridge` automatically installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
+No. Run `npm install -g peer-bridge`, then `pbridge skills install`. The second command installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
 
 ### Does the `pbridge tui` terminal viewer consume extra LLM API tokens?
 No. `pbridge tui` consumes **zero LLM tokens**. It subscribes to lightweight local IPC state events from `pbridged` and reads passive host session metadata files (`~/.claude/jobs/*/state.json`, `~/.claude/sessions/*.json`, `~/.gemini/antigravity-cli/conversation_summaries.db` + `presence/*.lock`, `~/.codex/sessions/**/*.jsonl`) directly via `node:fs` and `node:sqlite`.

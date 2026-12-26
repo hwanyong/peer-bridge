@@ -38,7 +38,6 @@
     "src/",
     "adapters/",
     "skills/",
-    "scripts/",
     "README.md",
     "README.ko.md",
     "LICENSE"
@@ -53,7 +52,6 @@
     ".": "./src/index.mjs"
   },
   "scripts": {
-    "postinstall": "node scripts/postinstall.mjs",
     "test": "node --test test/unit/*.test.mjs",
     "test:e2e": "node --test test/e2e/*.test.mjs",
     "release:check": "node tools/release-check.mjs",
