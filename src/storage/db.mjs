@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ensureHomeDir } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import { makeHandle, makeId, nowIso } from '../protocol.mjs';
+import fs from 'node:fs'
 import path from 'node:path';
 
 const SCHEMA_SQL = `
@@ -48,6 +49,12 @@ CREATE TABLE IF NOT EXISTS messages (
   status TEXT NOT NULL,
   error TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS message_senders (
+  msg_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  FOREIGN KEY (msg_id) REFERENCES messages(msg_id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at);
@@ -126,6 +133,20 @@ CREATE TABLE IF NOT EXISTS workflows (
 
 CREATE INDEX IF NOT EXISTS idx_workflows_status ON workflows(status, created_at);
 `;
+
+// 등록한 세션의 handle. pbridged 를 거치지 않는 card launch 가 자기를 실행한 세션의 이름을 읽는다. 파일을 만들거나 고치지 않고,
+// 읽지 못하면 null 이다
+export const readSessionHandle = (dbPath, sessionId) => {
+  if (!fs.existsSync(dbPath)) return null
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true })
+    const row = db.prepare('SELECT runtime, name FROM peers WHERE session_id = ? ORDER BY updated_at DESC LIMIT 1').get(sessionId)
+    db.close()
+    return row ? makeHandle(row) : null
+  } catch {
+    return null
+  }
+}
 
 function parseJsonSafe(raw, fallback = null) {
   if (!raw) return fallback;
@@ -451,6 +472,14 @@ export class StateDB {
     )
   }
 
+  // 그 peer 가 보낸 메시지를 받은 쪽의 to_peer_id. 루프 가드가 막은 메시지는 넣지 않는다
+  listRecipients(peerId) {
+    return this.db
+      .prepare("SELECT DISTINCT to_peer_id FROM messages WHERE from_peer_id = ? AND status != 'blocked'")
+      .all(peerId)
+      .map((row) => row.to_peer_id)
+  }
+
   // 등록한 컴퓨터로 보낼 메시지 가운데 그 상태인 것을 오래된 순서로 낸다. 그 메시지의 to_peer_id 는 runtime:name@컴퓨터 다.
   // 컴퓨터 이름에는 LIKE 의 와일드카드 글자(% · _)가 들어갈 수 없다(remote/registry.mjs 의 REMOTE_NAME)
   listRemoteMessages(remoteName, status) {
@@ -458,6 +487,15 @@ export class StateDB {
       .prepare('SELECT * FROM messages WHERE status = ? AND to_peer_id LIKE ? ORDER BY created_at ASC, rowid ASC')
       .all(status, `%:%@${remoteName}`)
       .map((row) => ({ ...row, reply_expected: Boolean(row.reply_expected) }))
+  }
+
+  // 보관한 답장을 보낸 세션(session/caller.mjs). 다시 연결해 보낼 때 그 세션의 caller 를 함께 보낸다
+  insertMessageSender(msgId, sessionId) {
+    this.db.prepare('INSERT OR REPLACE INTO message_senders (msg_id, session_id) VALUES (?, ?)').run(msgId, sessionId)
+  }
+
+  getMessageSender(msgId) {
+    return this.db.prepare('SELECT session_id FROM message_senders WHERE msg_id = ?').get(msgId)?.session_id ?? null
   }
 
   updateMessageStatus(msgId, status, error = null) {

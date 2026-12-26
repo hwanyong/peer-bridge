@@ -1,5 +1,5 @@
 // pane 모드가 Windows 에서 Windows Terminal 탭 안에 실행하는 프로세스(runtime/panes.mjs 의 startInWindowsTerminal).
-// node pane-host.mjs <spec 파일>. spec 파일(JSON: bin · args · cwd · pidFile)대로 CLI 를 이 콘솔에서 대화형으로 실행한다.
+// node pane-host.mjs <spec 파일>. spec 파일(JSON: bin · args · cwd · env · pidFile)대로 CLI 를 이 콘솔에서 대화형으로 실행한다.
 // wt.exe 는 ; 를 하위 명령 구분자로 읽으므로 CLI 인자를 wt 명령줄에 넣지 않고 이 파일로 넘긴다.
 // pidFile 에는 { hostPid, panePid } 또는 { error } 를 적는다. 그 파일은 읽는 쪽(panes.mjs)이 지운다. CLI 가 바로 끝나도
 // 읽는 쪽이 pid 를 받도록 이 프로세스는 지우지 않는다. CLI 가 끝나면 종료 코드 0 으로 나가 탭이 닫히게 한다
@@ -22,7 +22,7 @@ const writePidFile = (value) => {
 for (const signal of ['SIGINT', 'SIGBREAK']) process.on(signal, () => {})
 
 const target = resolveSpawnTarget(spec.bin, spec.args)
-const child = spawn(target.command, target.args, { cwd: spec.cwd, env: inheritedEnv(), stdio: 'inherit' })
+const child = spawn(target.command, target.args, { cwd: spec.cwd, env: { ...inheritedEnv(), ...spec.env }, stdio: 'inherit' })
 // 실행 파일이 없으면 'exit' 없이 'error' 만 온다. 탭이 닫히지 않도록 종료 코드 1 로 남겨 오류를 보이게 한다
 child.on('error', (err) => {
   process.stderr.write(`pbridge pane: ${spec.bin}: ${err.message}\n`)

@@ -2,6 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readOtherReaders } from '../runtime/file-access.mjs'
+import { readCaller, readTarget, sessionFromEnv } from '../session/caller.mjs'
+import { assertSessionAllowed, parseAllowFlag } from '../session/permission.mjs'
+import { readSessionHandle } from '../storage/db.mjs'
 import { CardUsageError, launchCard, stopCard, usage } from './service.mjs'
 import {
   cardsDir,
@@ -36,7 +39,7 @@ const RESUME_DEFAULT_PROMPT = 'Continue the task from where it stopped.'
 
 const LAUNCH_FLAGS = [
   'service', 'name', 'cwd', 'prompt-file', 'model', 'effort', 'provider', 'profile', 'resume', 'env-json', 'pass-env',
-  'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'on', 'json',
+  'between-turns', 'idle-poll', 'idle-timeout', 'between-turns-timeout', 'on', 'allow', 'json',
 ]
 const FLAGS_OF = {
   launch: LAUNCH_FLAGS,
@@ -142,7 +145,15 @@ const readPrompt = (file, resuming) => {
   return text
 }
 
-// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider · --profile(codex) · --on · --pass-env 를 더 받는다.
+const readAllowFlag = (flags) => {
+  try {
+    return parseAllowFlag(flags.allow)
+  } catch (err) {
+    throw usage(err.message)
+  }
+}
+
+// 계약 7절의 공통 인자에 pbridge 만 --service 와 --provider · --profile(codex) · --on · --pass-env · --allow 를 더 받는다.
 // --env-json 과 --pass-env 에 같은 이름이 있으면 --env-json 의 값이다
 const readRequest = (flags, flagValues) => {
   const resume = textFlag(flags, 'resume')
@@ -161,6 +172,7 @@ const readRequest = (flags, flagValues) => {
     idlePollSec: secondsFlag(flags, 'idle-poll', IDLE_POLL_DEFAULT_SEC),
     idleTimeoutSec: secondsFlag(flags, 'idle-timeout', IDLE_TIMEOUT_DEFAULT_SEC),
     betweenTurnsTimeoutSec: secondsFlag(flags, 'between-turns-timeout', BETWEEN_TURNS_TIMEOUT_DEFAULT_SEC),
+    allow: readAllowFlag(flags),
   }
 }
 
@@ -182,12 +194,22 @@ const remoteOf = (on, resume, dir) => {
   return previous.remote ?? null
 }
 
+// 이 명령을 실행한 세션. 등록한 컴퓨터의 카드에 대한 요청은 pbridged 가 같은 값을 읽는다(client/rpc.mjs)
+const ownCaller = (config) => readCaller(config, sessionFromEnv(), (id) => readSessionHandle(config.dbPath, id))
+
+const launchHere = async (request, config) => {
+  const caller = ownCaller(config)
+  assertSessionAllowed(caller, 'card.launch', request)
+  return launchCard(request, config, { caller })
+}
+
 const launch = async (flags, flagValues, config) => {
   const request = readRequest(flags, flagValues)
   const remote = remoteOf(textFlag(flags, 'on'), request.resume, cardsDir(config))
-  const { state, extra } = remote ? await (await remoteCli()).launchRemote(remote, request, config) : { state: await launchCard(request, config), extra: {} }
+  const { state, notice, extra = {} } = remote ? await (await remoteCli()).launchRemote(remote, request, config) : await launchHere(request, config)
   const { sessionId, shortId, transcriptPath } = state
   const launched = { sessionId, shortId, statePath: statePathOf(cardsDir(config), sessionId), transcriptPath, ...extra }
+  if (notice) process.stderr.write(`${notice}\n`)
   const unconfirmed = extra.confirmed == false ? ' unconfirmed' : ''
   process.stdout.write(flags.json ? `${JSON.stringify(launched)}\n` : `${sessionId} ${shortId}${unconfirmed}\n`)
   return 0
@@ -196,12 +218,17 @@ const launch = async (flags, flagValues, config) => {
 const printEntry = (entry, flags, format = contractEntry) =>
   process.stdout.write(flags.json ? `${JSON.stringify(format(entry), null, 2)}\n` : `${entry.shortId} ${entry.state} ${entry.exitReason ?? '-'}\n`)
 
+const stopHere = async (dir, card, config) => {
+  assertSessionAllowed(ownCaller(config), 'card.stop', {}, () => [readTarget(config, [card.sessionId])])
+  return stopCard(dir, card)
+}
+
 const stop = async (positionals, flags, config) => {
   const id = positionals[2]
   if (!id) throw usage('pbridge card stop <sessionId|shortId>')
   const dir = cardsDir(config)
   const card = findCard(dir, id)
-  const stopped = card.remote ? await (await remoteCli()).stopRemote(card, config) : await stopCard(dir, card)
+  const stopped = card.remote ? await (await remoteCli()).stopRemote(card, config) : await stopHere(dir, card, config)
   // 이 컴퓨터의 세션은 지금까지처럼 상태 파일의 내용을 그대로 낸다
   printEntry(stopped, flags, card.remote ? contractEntry : (entry) => entry)
   return 0
@@ -295,7 +322,9 @@ export const runCardCommand = async ({ cmd, positionals, flags, flagValues, conf
     if (sub == 'archive' || sub == 'unarchive') return archive(sub, positionals, flags, config)
     return list(flags, config)
   } catch (err) {
-    process.stderr.write(`Error: ${err.message}\n`)
+    // 세션의 제한 때문에 거절한 오류는 데몬을 거친 명령과 같이 코드를 적는다
+    const code = String(err.code).startsWith('SESSION_') ? `[${err.code}] ` : ''
+    process.stderr.write(`Error: ${code}${err.message}\n`)
     return err instanceof CardUsageError ? 2 : 1
   }
 }

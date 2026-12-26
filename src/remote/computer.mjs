@@ -24,13 +24,15 @@ const isQuietState = (state) => state == 'stopped' || state == 'rejected'
 export class RemoteComputer {
   // identity() 는 시작 줄에 넣을 이쪽의 home_id · boot_id 등이다
   // onLinked · onUnlinked 는 쓸 수 있는 연결이 생겼을 때와 없어졌을 때 불린다
-  constructor({ entry, broker, identity, onRequest, onLinked, onUnlinked }) {
+  // callerOf(id) 는 세션 id 로 상대에 보낼 caller 를 만든다
+  constructor({ entry, broker, identity, callerOf, onRequest, onLinked, onUnlinked }) {
     this.entry = entry
     this.onLinked = onLinked
     this.onUnlinked = onUnlinked
     this.broker = broker
     this.db = broker.db
     this.identity = identity
+    this.callerOf = callerOf
     this.exchange = new RequestExchange({ onRequest, onBye: () => this._handleBye() })
     this.link = null
     this.state = 'disconnected'
@@ -187,16 +189,17 @@ export class RemoteComputer {
     return new RpcError(code, `${message} (${detail}).`, data)
   }
 
+  // 아래 네 함수의 caller 는 상대에 보낼 모양이다(hub.outgoingCaller).
   // 상대의 메서드 하나를 실행한다. 로컬 클라이언트가 연결을 끊으면(ctx.signal) 상대의 실행도 취소한다
-  async call(method, params, { timeoutMs, ctx }) {
+  async call(method, params, { timeoutMs, ctx, caller }) {
     await this.ensureConnected()
-    return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe })
+    return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe, caller })
   }
 
   // 연결이 없으면 연결하고, deadline(ms)까지 응답을 기다린다. isDurable 은 exchange.mjs 의 것과 같다
-  async callWithin(method, params, { deadline, signal = null, isDurable = false }) {
+  async callWithin(method, params, { deadline, signal = null, isDurable = false, caller = null }) {
     await this.ensureConnected()
-    return this.exchange.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable })
+    return this.exchange.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable, caller })
   }
 
   // 지금 연결에만 보낸다. 그 연결이 끊기면 다시 보내지 않고 실패한다
@@ -218,9 +221,9 @@ export class RemoteComputer {
   // broker.sendMessage 의 전달 단계. 답장은 연결이 없으면 보관하고, 그 밖의 메시지는 이유와 함께 실패한다.
   // 상대가 받았는지 모르면 실패로 적지 않고 delivery_status 를 unknown 으로 낸다
   // waitsForTurn 이면 상대의 워커가 턴을 마칠 때까지(turnTimeoutMs) 응답을 기다린다
-  async deliver({ row, skipGuards, waitsForTurn, turnTimeoutMs, signal }) {
+  async deliver({ row, skipGuards, waitsForTurn, turnTimeoutMs, signal, caller }) {
     const isReply = this._isReply(row)
-    if (isReply && this.state != 'rejected' && (!this.link || this._queuedReplies().length > 0)) return this._queueReply(row)
+    if (isReply && this.state != 'rejected' && (!this.link || this._queuedReplies().length > 0)) return this._queueReply(row, caller)
     const message = {
       ...toRemoteMessage(this.broker, row, skipGuards),
       ...(waitsForTurn ? { await_delivery: true } : {}),
@@ -230,12 +233,12 @@ export class RemoteComputer {
     const deadline = Date.now() + (waitsForTurn ? turnMs : SEND_TIMEOUT_MS)
     try {
       await this.ensureConnected()
-      const receipt = await this.exchange.request('message.send', message, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable: true })
+      const receipt = await this.exchange.request('message.send', message, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable: true, caller })
       return this._recordReceipt(row, receipt)
     } catch (err) {
       const isUndecided = err.code == 'REMOTE_RESULT_UNKNOWN' || err.code == 'ABORTED'
       // 같은 msg_id 는 상대가 한 번만 받으므로 답장은 다시 보내도 된다
-      if (isReply && (isUndecided || err.code == 'REMOTE_UNREACHABLE')) return this._queueReply(row)
+      if (isReply && (isUndecided || err.code == 'REMOTE_UNREACHABLE')) return this._queueReply(row, caller)
       if (!isUndecided) {
         this._recordDelivery(row, 'failed', err.message)
         throw err
@@ -271,7 +274,8 @@ export class RemoteComputer {
     return this.db.listRemoteMessages(this.entry.name, 'queued')
   }
 
-  _queueReply(row) {
+  _queueReply(row, caller) {
+    if (caller) this.db.insertMessageSender(row.msg_id, caller.id)
     this.db.updateMessageStatus(row.msg_id, 'queued')
     this.db.insertDelivery({ msg_id: row.msg_id, peer_id: row.to_peer_id, channel: 'remote-queue', status: 'queued' })
     if (this.link) this._flushReplies()
@@ -313,7 +317,8 @@ export class RemoteComputer {
     // 이쪽 broker 의 반복 차단 검사를 이미 지난 메시지다
     const message = toRemoteMessage(this.broker, row, true)
     try {
-      const receipt = await this.exchange.request('message.send', message, { timeoutMs: SEND_TIMEOUT_MS, isDurable: true })
+      const caller = this.callerOf(this.db.getMessageSender(row.msg_id))
+      const receipt = await this.exchange.request('message.send', message, { timeoutMs: SEND_TIMEOUT_MS, isDurable: true, caller })
       if (!this.isStopped) this._recordReceipt(row, receipt)
       return true
     } catch (err) {

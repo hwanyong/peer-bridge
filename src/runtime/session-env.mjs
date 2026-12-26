@@ -7,6 +7,8 @@ export const SESSION_ENV_KEYS = [
   'CODEX_SESSION_ID',
   'ANTIGRAVITY_CONVERSATION_ID',
   'PBRIDGE_PEER_NAME',
+  // 띄우는 코드가 그 세션의 id 를 새로 넣는다(session/caller.mjs)
+  'PBRIDGE_SESSION',
   // vmq 의 차례를 가리키는 값. VM_QUEUE_DIR · VM_QUEUE_LEASE 같은 설정 값은 넘긴다
   'VM_QUEUE_OWNER',
   'VM_QUEUE_TICKET',

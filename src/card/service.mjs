@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { ensureHomeDir } from '../config.mjs'
 import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
 import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
+import { createChild, describeDropped, readPreviousSession } from '../session/caller.mjs'
+import { writeSession } from '../session/store.mjs'
+import { openPrivateFile } from '../storage/private-file.mjs'
 import {
   CARD_EXECUTOR,
   CARD_SCHEMA_VERSION,
@@ -20,7 +23,6 @@ import {
   logPathOf,
   newSessionId,
   observedState,
-  openCardFile,
   readState,
   shortIdOf,
   transcriptPathOf,
@@ -31,7 +33,7 @@ import {
 // 처리하는 pbridged(remote/cards.mjs)가 함께 쓴다.
 //
 // request: cli.mjs 가 인자에서 읽은 값. { service, name, cwd, model, effort, provider, profile, resume, prompt, env, betweenTurns,
-//   idlePollSec, idleTimeoutSec, betweenTurnsTimeoutSec }. 없는 값은 null 이다
+//   idlePollSec, idleTimeoutSec, betweenTurnsTimeoutSec, allow }. 없는 값은 null 이다
 
 // 인자 오류. pbridge card 의 종료 코드 2 다
 export class CardUsageError extends Error {}
@@ -124,10 +126,27 @@ export const newCardState = ({ dir, sessionId, request, service, previous }) => 
   betweenTurnsTimeoutSec: request.betweenTurnsTimeoutSec,
 })
 
-// 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태를 반환한다.
+// 이 카드 세션의 조상과 제한을 적는다(session/store.mjs). caller 는 띄우는 세션이고, home 은 다른 컴퓨터에 띄울 때 그 컴퓨터의 home_id 다.
+// 띄우는 세션에 없어 빠진 기능이 있으면 그것을 알리는 문장을, 없으면 null 을 낸다
+export const recordCardSession = (config, { sessionId, request, service, previous, caller, home = null }) => {
+  const { record, dropped } = createChild({
+    id: sessionId,
+    kind: 'card',
+    name: `${service}:${request.name}`,
+    caller,
+    allow: request.allow,
+    previous: previous && readPreviousSession(config, previous.sessionId),
+    home,
+  })
+  writeSession(config, record)
+  return describeDropped(record.name, dropped, caller?.name)
+}
+
+// 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
+// recordCardSession 의 문장이다.
 // 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
 // launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행한다
-export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false } = {}) => {
+export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, caller = null } = {}) => {
   const dir = cardsDir(config)
   const previous = readPrevious(dir, request)
   const service = checkRequest(request, previous)
@@ -150,7 +169,8 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     idleTimeoutSec: request.idleTimeoutSec,
     ...(launchedBy ? { launchedBy, hasRemoteBetweenTurns } : {}),
   })
-  const logFd = openCardFile(logPathOf(dir, id), 'a')
+  const notice = recordCardSession(config, { sessionId: id, request, service, previous, caller })
+  const logFd = openPrivateFile(logPathOf(dir, id), 'a')
   const child = spawn(process.execPath, [CLI_ENTRY, 'card', 'supervise', id], {
     cwd: request.cwd,
     detached: true,
@@ -180,7 +200,7 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
   }
   const state = await started()
   child.unref()
-  return state
+  return { state, notice }
 }
 
 // 상태 파일을 만들었지만 감독 프로세스가 아직 pid 를 적지 않은 세션. 이때 observedState 는 pid 가 없어 process_gone 으로 읽는다

@@ -27,11 +27,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const shellQuote = (arg) => `'${String(arg).replace(/'/g, `'\\''`)}'`
 
 // tmux 세션 pbridge 가 없으면 만들고, 있으면 창을 하나 더한다. tmuxSocket 이 있으면 그 이름의 tmux 서버(-L)를 쓴다
-export const spawnTmuxPane = async ({ tmuxBin, runtime, bin, args, cwd, name, tmuxSocket }) => {
+export const spawnTmuxPane = async ({ tmuxBin, runtime, bin, args, cwd, name, tmuxSocket, env = {} }) => {
   const socketArgs = tmuxSocket ? ['-L', tmuxSocket] : []
-  // 창의 env 는 tmux 서버의 것이고 서버는 다른 세션이 이미 시작했을 수 있다. 그래서 데몬이 아니라 창의 명령에서 지운다
+  // 창의 env 는 tmux 서버의 것이고 서버는 다른 세션이 이미 시작했을 수 있다. 그래서 데몬이 아니라 창의 명령에서 지우고, 이 창에 줄 env 를 적는다
   const unset = SESSION_ENV_KEYS.flatMap((key) => ['-u', key])
-  const cmdStr = ['env', ...unset, bin, ...args].map(shellQuote).join(' ')
+  const cmdStr = ['env', ...unset, ...Object.entries(env).map(([key, value]) => `${key}=${value}`), bin, ...args].map(shellQuote).join(' ')
   const hasSession = await execFileAsync(tmuxBin, [...socketArgs, 'has-session', '-t', TMUX_SESSION])
     .then(() => true)
     .catch(() => false)
@@ -60,13 +60,13 @@ const readPidFile = (file) => {
 
 // Windows Terminal 에 탭(placement 가 new-tab) 또는 분할 pane(split-pane)을 열고 그 안에서 pane-host.mjs 로 bin 을 실행한다.
 // waitForPid 이면 pane-host.mjs 가 적은 { hostPid, panePid } 를 기다려 반환한다
-export const startInWindowsTerminal = async ({ config, window, placement, bin, args, cwd, waitForPid = false }) => {
+export const startInWindowsTerminal = async ({ config, window, placement, bin, args, cwd, env = {}, waitForPid = false }) => {
   const dir = path.join(config.homeDir, 'panes')
   fs.mkdirSync(dir, { recursive: true })
   const id = randomUUID()
   const specFile = path.join(dir, `${id}.json`)
   const pidFile = waitForPid ? path.join(dir, `${id}.pid`) : null
-  fs.writeFileSync(specFile, JSON.stringify({ bin, args, cwd, pidFile }))
+  fs.writeFileSync(specFile, JSON.stringify({ bin, args, cwd, env, pidFile }))
   const wtArgs = ['-w', window, ...placement, '-d', cwd, config.nodeBin, PANE_HOST, specFile].map(escapeWtArg)
   const target = resolveSpawnTarget(config.wtBin, wtArgs)
   try {
@@ -91,14 +91,14 @@ export const startInWindowsTerminal = async ({ config, window, placement, bin, a
 // pane_id 가 wt: 로 시작하면 Windows Terminal 의 탭이다
 export const isWindowsTerminalPane = (paneId) => String(paneId || '').startsWith('wt:')
 
-// pane 을 연다. pane 은 RPC 응답에 내는 값이고 metadata 는 peer 의 metadata 에 합칠 값이다
-export const openPane = async ({ config, runtime, bin, args, cwd, name, tmuxSocket }) => {
+// pane 을 연다. env 는 그 pane 의 CLI 에 더할 값이다. pane 은 RPC 응답에 내는 값이고 metadata 는 peer 의 metadata 에 합칠 값이다
+export const openPane = async ({ config, runtime, bin, args, cwd, name, tmuxSocket, env }) => {
   if (process.platform != 'win32') {
-    const pane = await spawnTmuxPane({ tmuxBin: config.tmuxBin, runtime, bin, args, cwd, name, tmuxSocket })
+    const pane = await spawnTmuxPane({ tmuxBin: config.tmuxBin, runtime, bin, args, cwd, name, tmuxSocket, env })
     return { pane, metadata: { tmux_session: pane.tmuxSession, tmux_socket: pane.tmuxSocket } }
   }
   const placement = ['new-tab', '--title', `${runtime}-${name}`, '--suppressApplicationTitle']
-  const started = await startInWindowsTerminal({ config, window: WT_WINDOW, placement, bin, args, cwd, waitForPid: true })
+  const started = await startInWindowsTerminal({ config, window: WT_WINDOW, placement, bin, args, cwd, env, waitForPid: true })
   const paneId = `wt:${started.panePid}`
   return {
     pane: { paneId, window: WT_WINDOW },

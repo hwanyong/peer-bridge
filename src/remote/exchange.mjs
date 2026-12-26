@@ -7,6 +7,7 @@ import { RpcError, toRpcErrorFields } from '../protocol.mjs'
 //     다시 실행하지 않고 그 결과를 보낸다. 연결이 끊겨도 실행 중인 요청은 멈추지 않는다. UNKEPT_METHODS 의 결과는 끝나면 바로 버린다
 // 상대 pbridged 가 다시 시작했으면(boot_id 가 바뀌었다) 상대가 둔 결과도 없다. 이미 보낸 요청은 REMOTE_RESULT_UNKNOWN 으로
 // 끝내고, isDurable 인 것(DB 에 남는 msg_id 로 중복을 가리는 message.send)만 다시 보낸다
+// caller 는 요청한 세션이다(session/caller.mjs). 세션을 모르는 요청과 pbridged 가 스스로 보내는 요청에는 없다
 const RESULT_KEEP_MS = 10 * 60_000
 const PING_TIMEOUT_MS = 3000
 // 응답 뒤에도 link.push 로 이벤트가 이어지는 메서드. 끊기면 상대가 구독을 풀고, 다시 연결되면 이쪽이 다시 구독한다
@@ -14,6 +15,8 @@ const SUBSCRIBE_METHODS = ['channel.subscribe', 'monitor.subscribe']
 // 명령의 입출력을 나르는 메서드. 결과를 RESULT_KEEP_MS 동안 두면 출력의 크기만큼 메모리가 는다. 다시 온 요청은 순번(seq · offset)으로
 // 가린다(runtime/command-run.mjs)
 const UNKEPT_METHODS = ['exec.read', 'exec.write']
+
+const toFrame = ({ id, key, method, params, caller }) => ({ jsonrpc: '2.0', id, request_key: key, method, params, ...(caller ? { caller } : {}) })
 
 export class RequestExchange {
   // onRequest(method, params, ctx) 는 받은 요청을 실행한다. onBye(reason) 는 상대가 직접 멈춘다고 알렸을 때 불린다
@@ -40,7 +43,7 @@ export class RequestExchange {
       else this._transmit(request)
     }
     for (const [id, subscription] of this.subscriptions) {
-      link.send({ jsonrpc: '2.0', id, request_key: crypto.randomUUID(), method: subscription.method, params: subscription.params })
+      link.send(toFrame({ id, key: crypto.randomUUID(), ...subscription }))
     }
   }
 
@@ -79,13 +82,13 @@ export class RequestExchange {
     if (!this.link) return
     if (request.link && request.link !== this.link) return
     request.isSent = true
-    this.link.send({ jsonrpc: '2.0', id: request.id, request_key: request.key, method: request.method, params: request.params })
+    this.link.send(toFrame(request))
   }
 
   // 응답을 기다린다. 연결이 없으면 다시 연결될 때 보낸다. timeoutMs 안에 끝나지 않으면, 보낸 요청은 REMOTE_RESULT_UNKNOWN 이고
   // 보내지 못한 요청은 REMOTE_UNREACHABLE 이다. link 를 주면 그 연결에만 보내고 그 연결이 끊기면 실패한다.
   // 구독 메서드면 응답 뒤에 구독을 푸는 함수를 onSubscribed 에 넘긴다
-  request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null }) {
+  request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null, caller = null }) {
     return new Promise((resolve, reject) => {
       const id = this.nextId++
       const finish = (settle, value) => {
@@ -99,6 +102,7 @@ export class RequestExchange {
         key: crypto.randomUUID(),
         method,
         params,
+        caller,
         link,
         isDurable,
         isSent: false,
@@ -106,7 +110,7 @@ export class RequestExchange {
         succeed: (result) => {
           finish(resolve, result)
           if (!onSubscribed || !SUBSCRIBE_METHODS.includes(method)) return
-          this.subscriptions.set(id, { method, params, onPush })
+          this.subscriptions.set(id, { method, params, caller, onPush })
           onSubscribed(() => this.cancel(id))
         },
         fail: (err) => finish(reject, err),
@@ -162,15 +166,15 @@ export class RequestExchange {
     request.succeed(msg.result)
   }
 
-  async _answer(link, { id, request_key: key, method, params }) {
-    const run = this.runs.get(key) || this._run(link, { id, key, method, params: params || {} })
+  async _answer(link, { id, request_key: key, method, params, caller }) {
+    const run = this.runs.get(key) || this._run(link, { id, key, method, params: params || {}, caller })
     this.activeRuns.set(id, run)
     const outcome = await run.outcome
     if (!run.isSubscription && this.activeRuns.get(id) === run) this.activeRuns.delete(id)
     link.send({ jsonrpc: '2.0', id, ...outcome })
   }
 
-  _run(link, { id, key, method, params }) {
+  _run(link, { id, key, method, params, caller }) {
     const controller = new AbortController()
     const unsubscribes = []
     const isSubscription = SUBSCRIBE_METHODS.includes(method)
@@ -185,6 +189,7 @@ export class RequestExchange {
     const execute = async () => {
       try {
         const result = await this.onRequest(method, params, {
+          caller,
           signal: controller.signal,
           push: (event) => link.send({ jsonrpc: '2.0', method: 'link.push', params: { id, event } }),
           onUnsubscribe: (unsubscribe) => unsubscribes.push(unsubscribe),

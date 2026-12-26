@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process';
+import { codexSessionArgs } from '../adapters/codex/session-args.mjs'
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
 import { terminateChild } from './processes.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs';
@@ -400,7 +401,16 @@ export class CodexExecWorker extends EventEmitter {
     this.emit('model_info', info)
   }
 
-  _buildArgs() {
+  // 이 워커의 세션 id 를 codex 의 셸 명령과 MCP 서버에 넘기는 인자. 등록된 MCP 서버가 바뀔 수 있어 턴마다 만든다
+  async _sessionArgs() {
+    const session = this.env.PBRIDGE_SESSION
+    if (!session) return []
+    const { args, problem } = await codexSessionArgs({ bin: this.bin, session, profile: this.profile, cwd: this.cwd, env: this.env })
+    if (problem) this.emit('stderr', problem)
+    return args
+  }
+
+  _buildArgs(sessionArgs) {
     if (!this.sessionId) {
       const args = [
         'exec',
@@ -418,7 +428,7 @@ export class CodexExecWorker extends EventEmitter {
       } else {
         args.push('-s', this.sandboxMode);
       }
-      args.push(...this._writableRootArgs(), ...this._networkArgs())
+      args.push(...this._writableRootArgs(), ...this._networkArgs(), ...sessionArgs)
       if (this.model) args.push('-m', this.model);
       if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
       if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
@@ -429,7 +439,7 @@ export class CodexExecWorker extends EventEmitter {
     if (this.sandboxMode === 'danger-full-access') {
       args.push('--dangerously-bypass-approvals-and-sandbox');
     }
-    args.push(...this._writableRootArgs(), ...this._networkArgs())
+    args.push(...this._writableRootArgs(), ...this._networkArgs(), ...sessionArgs)
     if (this.model) args.push('-m', this.model);
     if (this.effort) args.push('-c', `model_reasoning_effort=${this.effort}`);
     if (this.modelProvider) args.push('-c', `model_provider=${this.modelProvider}`);
@@ -443,7 +453,8 @@ export class CodexExecWorker extends EventEmitter {
         throw new Error('codex worker is closed');
       }
       this.emit('turn_start', { content });
-      const args = this._buildArgs();
+      const args = this._buildArgs(await this._sessionArgs())
+      if (this.closed) throw new Error('codex worker stopped')
       return new Promise((resolve, reject) => {
         const proc = spawnPortable(this.bin, args, {
           cwd: this.cwd,

@@ -2,11 +2,10 @@ import { callRpc, startDaemonDetached } from '../client/rpc.mjs'
 import { getConfig } from '../config.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
-import { CAPABILITIES } from './access.mjs'
 import { ADD_TIMEOUT_MS } from './hub.mjs'
 
 // pbridge remote … 와, 다른 명령의 --on <컴퓨터>
-const USAGE = `Usage: pbridge remote find | setup <name> <ssh-destination> | add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | mode <name> [full | allowlist <${CAPABILITIES.join('|')}>[,...]] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
+const USAGE = `Usage: pbridge remote find | setup <name> <ssh-destination> | add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
 
 // 연결을 거는 시간(computer.mjs 의 DIAL_TIMEOUT_MS)과 응답이 돌아오는 시간의 여유
 const CALL_MARGIN_MS = 20_000
@@ -19,18 +18,11 @@ const parseCommandFlag = (value) => {
   }
 }
 
-const modeLabel = ({ mode, allow }) => (allow ? `${mode} ${allow.join(',')}` : mode)
-
-// 등록한 컴퓨터가 이쪽에 할 수 있는 일
-const describeMode = (name, access) =>
-  access.allow ? `Through pbridge, ${name} may do only this here: ${access.allow.join(', ')} (${modeLabel(access)}).` : `Through pbridge, ${name} may do anything here (${modeLabel(access)}).`
-
-const describeRemote = ({ name, state, mode, allow, last_connected_at: lastConnectedAt, last_error: lastError, queued_replies: queuedReplies, can_dial: canDial }) =>
+const describeRemote = ({ name, state, last_connected_at: lastConnectedAt, last_error: lastError, queued_replies: queuedReplies, can_dial: canDial }) =>
   [
     name.padEnd(20),
     state.padEnd(13),
     canDial ? 'connects from here  ' : 'connects from there ',
-    `mode=${modeLabel({ mode, allow }).replace(' ', ':')}`,
     `last=${lastConnectedAt || '-'}`,
     ...(queuedReplies ? [`queued_replies=${queuedReplies}`] : []),
     ...(lastError ? [`error=${lastError}`] : []),
@@ -45,10 +37,7 @@ const COMMANDS = {
     if (!name || (!destination && !command)) throw new Error(USAGE)
     const selfName = typeof flags.as == 'string' ? flags.as : undefined
     const result = await call('remote.add', { name, self_name: selfName, destination, command }, ADD_TIMEOUT_MS)
-    const { remote } = result
-    // 전에 정한 모드는 다시 등록해도 남는다. 상대가 이쪽에 정한 모드는 알 수 없다
-    const kept = remote.mode == 'full' ? '' : ` ${describeMode(name, remote)}`
-    return { result, text: `Registered ${name}. Both computers can now run anything on each other through pbridge, except where "pbridge remote mode" limits it.${kept}` }
+    return { result, text: `Registered ${name}. Both computers can now run anything on each other through pbridge.` }
   },
   list: async ({ call }) => {
     const result = await call('remote.list')
@@ -64,12 +53,6 @@ const COMMANDS = {
     if (!name || Boolean(local) != Boolean(remote)) throw new Error(USAGE)
     const result = await call('remote.map', { name, local: local && normalizeProjectPath(local), remote, clear: Boolean(flags.clear) })
     return { result, text: describePaths(result.paths) }
-  },
-  mode: async ({ args: [name, mode, allow, ...rest], call }) => {
-    if (!name || rest.length > 0) throw new Error(USAGE)
-    const names = allow?.split(',').map((item) => item.trim()).filter(Boolean)
-    const result = await call('remote.mode', { name, mode, allow: names })
-    return { result, text: describeMode(name, result) }
   },
 }
 

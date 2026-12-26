@@ -3,17 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { ensureHomeDir } from '../config.mjs'
 import { RpcError } from '../protocol.mjs'
-import { FULL_ACCESS } from './access.mjs'
+import { writePrivateJson } from '../storage/private-file.mjs'
 
 // 등록한 컴퓨터의 목록 파일 <PBRIDGE_HOME>/remotes.json 을 읽고 쓴다. 쓰는 프로세스는 pbridged 하나다.
 // 항목: name(이쪽이 부르는 이름) · self_name(상대가 이쪽을 부르는 이름) · home_id(상대 PBRIDGE_HOME 의 UUID) · host_id · platform ·
 //   key 또는 key_sha256 · connect({ argv } 또는 null) · paths([{ local, remote }]) · added_at
 // 등록 명령을 실행한 쪽은 연결 키(key)와 connect 를 갖고, 연결을 받기만 하는 쪽은 key_sha256 만 갖는다.
-// modes: home_id → 그 컴퓨터가 이쪽에 할 수 있는 일(access.mjs). full 이면 적지 않는다. 등록을 풀어도 남겨, 상대가 등록을 풀고 다시
-//   등록하는 것으로 full 이 되지 않게 한다
 // 같은 상대인지는 home_id 로 판정한다. 기계 id(host_id)는 한 컴퓨터의 두 PBRIDGE_HOME 에서 같다
 const SCHEMA_VERSION = 1
-const FILE_MODE = 0o600
 
 // 주소 runtime:name@<컴퓨터> 의 뒷부분이 되는 이름
 export const REMOTE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
@@ -60,17 +57,11 @@ export class RemoteRegistry {
     const saved = fs.existsSync(config.remotesPath) ? JSON.parse(fs.readFileSync(config.remotesPath, 'utf8')) : {}
     this.homeId = saved.self?.home_id || null
     this.entries = saved.remotes || []
-    this.modes = saved.modes || {}
   }
 
-  // 읽는 쪽이 쓰다 만 파일을 보지 않게 임시 파일에 쓰고 rename 한다
   _save() {
     ensureHomeDir(this.config.homeDir)
-    const file = this.config.remotesPath
-    const tmp = `${file}.${process.pid}.tmp`
-    const data = { schema_version: SCHEMA_VERSION, self: { home_id: this.homeId }, remotes: this.entries, modes: this.modes }
-    fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: FILE_MODE })
-    fs.renameSync(tmp, file)
+    writePrivateJson(this.config.remotesPath, { schema_version: SCHEMA_VERSION, self: { home_id: this.homeId }, remotes: this.entries })
   }
 
   // 이 PBRIDGE_HOME 의 UUID. 처음 등록하거나 처음 연결을 받을 때 만든다
@@ -120,16 +111,6 @@ export class RemoteRegistry {
     this.entries = this.entries.map((entry) => (entry.home_id == homeId ? { ...entry, paths } : entry))
     this._save()
     return this.byHome(homeId)
-  }
-
-  accessOf(homeId) {
-    return Object.hasOwn(this.modes, homeId) ? this.modes[homeId] : FULL_ACCESS
-  }
-
-  setAccess(homeId, access) {
-    const { [homeId]: previous, ...others } = this.modes
-    this.modes = access.mode == 'full' ? others : { ...others, [homeId]: access }
-    this._save()
   }
 }
 

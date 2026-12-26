@@ -27,6 +27,7 @@ import {
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
 import { runCardCommand } from '../card/cli.mjs';
+import { parseAllowFlag } from '../session/permission.mjs'
 import { readPreferences, savePreferences } from '../preferences.mjs';
 import { PACKAGE_VERSION } from '../version.mjs';
 
@@ -129,7 +130,7 @@ Usage:
   pbridge daemon start [--foreground] | status | stop
   pbridge peers [--runtime cc|agy|codex|custom] [--cwd <dir>] [--all] [--offline] [--native] [--json]
   pbridge register <runtime> --name <name> [--session <id>] [--origin attached|spawned] [--cwd <dir>] [--json]
-  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [-p "<prompt>"] [--no-wait] [--json]
+  pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--no-mcp] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <message|run|exec|stop>[,...]|none|all] [-p "<prompt>"] [--no-wait] [--json]
   pbridge close <target> [--graceful | --archive | --delete | --detach] [--force] [--reason "<text>"] [--json]
   pbridge send <to> "<message>" [--from <peer>] [--thread <id>] [--no-reply] [--max-hops <n>] [--wait-reply [--timeout <s>]] [--json]
   pbridge poll (--session <id> | --target <handle>) [--json]
@@ -144,7 +145,6 @@ Usage:
   pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|pbridge|register|ai] [--check] [--host-key <fingerprint>] [--approve <key|install|register>[,...]] [--json]   (checks each step of connecting a computer and does what is missing after you confirm it; safe to run again)
   pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
   pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
-  pbridge remote mode <name> [full | allowlist <message|list|run|exec|stop|logs>[,...]] [--json]   (what that computer may do on this one; full by default)
   pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]   (run one command there without a shell; --home, inside a card session: on the computer that started it, in the card's folder)
   pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop ... --on <name>   (run it on a registered computer; send to its peers as <runtime>:<peer>@<name>)
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
@@ -154,7 +154,7 @@ Usage:
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge preferences [show] [--json] | save [--file <path>] [--json]   (save reads stdin without --file)
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
-  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--json]
+  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--allow <message|run|exec|stop>[,...]|none|all] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow] | wait <sessionId|shortId> [--timeout <s>] [--json]
   pbridge card archive|unarchive <sessionId|shortId> [--json]
   pbridge cards [--all] [--json]
@@ -333,7 +333,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
     if (cmd === 'spawn') {
       const runtime = positionals[1] || flags.runtime;
-      const res = await rpc(
+      const { notice, ...res } = await rpc(
         'peer.spawn',
         {
           runtime,
@@ -349,6 +349,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           effort: typeof flags.effort == 'string' ? flags.effort : undefined,
           mode: flags.mode || 'headless',
           initial_prompt: flags.p || flags.prompt || undefined,
+          allow: parseAllowFlag(flags.allow) ?? undefined,
           await_initial: !flags['no-wait'],
           spawned_by: flags.from || undefined,
           mock: Boolean(flags.mock),
@@ -359,6 +360,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         },
         { timeoutMs: 240_000 },
       );
+      if (notice) process.stderr.write(`${notice}\n`)
       if (asJson) {
         printJson(res);
       } else {

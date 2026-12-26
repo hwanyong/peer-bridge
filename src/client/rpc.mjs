@@ -6,10 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { ensureHomeDir, getConfig, isProcessAlive } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 import { requestTermination } from '../runtime/processes.mjs';
+import { sessionFromEnv } from '../session/caller.mjs'
 import { isSshSession, startInLoginSession } from './login-session.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
+
+// 요청 하나. session 은 이 프로세스를 실행한 세션의 id 이고, pbridged 가 그 세션이 할 수 있는 일을 확인하는 데 쓴다(session/caller.mjs).
+// 사용자의 터미널처럼 세션이 없으면 넣지 않는다
+const encodeRequest = (id, method, params) => {
+  const session = sessionFromEnv()
+  return encodeFrame({ jsonrpc: '2.0', id, method, params, ...(session ? { session } : {}) })
+}
 
 export function callRpc(method, params = {}, options = {}) {
   const config = getConfig(options.config || {});
@@ -53,7 +61,7 @@ export function callRpc(method, params = {}, options = {}) {
     })
 
     socket.on('connect', () => {
-      socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }));
+      socket.write(encodeRequest(id, method, params));
     });
 
     socket.on(
@@ -105,7 +113,7 @@ export const openRpcSession = (config) => {
         if (socket.destroyed) return reject(new RpcError('DAEMON_UNREACHABLE', 'pbridged closed the connection.'))
         const id = ids.next++
         pending.set(id, { resolve, reject })
-        socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }))
+        socket.write(encodeRequest(id, method, params))
       }),
     close: () => socket.destroy(),
   }
@@ -141,7 +149,7 @@ const subscribeStream = (method, params, onPush, options) => {
       onDisconnect?.()
     })
     socket.on('connect', () => {
-      socket.write(encodeFrame({ jsonrpc: '2.0', id, method, params }))
+      socket.write(encodeRequest(id, method, params))
     })
     socket.on(
       'data',
@@ -225,7 +233,9 @@ export async function startDaemonDetached(options = {}) {
   }
 
   ensureHomeDir(config.homeDir);
-  const env = { ...process.env, PBRIDGE_HOME: config.homeDir, PBRIDGE_CLAUDE_DIR: config.claudeDir, PBRIDGE_CODEX_DIR: config.codexDir }
+  // pbridged 는 자기를 시작한 세션이 아니다. 이 값을 남기면 pbridged 가 띄운 프로세스의 요청이 그 세션의 요청이 된다
+  const { PBRIDGE_SESSION: _startedBy, ...inherited } = process.env
+  const env = { ...inherited, PBRIDGE_HOME: config.homeDir, PBRIDGE_CLAUDE_DIR: config.claudeDir, PBRIDGE_CODEX_DIR: config.codexDir }
   const isStarted = isSshSession() && (await startInLoginSession({ config, env, waitUntilRunning: () => waitUntilRunning(config) }))
   if (!isStarted) spawnDaemon(config, env)
   if (isStarted || (await waitUntilRunning(config))) return callRpc('daemon.status', {}, { config, timeoutMs: 3000 })
@@ -236,7 +246,10 @@ export async function startDaemonDetached(options = {}) {
 export async function stopDaemon(options = {}) {
   const config = getConfig(options.config || {});
   if (await isDaemonRunning({ config })) {
-    await callRpc('daemon.shutdown', {}, { config, timeoutMs: 3000 }).catch(() => {});
+    await callRpc('daemon.shutdown', {}, { config, timeoutMs: 3000 }).catch((err) => {
+      // 이 세션은 pbridged 를 멈출 수 없다. 아래의 종료 요청으로 이어지면 거절해도 멈춘다
+      if (['SESSION_NOT_ALLOWED', 'SESSION_RECORD_UNREADABLE', 'INVALID_PARAMS'].includes(err.code)) throw err
+    });
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       if (!(await isDaemonRunning({ config }))) return { stopped: true };

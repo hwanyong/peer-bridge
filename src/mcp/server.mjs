@@ -6,6 +6,7 @@ import {
   subscribeChannel,
 } from '../client/rpc.mjs';
 import { getConfig } from '../config.mjs';
+import { CAPABILITIES } from '../session/permission.mjs'
 
 const SERVER_VERSION = '0.4.0';
 
@@ -123,6 +124,11 @@ const MCP_TOOLS = [
         auto_close_on_finish: {
           type: 'boolean',
           description: 'Automatically close the worker after completing its task.',
+        },
+        allow: {
+          type: 'array',
+          items: { type: 'string', enum: CAPABILITIES },
+          description: 'Only when the user asked to limit this session: what it, and the sessions it starts, may do through peer-bridge. [] allows only reports and questions to the sessions above it. Omit it to give the new session what you may do.',
         },
       },
       required: ['runtime', 'name'],
@@ -490,6 +496,7 @@ export function startMcpServer(options = {}) {
             initial_prompt: args.initial_prompt || undefined,
             mode: args.mode || 'headless',
             auto_close_on_finish: Boolean(args.auto_close_on_finish),
+            allow: args.allow,
             spawned_by: registeredPeer?.handle || defaultFrom,
           },
           { config },

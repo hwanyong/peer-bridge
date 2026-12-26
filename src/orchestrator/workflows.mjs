@@ -25,7 +25,7 @@ export class WorkflowOrchestrator {
     this.broker = broker;
   }
 
-  async _resolveOrSpawnParticipant(spec, { workflowId, defaultRole, cwd, spawnedPeers }) {
+  async _resolveOrSpawnParticipant(spec, { workflowId, defaultRole, cwd, spawnedPeers, caller }) {
     if (!spec) {
       throw new RpcError('INVALID_PARAMS', `Missing participant spec for "${defaultRole}"`);
     }
@@ -48,9 +48,29 @@ export class WorkflowOrchestrator {
       cwd: spawnSpec.cwd || cwd || process.cwd(),
       spawned_by: `workflow:${workflowId}`,
       initial_prompt: undefined,
-    });
+    }, { caller });
     spawnedPeers.push(res.peer.peer_id);
     return { handle: res.peer.handle, peerId: res.peer.peer_id, spawned: true };
+  }
+
+  // 참가자의 주소 목록. 새 세션을 띄우는 참가자가 있으면 null
+  participantAddresses(params) {
+    const addressOf = (spec) => (typeof spec == 'string' ? spec : (spec?.to && !spec.spawn && spec.to) || null)
+    const tasks = params.tasks ?? params.workers ?? []
+    const addresses =
+      String(params.template).toLowerCase() == 'cross-review'
+        ? [addressOf(params.author), addressOf(params.reviewer)]
+        : [
+            ...(Array.isArray(tasks) ? tasks : []).map((item) => item?.to || item?.target || null),
+            ...(params.join_to ? [addressOf(params.join_to)] : []),
+            ...(params.join_spawn && !params.join_to ? [null] : []),
+          ]
+    return addresses.every(Boolean) ? addresses : null
+  }
+
+  // 작업을 맡기는 쪽의 이름. 제한된 세션이 시작했으면 coordinator 에 적은 이름 대신 그 세션이다
+  _delegator(workflowId, params, caller) {
+    return this.broker.limitedSender(caller) || params.coordinator || { runtime: 'cli', name: `workflow:${workflowId}` }
   }
 
   async _cleanupSpawnedPeers(spawnedPeers, { autoClose }) {
@@ -86,7 +106,7 @@ export class WorkflowOrchestrator {
     }
   }
 
-  async _executeCrossReview(workflowId, params) {
+  async _executeCrossReview(workflowId, params, caller) {
     const cwd = params.cwd || process.cwd();
     const maxRounds = Math.max(1, Math.min(5, Number(params.max_rounds ?? 2)));
     const expectedArtifacts = Array.isArray(params.expected_artifacts) ? params.expected_artifacts : [];
@@ -108,12 +128,14 @@ export class WorkflowOrchestrator {
         defaultRole: 'author',
         cwd,
         spawnedPeers,
+        caller,
       });
       const reviewer = await this._resolveOrSpawnParticipant(params.reviewer, {
         workflowId,
         defaultRole: 'reviewer',
         cwd,
         spawnedPeers,
+        caller,
       });
 
       this.broker.db.updateWorkflow(workflowId, {
@@ -122,7 +144,7 @@ export class WorkflowOrchestrator {
 
       const draftTask = await this.broker.delegateTask({
         to: author.handle,
-        from: params.coordinator || { runtime: 'cli', name: `workflow:${workflowId}` },
+        from: this._delegator(workflowId, params, caller),
         title: params.name || 'Cross-Review Draft',
         prompt: taskPrompt,
         expected_artifacts: expectedArtifacts,
@@ -268,7 +290,7 @@ export class WorkflowOrchestrator {
     }
   }
 
-  async _executeFanoutJoin(workflowId, params) {
+  async _executeFanoutJoin(workflowId, params, caller) {
     const cwd = params.cwd || process.cwd();
     const rawTasks = Array.isArray(params.tasks)
       ? params.tasks
@@ -294,7 +316,7 @@ export class WorkflowOrchestrator {
         const label = item.label || `worker-${i + 1}`;
         const participant = await this._resolveOrSpawnParticipant(
           item.to ? item.to : item.spawn ? { spawn: item.spawn } : null,
-          { workflowId, defaultRole: label, cwd: item.cwd || cwd, spawnedPeers },
+          { workflowId, defaultRole: label, cwd: item.cwd || cwd, spawnedPeers, caller },
         );
         prepared.push({ index: i, label, participant, item });
       }
@@ -311,7 +333,7 @@ export class WorkflowOrchestrator {
         prepared.map(async ({ label, participant, item }) => {
           const t = await this.broker.delegateTask({
             to: participant.handle,
-            from: params.coordinator || { runtime: 'cli', name: `workflow:${workflowId}` },
+            from: this._delegator(workflowId, params, caller),
             title: item.title || `${params.name || 'Fan-out'}: ${label}`,
             prompt: item.prompt,
             expected_artifacts: item.expected_artifacts || [],
@@ -371,6 +393,7 @@ export class WorkflowOrchestrator {
           defaultRole: 'join',
           cwd,
           spawnedPeers,
+          caller,
         });
         this.broker.db.updateWorkflow(workflowId, {
           state: { phase: 'join', join_peer: joinPeer.handle, succeeded: succeededCount, failed: failedCount },
@@ -389,7 +412,7 @@ export class WorkflowOrchestrator {
 
         const joinTask = await this.broker.delegateTask({
           to: joinPeer.handle,
-          from: params.coordinator || { runtime: 'cli', name: `workflow:${workflowId}` },
+          from: this._delegator(workflowId, params, caller),
           title: `${params.name || 'Fan-out'} Join Synthesis`,
           prompt: joinPrompt,
           expected_artifacts: params.join_expected_artifacts || [],
@@ -456,7 +479,8 @@ export class WorkflowOrchestrator {
     }
   }
 
-  async runWorkflow(params = {}) {
+  // caller 는 시작한 세션이다. spec 의 started_by 에 적어 나중에 그 세션이나 그 조상이 취소할 수 있게 한다
+  async runWorkflow({ started_by: _given, ...params } = {}, { caller = null } = {}) {
     const template = String(params.template || '').toLowerCase();
     if (!WORKFLOW_TEMPLATES.has(template)) {
       throw new RpcError(
@@ -472,15 +496,15 @@ export class WorkflowOrchestrator {
       name: params.name || template,
       status: 'running',
       coordinator_handle: params.coordinator || null,
-      spec: params,
+      spec: caller ? { ...params, started_by: { id: caller.id, parents: caller.parents } } : params,
       state: { phase: 'starting' },
     });
 
     const execute = async () => {
       const done =
         template === 'cross-review'
-          ? await this._executeCrossReview(workflowId, params)
-          : await this._executeFanoutJoin(workflowId, params);
+          ? await this._executeCrossReview(workflowId, params, caller)
+          : await this._executeFanoutJoin(workflowId, params, caller);
       this.broker._resolveWorkflowWaiters(workflowId, done);
       return done;
     };

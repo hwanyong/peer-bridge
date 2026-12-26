@@ -1173,6 +1173,9 @@ export function normalizeBrokerPeer(peer) {
     model: peer.model || null,
     effort: typeof meta.effort === 'string' ? meta.effort : null,
     open_command: registeredOpenCommand(meta),
+    // 조상 목록과 제한(daemon/broker.mjs 의 _relationsOf). 데이터베이스를 직접 읽은 행에는 없다
+    parents: peer.parents ?? [],
+    allow: peer.allow ?? null,
     summary,
     updated_ms: toEpochMs(peer.updated_at || peer.created_at, Date.now()),
     source: 'broker',

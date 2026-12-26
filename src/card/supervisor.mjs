@@ -1,6 +1,7 @@
 import { callRpc } from '../client/rpc.mjs'
 import { createHeadlessWorker } from '../runtime/workers.mjs'
 import { SESSION_ENV_KEYS } from '../runtime/session-env.mjs'
+import { readSession } from '../session/store.mjs'
 import { betweenTurnsFailure, runBetweenTurns } from './between-turns.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
 
@@ -76,6 +77,9 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   for (const key of SESSION_ENV_KEYS) if (payload.env?.[key] == null) delete process.env[key]
   process.env.UK_SESSION_ID = sessionId
   process.env.UK_EXECUTOR = CARD_EXECUTOR
+  // 이 세션 안의 pbridge 가 자기 세션을 알리는 값(session/caller.mjs)
+  process.env.PBRIDGE_SESSION = sessionId
+  const allow = readSession(config, sessionId)?.allow ?? null
 
   const worker = createHeadlessWorker({
     runtime: state.service,
@@ -86,8 +90,9 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     effort: state.effort,
     modelProvider: state.provider,
     profile: state.profile ?? null,
-    // 다른 컴퓨터가 띄운 codex 세션은 pbridged 의 소켓에 연결해야 pbridge remote exec --home 을 쓴다(2026-12-26 결정)
-    hasNetworkAccess: Boolean(state.launchedBy),
+    // 다른 컴퓨터가 띄운 codex 세션은 pbridged 의 소켓에 연결해야 pbridge remote exec --home 을 쓴다(2026-12-26 결정). exec 가 없는
+    // 제한된 세션은 그 명령을 쓸 수 없으므로 켜지 않는다
+    hasNetworkAccess: Boolean(state.launchedBy) && (allow == null || allow.includes('exec')),
     cwd: state.cwd,
     // worker 생성자는 물려받은 세션 식별 변수를 빼므로, 위에서 남긴 명시 값을 env 로 넘긴다
     env: process.env,

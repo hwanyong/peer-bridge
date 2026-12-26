@@ -56,9 +56,9 @@ export const launchRemote = async ({ name }, request, config) => {
   const sessionId = newSessionId(dir)
   await startDaemonDetached({ config })
   const timeoutMs = LAUNCH_MS - ANSWER_MARGIN_MS - (Date.now() - startedAt)
-  const { confirmed } = await requestLaunch({ remote: name, sessionId, request, timeoutMs }, config, timeoutMs + ANSWER_MARGIN_MS)
+  const { confirmed, notice } = await requestLaunch({ remote: name, sessionId, request, timeoutMs }, config, timeoutMs + ANSWER_MARGIN_MS)
   const state = readRecord(config, sessionId)
-  return { state, extra: { remote: state.remote.name, confirmed } }
+  return { state, notice, extra: { remote: state.remote.name, confirmed } }
 }
 
 export const stopRemote = async ({ sessionId, state }, config) => {

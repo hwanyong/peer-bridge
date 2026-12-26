@@ -23,6 +23,7 @@ import {
   makeHandle,
   makeId,
   nowIso,
+  parseAddress,
   resolveAgyModels,
   verifyArtifacts,
 } from '../protocol.mjs';
@@ -33,6 +34,10 @@ import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs'
 import { MockStreamWorker, createHeadlessWorker } from '../runtime/workers.mjs';
 import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
+import { codexSessionArgs } from '../adapters/codex/session-args.mjs'
+import { createChild, describeDropped, readCaller, readTarget } from '../session/caller.mjs'
+import { readAllow } from '../session/permission.mjs'
+import { cleanSessions, endSession, isSessionKey, readSession, writeSession } from '../session/store.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
 import { resolveTarget } from './resolver.mjs';
 
@@ -201,6 +206,14 @@ export class PeerBroker extends EventEmitter {
     this.closed = false;
     this.startedAt = nowIso();
     this._reconcilePeersFromPreviousDaemon();
+    cleanSessions(this.config)
+  }
+
+  // 끝난 peer 의 상태를 적고, 그 세션의 기록에도 끝난 시각을 적는다(session/store.mjs)
+  _endPeer(peerId, state, extra) {
+    const peer = this.db.updatePeerState(peerId, state, extra)
+    endSession(this.config, peerId)
+    return peer
   }
 
   // Rows that the previous pbridged left open. Its headless workers were its child processes and ended
@@ -208,7 +221,7 @@ export class PeerBroker extends EventEmitter {
   _reconcilePeersFromPreviousDaemon() {
     for (const peer of this.db.listPeers({ includeOffline: false })) {
       if (peer.origin !== 'spawned' || peer.exec_mode !== 'headless') continue;
-      this.db.updatePeerState(peer.peer_id, 'closed', {
+      this._endPeer(peer.peer_id, 'closed', {
         metadata: { summary: 'worker ended with the previous pbridged', needs_input: false },
       });
     }
@@ -223,7 +236,7 @@ export class PeerBroker extends EventEmitter {
   closeEndedPeers() {
     for (const peer of this.db.listPeers({ includeOffline: false })) {
       if (!Number.isInteger(peer.pid) || peer.pid <= 0 || isProcessAlive(peer.pid)) continue;
-      this.db.updatePeerState(peer.peer_id, 'closed', {
+      this._endPeer(peer.peer_id, 'closed', {
         metadata: { summary: `process ${peer.pid} ended without closing the peer`, needs_input: false },
       });
       this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
@@ -375,6 +388,7 @@ export class PeerBroker extends EventEmitter {
       .filter((p) => !scopeCwd || (p.cwd && isSameProjectScope(p.cwd, scopeCwd)))
       .map((p) => ({
         ...sanitizePeerForClient(p),
+        ...this._relationsOf(p.peer_id),
         has_worker: this.workers.has(p.peer_id),
         waiting: (this.waiters.get(p.peer_id)?.size || 0) > 0,
         subscribed: (this.channelSubscribers.get(p.peer_id)?.size || 0) > 0,
@@ -387,6 +401,93 @@ export class PeerBroker extends EventEmitter {
       });
     }
     return result;
+  }
+
+  // 목록에 낼 조상 목록과 제한. 기록이 없는 세션(사용자가 직접 연 것)은 조상도 제한도 없다. 기록을 읽을 수 없는 세션은 모든 요청이
+  // 거절되므로 allow 가 빈 배열이다
+  _relationsOf(id) {
+    try {
+      const record = isSessionKey(id) ? readSession(this.config, id) : null
+      return { parents: record?.parents ?? [], allow: record?.allow ?? null }
+    } catch {
+      return { parents: [], allow: [] }
+    }
+  }
+
+  // 요청에 적힌 세션 id 로 요청한 세션을 만든다(session/caller.mjs). id 가 없으면 null
+  readCaller(id) {
+    return readCaller(this.config, id, (sessionId) => {
+      const peer = this.db.getPeerBySession(null, sessionId)
+      return peer && makeHandle(peer)
+    })
+  }
+
+  // 다른 컴퓨터의 세션이면 이름 뒤에 @<컴퓨터> 를 붙인다
+  _callerHandle({ name, home }) {
+    return home ? `${name}@${this.remote?.nameOf(home) ?? home}` : name
+  }
+
+  // 제한된 세션이 보내는 쪽으로 적힐 값. 다른 세션의 이름으로 지시하지 못하게 params 에 적힌 이름 대신 쓴다. 제한이 없으면 null
+  limitedSender(caller) {
+    if (!caller || caller.allow == null) return null
+    const { runtime, query } = parseAddress(this._callerHandle(caller))
+    const peer = caller.home ? null : this.db.getPeer(caller.id)
+    return { id: peer?.peer_id ?? null, runtime: runtime ?? 'cli', name: query, cwd: peer?.cwd ?? null }
+  }
+
+  // 제한된 세션의 요청이면 보내는 쪽의 이름을 그 세션의 것으로 바꾼 params
+  withLimitedSender(caller, method, params) {
+    const sender = this.limitedSender(caller)
+    if (!sender) return params
+    if (method == 'peer.spawn') return { ...params, spawned_by: this._callerHandle(caller) }
+    return ['message.send', 'task.create'].includes(method) ? { ...params, from: sender } : params
+  }
+
+  // peer 가 caller 에게 메시지를 보낸 적이 있는가. 다른 컴퓨터의 세션에게 보낸 행의 to_peer_id 는 runtime:name@<컴퓨터> 이고, 이름 앞에
+  // 프로젝트가 붙을 수 있다(remote/outbound.mjs)
+  _hasMessaged(peerId, caller) {
+    const { runtime, query } = parseAddress(caller.name)
+    const computer = caller.home && this.remote?.nameOf(caller.home)
+    const isCaller = (recipient) => {
+      if (!computer) return [caller.id, ...caller.previousIds].includes(recipient)
+      return recipient == `${runtime}:${query}@${computer}` || (recipient.startsWith(`${runtime}:`) && recipient.endsWith(`/${query}@${computer}`))
+    }
+    return this.db.listRecipients(peerId).some(isCaller)
+  }
+
+  // 요청의 대상 세션(session/permission.mjs 의 assertSessionAllowed). 새 세션을 띄우는 요청과 대상이 세션이 아닌 요청은 빈 배열이다.
+  // 대상을 찾지 못하면 그 요청을 실행할 때와 같은 오류다
+  readTargets(caller, method, params) {
+    this.closeEndedPeers()
+    const targetOf = (peer) => ({
+      ...readTarget(this.config, [peer.peer_id, peer.session_id]),
+      hasMessagedCaller: this._hasMessaged(peer.peer_id, caller),
+    })
+    const recipientOf = (delivery) => {
+      const { peer, match_type: matchType } = this._resolveDelivery(delivery).resolved
+      return matchType == 'remote' ? { isElsewhere: true } : targetOf(peer)
+    }
+    switch (method) {
+      case 'message.send':
+      case 'task.create':
+        return [recipientOf(params)]
+      case 'peer.close':
+        return [targetOf(this._resolveClosing(params))]
+      case 'task.complete': {
+        const { to_peer_id: peerId } = this.getTask(params)
+        return [targetOf(this.db.getPeer(peerId) ?? { peer_id: peerId })]
+      }
+      case 'card.stop':
+        return [readTarget(this.config, [params.sessionId])]
+      case 'workflow.cancel': {
+        const { started_by: startedBy } = this.getWorkflow(params).spec
+        return startedBy ? [{ ids: [startedBy.id], parents: startedBy.parents }] : []
+      }
+      case 'workflow.run':
+        return (this.orchestrator.participantAddresses(params) ?? []).map((to) => recipientOf({ to, cwd: params.cwd }))
+      default:
+        return []
+    }
   }
 
   // 주소를 이 컴퓨터의 peer 에서 찾고, 등록한 컴퓨터가 있으면 runtime:name@<컴퓨터> 도 본다(remote/hub.mjs)
@@ -464,12 +565,27 @@ export class PeerBroker extends EventEmitter {
     };
   }
 
+  // 보내는 쪽과 받는 쪽. 받는 쪽을 찾지 못하면 오류다
+  _resolveDelivery(params, { checkNativeClaude = params.check_native_claude !== false } = {}) {
+    const sender = this._resolveSender(params.from, params.cwd || null)
+    const cwd = params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null
+    const resolved = this._resolveTarget(String(params.to || '').trim(), {
+      includeOffline: false,
+      checkNativeClaude,
+      claudeDir: this.config.claudeDir,
+      skipNativePidCheck: this.skipNativePidCheck,
+      cwd,
+    })
+    if (resolved.ok) return { sender, cwd, resolved }
+    throw new RpcError(resolved.code, resolved.message, { candidates: resolved.candidates, native_matches: resolved.native_matches })
+  }
+
   // guard 는 broker 내부 호출만 넘긴다. RPC(message.send)는 params 하나만 넘기므로 클라이언트가 루프 가드를 끌 수 없다.
   //   skipNoReplyGuard: reply_expected=false 로 닫힌 스레드에 보내도 막지 않는다
   //   skipHopGuard: max_hops 를 넘어도 막지 않는다
   // signal 은 RPC 서버가 연결이 끊기면 abort 하는 신호다. wait_reply 의 답 대기를 그때 끝낸다
   // inbound 는 등록한 컴퓨터에서 온 메시지에만 있다: 보낸 broker 가 정한 msg_id · hop_count · skip_guards(remote/origin.mjs)
-  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null, inbound = null } = {}) {
+  async sendMessage(params = {}, { skipNoReplyGuard = false, skipHopGuard = false, signal = null, inbound = null, caller = null } = {}) {
     const toRaw = String(params.to || '').trim();
     const body = String(params.body ?? params.message ?? '');
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target');
@@ -484,24 +600,8 @@ export class PeerBroker extends EventEmitter {
     const received = inbound?.msg_id ? this.db.getMessage(inbound.msg_id) : null
     if (received) return this._describeReceived(received)
 
-    let sender = this._resolveSender(params.from, params.cwd || null);
-    const effectiveCwd =
-      params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
-
-    const resolved = this._resolveTarget(toRaw, {
-      includeOffline: false,
-      checkNativeClaude: params.check_native_claude !== false,
-      claudeDir: this.config.claudeDir,
-      skipNativePidCheck: this.skipNativePidCheck,
-      cwd: effectiveCwd,
-    });
-    if (!resolved.ok) {
-      throw new RpcError(resolved.code, resolved.message, {
-        candidates: resolved.candidates,
-        native_matches: resolved.native_matches,
-      });
-    }
-
+    const { sender: from, cwd: effectiveCwd, resolved } = this._resolveDelivery(params)
+    let sender = from
     const target = resolved.peer;
     const isRemoteTarget = resolved.match_type == 'remote'
     if (isRemoteTarget) this.remote.assertNotRelayed(sender, target)
@@ -758,6 +858,7 @@ export class PeerBroker extends EventEmitter {
           waitsForTurn: Boolean(params.wait_reply || params.await_delivery),
           turnTimeoutMs: Number(params.timeout_ms) || null,
           signal,
+          caller,
         })
         return { ...sent, ...base }
       }
@@ -1077,7 +1178,8 @@ export class PeerBroker extends EventEmitter {
     };
   }
 
-  async spawnPeer(params = {}) {
+  // caller 는 띄우는 세션이다(session/caller.mjs). 새 세션의 조상과 제한이 된다
+  async spawnPeer(params = {}, { caller = null } = {}) {
     const runtime = String(params.runtime || '').toLowerCase();
     if (!SPAWNABLE_RUNTIMES.has(runtime)) {
       throw new RpcError(
@@ -1102,6 +1204,7 @@ export class PeerBroker extends EventEmitter {
     const codexProvider = readCodexModelProvider(params.provider, runtime);
     const codexProfile = readCodexProfile(params.profile, runtime, { ...process.env, ...(params.env || {}) })
     const effort = readEffort(params.effort)
+    const allow = readAllow(params.allow)
     const cwd = params.cwd || process.cwd();
     const existing = this.db.getActivePeerByName(runtime, name, cwd);
     if (existing && !params.replace) {
@@ -1144,7 +1247,7 @@ export class PeerBroker extends EventEmitter {
       name,
       session_id: sessionId,
       origin: 'spawned',
-      spawned_by: params.spawned_by || null,
+      spawned_by: params.spawned_by || (caller && this._callerHandle(caller)),
       exec_mode: mode,
       state: 'starting',
       cwd,
@@ -1164,6 +1267,12 @@ export class PeerBroker extends EventEmitter {
         effort,
       },
     });
+
+    // 프로세스를 띄우기 전에 쓴다. 그 세션의 첫 요청부터 이 기록으로 확인한다
+    const { record, dropped } = createChild({ id: peer.peer_id, kind: 'peer', name: makeHandle(peer), caller, allow })
+    writeSession(this.config, record)
+    const notice = describeDropped(record.name, dropped, caller?.name)
+    const sessionEnv = { PBRIDGE_SESSION: peer.peer_id }
 
     if (mode === 'headless') {
       let worker;
@@ -1187,7 +1296,7 @@ export class PeerBroker extends EventEmitter {
           noMcp: Boolean(params.no_mcp),
           sandboxMode: params.sandbox_mode || params.sandbox,
           cwd,
-          env: params.env,
+          env: { ...params.env, ...sessionEnv },
         });
       }
 
@@ -1239,6 +1348,7 @@ export class PeerBroker extends EventEmitter {
           this.db.updatePeerState(peer.peer_id, 'closed');
           this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
         }
+        endSession(this.config, peer.peer_id)
       });
 
       worker.start();
@@ -1270,6 +1380,7 @@ export class PeerBroker extends EventEmitter {
       return {
         peer: sanitizePeerForClient(peer),
         initial_result: initialResult,
+        ...(notice ? { notice } : {}),
       };
     }
 
@@ -1297,6 +1408,8 @@ export class PeerBroker extends EventEmitter {
       ];
     } else if (runtime === 'codex') {
       bin = this.config.codexBin;
+      const session = await codexSessionArgs({ bin, session: peer.peer_id, profile: codexProfile, cwd, env: { ...process.env, ...sessionEnv } })
+      if (session.problem) this._recordWorkerStderr(peer.peer_id, session.problem)
       args = [
         ...(codexProfile ? ['-p', codexProfile] : []),
         '-C',
@@ -1304,6 +1417,7 @@ export class PeerBroker extends EventEmitter {
         ...(model ? ['-m', model] : []),
         ...(codexProvider ? ['-c', `model_provider=${codexProvider}`] : []),
         ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
+        ...session.args,
       ];
     }
     const { pane, metadata: paneMetadata } = await openPane({
@@ -1314,16 +1428,17 @@ export class PeerBroker extends EventEmitter {
       cwd,
       name,
       tmuxSocket: params.tmux_socket || null,
+      env: sessionEnv,
     });
     peer = this.db.updatePeerState(peer.peer_id, 'idle', {
       pane_id: pane.paneId,
       metadata: { ...peer.metadata, ...paneMetadata },
     });
 
-    return { peer: sanitizePeerForClient(peer), pane };
+    return { peer: sanitizePeerForClient(peer), pane, ...(notice ? { notice } : {}) };
   }
 
-  async closePeer(params = {}) {
+  _resolveClosing(params) {
     const targetRaw = String(params.target || params.peer_id || '').trim();
     if (!targetRaw) {
       throw new RpcError('INVALID_PARAMS', 'Missing "target" for close');
@@ -1337,8 +1452,11 @@ export class PeerBroker extends EventEmitter {
     if (!res.ok) {
       throw new RpcError(res.code, res.message, { candidates: res.candidates });
     }
+    return res.peer
+  }
 
-    const peer = res.peer;
+  async closePeer(params = {}) {
+    const peer = this._resolveClosing(params)
     const previousState = peer.state;
     const policy = params.policy || (peer.origin === 'spawned' ? 'archive' : 'graceful');
     if (!CLOSE_POLICIES.has(policy)) {
@@ -1438,7 +1556,7 @@ export class PeerBroker extends EventEmitter {
     }
 
     const finalState = policy === 'delete' ? 'deleted' : policy === 'archive' ? 'archived' : 'closed';
-    const updated = this.db.updatePeerState(peer.peer_id, finalState, {
+    const updated = this._endPeer(peer.peer_id, finalState, {
       metadata: { summary: cleanSummary(reason), needs_input: false },
     });
     this._emitMonitorEvent('peer.closed', { peer_id: peer.peer_id });
@@ -1539,18 +1657,7 @@ export class PeerBroker extends EventEmitter {
     if (!toRaw) throw new RpcError('INVALID_PARAMS', 'Missing "to" target for task delegation');
     if (!prompt) throw new RpcError('INVALID_PARAMS', 'Missing "prompt" / "body" for task delegation');
 
-    const sender = this._resolveSender(params.from, params.cwd || null);
-    const effectiveCwd =
-      params.cwd || sender.cwd || (sender.id ? this.db.getPeer(sender.id)?.cwd : null) || null;
-    const resolved = this._resolveTarget(toRaw, {
-      includeOffline: false,
-      checkNativeClaude: false,
-      skipNativePidCheck: this.skipNativePidCheck,
-      cwd: effectiveCwd,
-    });
-    if (!resolved.ok) {
-      throw new RpcError(resolved.code, resolved.message, { candidates: resolved.candidates });
-    }
+    const { sender, resolved } = this._resolveDelivery(params, { checkNativeClaude: false })
     // task 의 상태는 그 작업을 하는 컴퓨터의 데몬에 있어야 상대가 task complete 로 끝낼 수 있다
     if (resolved.match_type == 'remote') {
       const { runtime, name, remote } = resolved.peer
@@ -1772,8 +1879,8 @@ export class PeerBroker extends EventEmitter {
     });
   }
 
-  runWorkflow(params = {}) {
-    return this.orchestrator.runWorkflow(params);
+  runWorkflow(params = {}, { caller = null } = {}) {
+    return this.orchestrator.runWorkflow(params, { caller });
   }
 
   getWorkflow(params = {}) {
@@ -1900,7 +2007,8 @@ export class PeerBroker extends EventEmitter {
       daemon: this.getStatus(),
       active_workflows: activeWorkflows,
       counts,
-      peers,
+      // broker 의 행은 listPeers 가 이미 냈다. 카드 세션의 기록은 그 카드의 sessionId 로 찾는다
+      peers: peers.map((peer) => (peer.source == 'broker' ? peer : { ...peer, ...this._relationsOf(peer.card?.sessionId) })),
     };
   }
 
@@ -1969,6 +2077,7 @@ export class PeerBroker extends EventEmitter {
     }
     await Promise.all(stops);
     for (const peerId of ownedPeerIds) {
+      endSession(this.config, peerId)
       const peer = this.db.getPeer(peerId);
       // Same active states as StateDB.listPeers; an error row keeps its state and the error summary.
       if (!peer || !['starting', 'idle', 'busy', 'waiting'].includes(peer.state)) continue;

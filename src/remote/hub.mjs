@@ -3,8 +3,9 @@ import path from 'node:path'
 import { hostId } from '../card/store.mjs'
 import { RpcError, makeHandle, parseAddress } from '../protocol.mjs'
 import { normalizeProjectPath } from '../project.mjs'
+import { toIncomingCaller, toOutgoingCaller } from '../session/caller.mjs'
+import { assertSessionAllowed } from '../session/permission.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
-import { assertAllowed, toAccess } from './access.mjs'
 import { RemoteCards } from './cards.mjs'
 import { RemoteComputer } from './computer.mjs'
 import { RemoteExecs } from './execs.mjs'
@@ -15,8 +16,8 @@ import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, 
 import { assertDestination, remoteCommands, sshArgv } from './ssh.mjs'
 
 // 등록한 컴퓨터들과의 연결을 pbridged 안에서 유지하고 remote.* 메서드를 처리한다. BrokerServer 가 등록한 컴퓨터가 있거나
-// remote.* 요청이 왔을 때만 읽어 들인다. 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓰고, 사용자가 모드를 allowlist 로 바꾼 컴퓨터만
-// 정한 기능으로 제한한다(access.mjs). 그 확인은 _answer 한 곳에서 한다.
+// remote.* 요청이 왔을 때만 읽어 들인다. 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓴다. 요청한 세션이 제한된 세션이면
+// 로컬 요청과 같은 규칙으로 확인한다(session/permission.mjs). 그 확인은 _answer 한 곳에서 한다.
 // 이 폴더의 예외는 그 연결을 끊는 것으로 끝나고 pbridged 를 멈추지 않는다
 
 // 등록할 때 시작 줄을 마치는 데 쓰는 시간. ssh 의 ConnectTimeout(10초)과 상대 pbridged 를 띄우는 시간(최대 5초)보다 길다
@@ -57,7 +58,7 @@ export class RemoteHub {
     // 시작 줄을 마치지 않은 소켓
     this.openings = new Set()
     this.cards = new RemoteCards({ hub: this, config })
-    this.execs = new RemoteExecs({ hub: this })
+    this.execs = new RemoteExecs({ hub: this, config })
     this.computers = new Map(this.registry.list().map((entry) => [entry.home_id, this._createComputer(entry)]))
   }
 
@@ -79,6 +80,7 @@ export class RemoteHub {
       entry,
       broker: this.broker,
       identity: () => this._identity(),
+      callerOf: (id) => this.outgoingCaller(this.broker.readCaller(id)),
       onRequest: (method, params, ctx) => this._answer(entry.home_id, method, params, ctx),
       onLinked: () => {
         this.cards.handleLinked(entry.home_id)
@@ -99,6 +101,16 @@ export class RemoteHub {
       platform: process.platform,
       boot_id: this.bootId,
     }
+  }
+
+  // 등록한 컴퓨터의 이름. 등록하지 않은 컴퓨터면 null
+  nameOf(homeId) {
+    return this.registry.byHome(homeId)?.name ?? null
+  }
+
+  // 등록한 컴퓨터에 보내는 요청에 붙일 caller
+  outgoingCaller(caller) {
+    return caller && toOutgoingCaller(caller, this.registry.selfHomeId())
   }
 
   computerNamed(name) {
@@ -138,26 +150,19 @@ export class RemoteHub {
     computer?.stop({ announce: false })
   }
 
-  // 연결로 온 요청(ctx.isLinked)에는 모드를 내지 않는다
-  _describe(computer, { isLinked }) {
-    return { ...computer.describe(), ...(isLinked ? {} : this.registry.accessOf(computer.entry.home_id)) }
-  }
-
   // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
   handle(method, params, ctx) {
     if (isLocalCardMethod(method)) return this.cards.handle(method, params, ctx)
     if (isLocalExecMethod(method)) return this.execs.handle(method, params, ctx)
     switch (method) {
       case 'remote.add':
-        return this.add(params, ctx)
+        return this.add(params)
       case 'remote.list':
-        return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => this._describe(computer, ctx)) }
+        return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => computer.describe()) }
       case 'remote.remove':
         return this.remove(params)
       case 'remote.map':
         return this.map(params)
-      case 'remote.mode':
-        return this.mode(params)
       case 'remote.call':
         return this.call(params, ctx)
       default:
@@ -165,7 +170,7 @@ export class RemoteHub {
     }
   }
 
-  async add({ name, self_name: selfName = defaultSelfName(), destination, command }, ctx) {
+  async add({ name, self_name: selfName = defaultSelfName(), destination, command }) {
     assertRemoteName(name, 'The computer name')
     assertRemoteName(selfName, 'The --as name')
     const key = createKey()
@@ -181,7 +186,7 @@ export class RemoteHub {
       connect: { argv: dialed.argv },
     })
     computer.attach(dialed.link, bootId)
-    return { remote: this._describe(computer, ctx) }
+    return { remote: computer.describe() }
   }
 
   async _pair(candidates, { name, selfName, key }) {
@@ -233,21 +238,15 @@ export class RemoteHub {
     return computer.entry.paths
   }
 
-  // 그 컴퓨터가 이쪽에 할 수 있는 일을 내거나 바꾼다. 다음 요청부터 적용되고, 실행 중인 세션은 멈추지 않는다
-  mode({ name, mode, allow }) {
-    const { home_id: homeId } = this.computerNamed(name).entry
-    if (mode != undefined) this.registry.setAccess(homeId, toAccess({ mode, allow }))
-    return { remote: name, ...this.registry.accessOf(homeId) }
-  }
-
-  // 그 컴퓨터의 pbridged 에서 로컬 RPC 메서드 하나를 실행한다
-  async call({ remote, method, params = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
+  // 그 컴퓨터의 pbridged 에서 로컬 RPC 메서드 하나를 실행한다. 요청한 세션이 할 수 있는 일은 그 컴퓨터가 확인한다
+  async call({ remote, method, params: given = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
     if (typeof method != 'string' || !method) throw new RpcError('INVALID_PARAMS', 'Missing "method"')
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
     const computer = this.computerNamed(remote)
+    const params = this.broker.withLimitedSender(ctx.caller, method, given)
     if (params.from) this.assertNotRelayed(this.broker._resolveSender(params.from, params.cwd || null), { handle: remote })
     const sent = toRemoteParams(params, { broker: this.broker, mapCwd: (cwd) => mapPath(computer.entry.paths, cwd) })
-    return computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx })
+    return computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx, caller: this.outgoingCaller(ctx.caller) })
   }
 
   // pbridge remote serve 가 이은 소켓을 받는다
@@ -299,9 +298,11 @@ export class RemoteHub {
     return entry
   }
 
-  // 등록한 컴퓨터가 보낸 요청을 그 컴퓨터의 모드로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다
-  async _answer(homeId, method, params, ctx) {
+  // 등록한 컴퓨터가 보낸 요청을 요청한 세션(received)의 제한으로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다
+  async _answer(homeId, method, params, { caller: received, ...link }) {
+    const caller = toIncomingCaller(received, this.registry.selfHomeId())
     if (method == 'remote.unpair') {
+      assertSessionAllowed(caller, method, params)
       // 응답을 보낸 뒤에 연결을 닫는다
       setImmediate(() => this._unregister(homeId))
       return { ok: true }
@@ -309,19 +310,13 @@ export class RemoteHub {
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
-    const access = this.registry.accessOf(homeId)
-    assertAllowed(entry, access, method, params)
-    if (access.mode != 'full') this.cards.assertOwnSessions(entry, method, params)
+    const ctx = { ...link, caller }
+    const labeled = applyOrigin(method, params, entry)
+    assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
     assertFolders(method, params, entry.self_name)
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
-    if (method.startsWith('exec.')) return this.execs.answer(entry, method, params)
-    const labeled = applyOrigin(method, params, entry)
-    // 구독을 연 뒤에 모드가 바뀌었으면 이벤트를 보내지 않는다. broker 는 오류를 낸 구독자에게는 전달하지 않은 것으로 보고 메시지를 큐에 둔다
-    const push = (event) => {
-      assertAllowed(entry, this.registry.accessOf(homeId), method, params)
-      ctx.push(event)
-    }
-    return this.dispatch(method, labeled.params, { ...ctx, push, inbound: labeled.inbound, isLinked: true })
+    if (method.startsWith('exec.')) return this.execs.answer(entry, method, params, ctx)
+    return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
   }
 
   // runtime:name@<등록한 컴퓨터> 를 나눈다. 그 형식이 아니면 null
@@ -364,8 +359,8 @@ export class RemoteHub {
   }
 
   // broker.sendMessage 의 전달 단계. row 는 messages 에 적은 행이다
-  deliver({ target, ...delivery }) {
+  deliver({ target, caller, ...delivery }) {
     const { entry } = this._splitAddress(target.handle)
-    return this.computers.get(entry.home_id).deliver(delivery)
+    return this.computers.get(entry.home_id).deliver({ ...delivery, caller: this.outgoingCaller(caller) })
   }
 }

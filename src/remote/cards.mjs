@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { BETWEEN_TURNS_GRACE_MS, runBetweenTurns } from '../card/between-turns.mjs'
-import { CardUsageError, STOP_WAIT_MS, checkRequest, isStarting, launchCard, newCardState, readPrevious, stopCard } from '../card/service.mjs'
+import { CardUsageError, STOP_WAIT_MS, checkRequest, isStarting, launchCard, newCardState, readPrevious, recordCardSession, stopCard } from '../card/service.mjs'
 import {
   CARD_EXECUTOR,
   READ_CHUNK_BYTES,
@@ -11,20 +11,18 @@ import {
   isSessionId,
   listRemoteStates,
   observedState,
-  openCardFile,
   readFrom,
   readLog,
   readState,
   statePathOf,
   turnPathOf,
-  writeCardJson,
   writeState,
 } from '../card/store.mjs'
 import { getConfig } from '../config.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { inheritedEnv } from '../runtime/session-env.mjs'
-import { notAllowed } from './access.mjs'
+import { openPrivateFile, writePrivateJson } from '../storage/private-file.mjs'
 import { mapPath } from './registry.mjs'
 
 // 등록한 컴퓨터에 띄운 카드 세션. 한 pbridged 가 두 가지 일을 모두 한다.
@@ -47,9 +45,6 @@ const SETTLE_RETRY_MS = 5000
 const ALIVE_CHECK_MS = 15_000
 const DETAIL_MAX = 500
 const MAX_TIMER_MS = 2_147_483_647
-
-// home 이 실행하는 쪽에 보내는 요청
-const HOME_REQUESTS = ['card.launch', 'card.stop', 'card.log', 'card.settle']
 
 // 요청을 보내지 못한 오류(computer.mjs)
 const UNSENT_CODES = ['REMOTE_UNREACHABLE', 'REMOTE_NOT_CONNECTED']
@@ -142,7 +137,7 @@ export class RemoteCards {
     if (offset != transcript.offset) return card
     const lines = text.trimEnd().split('\n').map((line) => JSON.stringify({ ...JSON.parse(line), cwd: card.cwd }))
     const data = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
-    const fd = openCardFile(card.transcriptPath, 'a')
+    const fd = openPrivateFile(card.transcriptPath, 'a')
     try {
       fs.ftruncateSync(fd, Math.min(transcript.size, fs.fstatSync(fd).size))
       fs.writeFileSync(fd, data)
@@ -172,7 +167,8 @@ export class RemoteCards {
 
   // 기록을 먼저 만들고 보낸다. 보낸 뒤 답을 받지 못하면 실패로 적지 않고 unknown 으로 둔다(confirmed 거짓).
   // 다시 연결되면 card.settle 이 그 세션이 있는지 물어 상태를 맞춘다
-  async launch({ remote, sessionId, request, timeoutMs }) {
+  // caller 는 띄우는 세션이다. 조상과 제한은 두 쪽이 각자 적고, 요청의 확인은 상대가 한다
+  async launch({ remote, sessionId, request, timeoutMs }, caller) {
     const deadline = Date.now() + timeoutMs
     const previous = readPrevious(this.dir, request)
     const service = checkRequest(request, previous)
@@ -187,19 +183,20 @@ export class RemoteCards {
       status: null,
       remote: { name, homeId, cwd, confirmedAt: null, lastState: null, daemonPid: process.pid, transcript: { offset: 0, size: 0 } },
     })
+    const notice = recordCardSession(this.config, { sessionId, request, service, previous, caller, home: homeId })
     // 명령(betweenTurns)은 이쪽의 경로이므로 보내지 않고, 이쪽에서 실행한다는 것만 알린다
     const { betweenTurns, ...sent } = request
     const params = { sessionId, ...sent, service: previous ? null : service, cwd, hasBetweenTurns: betweenTurns != null }
     this.launching.add(sessionId)
     try {
-      await computer.callWithin('card.launch', params, { deadline, isDurable: true })
+      await computer.callWithin('card.launch', params, { deadline, isDurable: true, caller: this.hub.outgoingCaller(caller) })
       // 답을 기다리는 동안 연결이 바뀌었으면 상대가 상태를 보내던 것도 끊겼다
       if (this._findOwn(sessionId).state == 'unknown') this._settleLater(homeId, 0)
-      return { sessionId, confirmed: true }
+      return { sessionId, confirmed: true, notice }
     } catch (err) {
       if (err.code == 'REMOTE_RESULT_UNKNOWN') {
         this._settleLater(homeId)
-        return { sessionId, confirmed: false }
+        return { sessionId, confirmed: false, notice }
       }
       // 상대가 띄우다가 실패한 것이면 상대에 기록이 있을 수 있다. 그 기록의 상태를 따른다
       if (err.code == 'INTERNAL_ERROR') this._settleLater(homeId, 0)
@@ -212,14 +209,14 @@ export class RemoteCards {
   }
 
   // 상대가 멈춘 뒤의 기록을 낸다. 연결하지 못하면 기록을 바꾸지 않고 실패한다
-  async requestStop(sessionId) {
+  async requestStop(sessionId, caller) {
     const { remote } = this._findOwn(sessionId)
     const computer = this.hub.computerOf(remote.homeId, remote.name)
     const deadline = Date.now() + SETTLE_TIMEOUT_MS + STOP_WAIT_MS + UPDATE_TIMEOUT_MS
     await computer.ensureConnected()
     // 상대가 그 세션을 받지 않았으면 여기서 끝난 상태가 된다
     await this._settle(computer, sessionId)
-    if (isRunningState(this._findOwn(sessionId).state)) await computer.callWithin('card.stop', { sessionId }, { deadline })
+    if (isRunningState(this._findOwn(sessionId).state)) await computer.callWithin('card.stop', { sessionId }, { deadline, caller: this.hub.outgoingCaller(caller) })
     return { sessionId }
   }
 
@@ -300,7 +297,7 @@ export class RemoteCards {
 
   _startTurn({ sessionId, betweenTurns, betweenTurnsTimeoutSec, cwd }, seq) {
     const control = { isCancelled: false, stop: null }
-    const env = { ...inheritedEnv(), UK_SESSION_ID: sessionId, UK_EXECUTOR: CARD_EXECUTOR }
+    const env = { ...inheritedEnv(), UK_SESSION_ID: sessionId, UK_EXECUTOR: CARD_EXECUTOR, PBRIDGE_SESSION: sessionId }
     const onStart = (stop) => {
       control.stop = stop
     }
@@ -308,7 +305,7 @@ export class RemoteCards {
       const result = await runBetweenTurns({ argv: betweenTurns, cwd, env, timeoutSec: betweenTurnsTimeoutSec, onStart })
       this.turns.delete(sessionId)
       if (control.isCancelled) throw new RpcError('ABORTED', 'The between-turns command was cancelled')
-      writeCardJson(turnPathOf(this.dir, sessionId), { seq, result })
+      writePrivateJson(turnPathOf(this.dir, sessionId), { seq, result })
       return result
     }
     const cancel = () => {
@@ -323,28 +320,7 @@ export class RemoteCards {
 
   // ---- 실행하는 쪽 ----
 
-  _isLaunchedBy(homeId, id) {
-    try {
-      return findCard(this.dir, id).launchedBy == homeId
-    } catch {
-      // 없는 세션
-      return false
-    }
-  }
-
-  // 모드가 full 이 아닌 컴퓨터는 자기가 띄운 세션만 멈추고, 읽고, 이어 간다. 새로 띄우는 요청과, 그 요청이 도착했는지 묻는 card.settle 의
-  // sessionId 는 이 컴퓨터에 없을 수 있다
-  assertOwnSessions(entry, method, { sessionId, resume }) {
-    if (!HOME_REQUESTS.includes(method)) return
-    const canBeNew = method == 'card.launch' || method == 'card.settle'
-    const isNew = canBeNew && isSessionId(sessionId) && !fs.existsSync(statePathOf(this.dir, sessionId))
-    const ids = [...(isNew ? [] : [sessionId]), ...(method == 'card.launch' && resume ? [resume] : [])]
-    const other = ids.filter((id) => !this._isLaunchedBy(entry.home_id, id))
-    if (other.length == 0) return
-    throw notAllowed(entry, `lets this computer use only the card sessions it started there, and ${other.join(', ')} is not one of them`)
-  }
-
-  async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }) {
+  async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }, caller) {
     if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
     // 같은 요청이 다시 왔다(응답이 전달되지 않았다)
@@ -352,7 +328,7 @@ export class RemoteCards {
     if (!isRepeated) {
       // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
       const config = getConfig({ homeDir: this.config.homeDir })
-      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns })
+      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, caller })
     }
     await this._watch(homeId, sessionId, 0)
     return { received: true }
@@ -449,9 +425,9 @@ export class RemoteCards {
   async handle(method, params, ctx) {
     switch (method) {
       case 'remote.card_launch':
-        return this._withUsageCode(() => this.launch(params))
+        return this._withUsageCode(() => this.launch(params, ctx.caller))
       case 'remote.card_stop':
-        return this.requestStop(params.sessionId)
+        return this.requestStop(params.sessionId, ctx.caller)
       case 'remote.card_log':
         return this.requestLog(params)
       case 'remote.card_connect':
@@ -467,7 +443,7 @@ export class RemoteCards {
   async answer(homeId, method, params, ctx) {
     switch (method) {
       case 'card.launch':
-        return this._withUsageCode(() => this._runLaunch(homeId, params))
+        return this._withUsageCode(() => this._runLaunch(homeId, params, ctx.caller))
       case 'card.stop':
         return this._runStop(params.sessionId)
       case 'card.log': {

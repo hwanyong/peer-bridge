@@ -7,6 +7,7 @@ import { isProcessAlive } from '../config.mjs'
 import { restrictToOwner } from '../runtime/file-access.mjs'
 import { readCommandLines } from '../runtime/processes.mjs'
 import { systemExe } from '../runtime/windows-tools.mjs'
+import { writePrivateFile, writePrivateJson } from '../storage/private-file.mjs'
 
 // pbridge card 의 파일. 형식은 skill-kanban 저장소 docs/executor-contract.md(실행기 상태 계약 v1)를 따른다.
 //   <homeDir>/cards/<sessionId>.json   상태. 계약 2절의 필드 21개와 이 실행기만 쓰는 필드(bin · provider · profile · betweenTurns 등)
@@ -25,7 +26,6 @@ export const CARD_SERVICES = Object.keys(SERVICE_BIN_KEYS)
 // unknown 은 다른 컴퓨터에 띄운 세션의 상태를 지금 확인할 수 없다는 뜻이고, 끝나지 않은 것으로 본다. 상태 파일에는 remote 가 있는 항목에만 쓴다
 const RUNNING_STATES = ['working', 'idle', 'unknown']
 const DIR_MODE = 0o700
-const FILE_MODE = 0o600
 const HOST_READ_TIMEOUT_MS = 5000
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const STATE_SUFFIX = '.json'
@@ -77,30 +77,7 @@ export const ensureCardsDir = (dir) => {
   restrictToOwner(dir)
 }
 
-// open 의 mode 는 umask 를 거치므로 fchmod 로 0600 을 맞춘다
-export const openCardFile = (file, flags) => {
-  const fd = fs.openSync(file, flags, FILE_MODE)
-  fs.fchmodSync(fd, FILE_MODE)
-  return fd
-}
-
-const writeCardFile = (file, data, flags) => {
-  const fd = openCardFile(file, flags)
-  try {
-    fs.writeFileSync(fd, data)
-  } finally {
-    fs.closeSync(fd)
-  }
-}
-
-// 읽는 쪽이 쓰다 만 파일을 보지 않게 임시 파일에 쓰고 rename 한다
-export const writeCardJson = (target, value) => {
-  const tmp = `${target}.${process.pid}.tmp`
-  writeCardFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'w')
-  fs.renameSync(tmp, target)
-}
-
-export const writeState = (dir, state) => writeCardJson(statePathOf(dir, state.sessionId), state)
+export const writeState = (dir, state) => writePrivateJson(statePathOf(dir, state.sessionId), state)
 
 export const readState = (dir, sessionId) => JSON.parse(fs.readFileSync(statePathOf(dir, sessionId), 'utf8'))
 
@@ -108,7 +85,7 @@ export const readState = (dir, sessionId) => JSON.parse(fs.readFileSync(statePat
 export const appendTranscript = (state, role, content, stopReason = null) => {
   const message = { role, content, ...(role == 'assistant' ? { stop_reason: stopReason } : {}) }
   const line = { type: role, cwd: state.cwd, timestamp: new Date().toISOString(), sessionId: state.sessionId, message }
-  writeCardFile(state.transcriptPath, `${JSON.stringify(line)}\n`, 'a')
+  writePrivateFile(state.transcriptPath, `${JSON.stringify(line)}\n`, 'a')
 }
 
 // 파일의 offset 부터 최대 READ_CHUNK_BYTES. 파일이 없거나 더 쓴 것이 없으면 빈 Buffer

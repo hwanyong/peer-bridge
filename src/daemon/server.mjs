@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import { ensureHomeDir, getConfig, isNamedPipePath, isProcessAlive } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs';
+import { assertSessionAllowed } from '../session/permission.mjs'
 import { PeerBroker } from './broker.mjs';
 
 // How often PeerBroker.closeEndedPeers() runs while no request comes, so monitor subscribers see
@@ -131,10 +132,15 @@ export class BrokerServer {
         return;
       }
 
-      const { id, method, params = {} } = req;
+      // session 은 요청한 세션의 id 다(client/rpc.mjs). 다른 컴퓨터만 적는 caller 는 로컬 소켓에서 읽지 않는다
+      const { id, method, params = {}, session } = req;
       if (method == 'remote.accept') return acceptRemote(id)
       try {
-        const result = await this._dispatch(method, params, {
+        const caller = this.broker.readCaller(session)
+        const named = this.broker.withLimitedSender(caller, method, params)
+        assertSessionAllowed(caller, method, named, () => this.broker.readTargets(caller, method, named))
+        const result = await this._dispatch(method, named, {
+          caller,
           signal: ac.signal,
           push: (ev) => writeSafe({ jsonrpc: '2.0', method: 'channel.push', params: ev }),
           onUnsubscribe: (fn) => unsubscribes.push(fn),
@@ -167,6 +173,7 @@ export class BrokerServer {
     }
   }
 
+  // ctx.caller 는 요청한 세션이다. 할 수 있는 일은 부르는 쪽(소켓 요청 처리, remote/hub.mjs)이 이미 확인했다
   async _dispatch(method, params, ctx) {
     // A peer started again under the name of one whose process just ended sends at once; closing the
     // ended row first keeps that send from failing with AMBIGUOUS_TARGET before the timer runs.
@@ -188,11 +195,11 @@ export class BrokerServer {
       case 'peer.resolve':
         return this.broker.resolvePeer(params);
       case 'peer.spawn':
-        return this.broker.spawnPeer(params);
+        return this.broker.spawnPeer(params, { caller: ctx.caller });
       case 'peer.close':
         return this.broker.closePeer(params);
       case 'message.send':
-        return this.broker.sendMessage(params, { signal: ctx.signal, inbound: ctx.inbound });
+        return this.broker.sendMessage(params, { signal: ctx.signal, inbound: ctx.inbound, caller: ctx.caller });
       case 'message.poll':
         return this.broker.pollMessages(params);
       case 'message.wait':
@@ -220,7 +227,7 @@ export class BrokerServer {
       case 'task.wait':
         return this.broker.waitForTask(params, ctx.signal);
       case 'workflow.run':
-        return this.broker.runWorkflow(params);
+        return this.broker.runWorkflow(params, { caller: ctx.caller });
       case 'workflow.get':
         return this.broker.getWorkflow(params);
       case 'workflow.list':

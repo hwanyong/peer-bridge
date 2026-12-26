@@ -2,6 +2,7 @@ import path from 'node:path'
 import { RpcError } from '../protocol.mjs'
 import { EXEC_POLL_MS, startCommand } from '../runtime/command-run.mjs'
 import { inheritedEnv } from '../runtime/session-env.mjs'
+import { endSession, readSession, writeSession } from '../session/store.mjs'
 import { assertFolder } from './origin.mjs'
 import { mapPath } from './registry.mjs'
 
@@ -29,19 +30,20 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const pickCardEnv = (env) => Object.fromEntries(CARD_ENV_KEYS.filter((key) => typeof env?.[key] == 'string').map((key) => [key, env[key]]))
 
-// 이 컴퓨터의 환경 변수에, 부른 카드 세션의 값을 넣는다. pbridged 가 다른 카드 세션에서 시작돼 갖고 있는 값은 쓰지 않는다
-const commandEnv = (cardEnv) => {
+// 이 컴퓨터의 환경 변수에, 부른 카드 세션의 값과 부른 세션의 id 를 넣는다. pbridged 가 다른 카드 세션에서 시작돼 갖고 있는 값은 쓰지 않는다
+const commandEnv = (cardEnv, session) => {
   const env = inheritedEnv()
   for (const key of CARD_ENV_KEYS) delete env[key]
-  return { ...env, ...pickCardEnv(cardEnv) }
+  return { ...env, ...pickCardEnv(cardEnv), ...(session ? { PBRIDGE_SESSION: session } : {}) }
 }
 
 export class RemoteExecs {
-  constructor({ hub }) {
+  constructor({ hub, config }) {
     this.hub = hub
+    this.config = config
     // 부른 쪽: execId → { homeId, signal }
     this.calls = new Map()
-    // 실행하는 쪽: execId → { homeId, starting(CommandRun 의 Promise), orphanTimer }
+    // 실행하는 쪽: execId → { homeId, session(부른 세션의 id), starting(CommandRun 의 Promise), orphanTimer }
     this.runs = new Map()
     this.aliveTimer = null
   }
@@ -70,7 +72,7 @@ export class RemoteExecs {
   }
 
   // remote 는 등록한 컴퓨터의 이름이다. 없으면 cardSessionId 의 카드 세션을 띄운 컴퓨터에, 그 카드의 폴더에서 실행한다
-  async _start({ execId, remote, cardSessionId, argv, cwd, timeoutSec, env }, { signal }) {
+  async _start({ execId, remote, cardSessionId, argv, cwd, timeoutSec, env }, { signal, caller }) {
     const computer = remote ? this.hub.computerNamed(remote) : this.hub.computerOf(this.hub.cards.launcherOf(cardSessionId))
     const { name, home_id: homeId, paths, connect } = computer.entry
     // 연결을 받기만 하는 쪽이면 상대가 다시 연결하기를 기다린다(exchange.request)
@@ -80,7 +82,7 @@ export class RemoteExecs {
     signal.addEventListener('abort', () => this._release(execId), { once: true })
     const params = { execId, argv, cwd: cwd && mapPath(paths, cwd), timeoutSec, env: pickCardEnv(env), cardSessionId: remote ? null : cardSessionId }
     try {
-      return await computer.exchange.request('exec.start', params, { timeoutMs: connect ? LOST_MS : ATTEMPT_MS, signal })
+      return await computer.exchange.request('exec.start', params, { timeoutMs: connect ? LOST_MS : ATTEMPT_MS, signal, caller: this.hub.outgoingCaller(caller) })
     } catch (err) {
       if (err.code == 'METHOD_NOT_FOUND') throw new RpcError(err.code, `peer-bridge on ${name} cannot run commands for another computer. Upgrade peer-bridge there and run "pbridge daemon stop" on it.`)
       throw err
@@ -133,8 +135,8 @@ export class RemoteExecs {
 
   // ---- 실행하는 쪽 ----
 
-  async answer(entry, method, params) {
-    if (method == 'exec.start') return this._runStart(entry, params)
+  async answer(entry, method, params, { caller }) {
+    if (method == 'exec.start') return this._runStart(entry, params, caller)
     const run = this.runs.get(params.execId)
     if (run?.homeId != entry.home_id) throw new RpcError('EXEC_NOT_FOUND', `No such command on ${entry.self_name}. It ended, or pbridged there restarted.`)
     clearTimeout(run.orphanTimer)
@@ -155,21 +157,38 @@ export class RemoteExecs {
     }
   }
 
-  async _runStart({ home_id: homeId, self_name: selfName }, { execId, argv, cwd, timeoutSec, env, cardSessionId }) {
+  // 명령이 부르는 pbridge 에 그 세션의 제한이 그대로 걸리도록 부른 세션의 기록을 이 컴퓨터에도 적는다. 이 컴퓨터가 이미 가진 peer · 카드의
+  // 기록은 바꾸지 않는다
+  _recordCaller(caller) {
+    const existing = readSession(this.config, caller.id)
+    if (existing && existing.kind != 'remote') return
+    writeSession(this.config, { ...caller, kind: 'remote', createdAt: existing?.createdAt ?? new Date().toISOString(), endedAt: null })
+  }
+
+  // 그 세션의 다른 명령이 없으면 _recordCaller 가 적은 기록에 끝난 시각을 적는다
+  _forget(execId) {
+    const { session } = this.runs.get(execId)
+    this.runs.delete(execId)
+    if (!session || [...this.runs.values()].some((run) => run.session == session)) return
+    if (readSession(this.config, session)?.kind == 'remote') endSession(this.config, session)
+  }
+
+  async _runStart({ home_id: homeId, self_name: selfName }, { execId, argv, cwd, timeoutSec, env, cardSessionId }, caller) {
     const isArgv = Array.isArray(argv) && argv.length > 0 && argv.every((arg) => typeof arg == 'string') && argv[0] != ''
     if (typeof execId != 'string' || !isArgv) throw new RpcError('INVALID_PARAMS', 'The command must be a list of strings')
     if (!this.runs.has(execId)) {
       const base = cardSessionId ? this.hub.cards.folderOf(homeId, cardSessionId) : null
       if (!base && !(typeof cwd == 'string' && path.isAbsolute(cwd))) throw new RpcError('REMOTE_CWD_NOT_FOUND', `${cwd} is not an absolute path on ${selfName}. Pass --cwd with a folder there.`)
       const folder = assertFolder(path.resolve(base ?? cwd, cwd ?? ''), selfName)
-      const starting = startCommand({ argv, cwd: folder, env: commandEnv(env), timeoutSec, isDetached: true })
-      this.runs.set(execId, { homeId, starting, orphanTimer: null })
+      if (caller) this._recordCaller(caller)
+      const starting = startCommand({ argv, cwd: folder, env: commandEnv(env, caller?.id), timeoutSec, isDetached: true })
+      this.runs.set(execId, { homeId, session: caller?.id ?? null, starting, orphanTimer: null })
       this.aliveTimer ??= setInterval(() => this._checkLinks(), ALIVE_CHECK_MS)
     }
     try {
       await this.runs.get(execId).starting
     } catch (err) {
-      this.runs.delete(execId)
+      this._forget(execId)
       throw err
     }
     return { started: true }
@@ -184,7 +203,7 @@ export class RemoteExecs {
     } catch {
       // 시작하지 못한 명령이다
     }
-    this.runs.delete(execId)
+    if (this.runs.has(execId)) this._forget(execId)
   }
 
   handleUnlinked(homeId) {
