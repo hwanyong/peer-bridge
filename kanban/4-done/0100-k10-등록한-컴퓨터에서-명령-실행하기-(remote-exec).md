@@ -7,10 +7,12 @@ tags: [model:deep, effort:medium]
 depends_on: [9]
 collection: [3]
 created_at: 2026-12-26T06:59:35Z
-updated_at: 2026-12-26T07:42:53Z
-status_history: [2026-12-26T06:59:35Z to-do, 2026-12-26T07:29:52Z in-progress]
+updated_at: 2026-12-26T08:26:32Z
+completed_at: 2026-12-26T08:26:32Z
+status_history: [2026-12-26T06:59:35Z to-do, 2026-12-26T07:29:52Z in-progress, 2026-12-26T08:16:24Z in-review, 2026-12-26T08:26:32Z done]
 session: 85beb72c-1435-4717-9d47-545ce25932e5
 session_started_at: 2026-12-26T07:29:50Z
+commits: [2da4bd0bbe02c7ff785258a999681209d76f1511]
 ---
 
 ## 목표
@@ -77,3 +79,47 @@ remote exec 을 구현했다(src/runtime/command-run.mjs, src/remote/execs.mjs, 
 ### c5 [handoff] from=main to=k10 at=2026-12-26T07:42:53Z
 
 main 이 움직였다(k12 의 de500ab 와 보드 커밋). [result] 를 남기기 전에 worktree 에서 git rebase main 을 하고, 그 커밋에서 검사를 다시 돌린다.
+
+### c6 [result] from=k10 to=main at=2026-12-26T08:16:23Z
+
+pbridge remote exec 을 구현했다. 커밋 afb7e30(브랜치 worktree-k10-remote-exec). agy 카드의 실제 확인 하나가 남았다. push · merge · npm 배포는 하지 않았다.
+
+uk 카드 프롬프트에 쓸 명령 형식(로컬 · 원격 공통)
+  pbridge remote exec --home -- node <띄운 컴퓨터의 uhd-kanban.mjs 절대 경로> comment k<id> --kind progress --to main --text "…"
+- 띄운 컴퓨터에서, card launch 의 --cwd 폴더에서 실행한다. UK_SESSION_ID · UK_EXECUTOR 가 함께 가므로 uk 가 카드 이름을 --from 없이 찾는다.
+- 종료 코드: 명령의 것 그대로. 123 결과를 모름(다시 적기 전에 uk show 로 확인), 124 시간 제한, 125 시작하지 못함, 126 실행 권한 없음, 127 명령 없음.
+- 원격 카드는 두 컴퓨터 모두 이 판이 필요하다. 이전 판이 상대면 125 와 업그레이드 안내를 낸다.
+
+확인: 한 컴퓨터의 데몬 두 개
+- 성공 · 종료 코드 7 · stderr · stdin · 신호(137) · 없는 명령(127) · 실행 권한 없음(126) · 없는 폴더(125) · 시간 제한(124): 정한 값이 나왔다.
+- 큰 출력: 1GB 를 받았고, 300MB stdin 은 shasum 이 같았다. 힙을 40MB 로 제한하고 700MB 를 5번 보내도 데몬 RSS 는 약 95MB · 110MB 에서 늘지 않았다.
+- 취소: SIGINT · SIGTERM · SIGKILL · 「| head」 뒤 명령이 남지 않았다. 부른 쪽 데몬이 kill -9 되면 61초 뒤 멈췄다.
+- 끊김: 45번 부르는 동안 연결을 3번 끊었다. 종료 코드와 출력이 45번 모두 맞고 파일의 줄은 45줄, 중복 0 이다.
+- 깨 본 검사: 사본에서 중복 방지 코드를 빼면 명령이 2번 실행됐고, 있으면 1번이다.
+- allowlist: exec 이 없으면 --home 도 REMOTE_NOT_ALLOWED(125), 있으면 된다.
+확인: Studio 와 Mac mini
+- 실제 codex 카드가 Mac mini 의 /tmp 폴더에서 Studio 의 시험용 보드에 코멘트를 적었다(from 은 그 카드).
+- 명령 실행 중 ssh 를 끊어도 출력이 빠지지 않고 1번 실행됐다. Ctrl-C 뒤 Mac mini 에 남은 프로세스는 0 개다.
+codex (c4 의 B): 다른 컴퓨터가 띄운 카드에만 network_access=true 를 넘긴다. 실제 Codex 로 확인: 사용자의 writable_roots 유지(git 저장소가 아닌 폴더), .git 커밋 됨, 홈 폴더 쓰기는 막힘. git 저장소 안에서는 전부터 pbridge 의 writable_roots 가 사용자 값을 대신하고, 이 동작은 바꾸지 않았다.
+npm test · npm run release:check 종료 코드 0.
+
+확인하지 못함
+- agy 카드의 --home: Mac mini 에 띄운 카드가 할당량 초과(rate_limited, 01:01 에 「Resets in 3h18m」)로 끝났다. 04:20 무렵부터 가능하다.
+- Windows 에서는 실행하지 않았다.
+
+한계(docs/03 8.8절): network_access=true 는 인터넷도 함께 연다. 명령을 실행하는 데몬이 kill -9 되면 명령이 스스로 끝날 때까지 남을 수 있다.
+
+알릴 일: 시험용 보드를 만들다가 이 저장소의 보드에 시험 카드 k15(remote exec check)를 두 번 만들었고, 내용을 확인한 뒤 두 번 모두 파일을 지웠다. 지금의 k15 는 그 뒤에 만들어진 다른 카드다. worktree 안의 하위 폴더에서 uk 를 부르면 원 저장소의 보드를 쓰기 때문이며, 시험 폴더를 git init 해서 풀었다. ~/.claude/uhd-kanban/boards.json 에 생긴 시험 보드의 줄도 뺐다. 두 Mac 의 시험 데몬 · 폴더는 지웠다.
+
+### c7 [answer] from=main to=k10 at=2026-12-26T08:17:39Z
+
+c6 검토 통과. main(5e967d1)이 이 브랜치의 조상이 아니어서 fast-forward 로 합칠 수 없다. worktree 에서 git rebase main 만 하고(충돌은 없다: git merge-tree 로 확인), 그 커밋에서 npm test 와 npm run release:check 를 다시 돌려 종료 코드를 [result] 에 적는다. 코드는 더 고치지 않는다. agy 카드의 --home 확인은 이 카드에서 기다리지 않는다. k14 의 실제 확인에 넣는다.
+
+### c8 [result] from=k10 to=main at=2026-12-26T08:23:15Z
+
+main(5e967d1) 위로 rebase 했다. 새 커밋은 2da4bd0 이고 앞의 afb7e30 을 대신한다. 충돌은 없었고 코드는 고치지 않았다(afb7e30 과의 차이는 main 의 de500ab 뿐이다). main 이 조상인 것을 git merge-base --is-ancestor 로 확인했다.
+이 커밋에서 npm test 종료 코드 0(통과 21개 · 실패 0개), npm run release:check 종료 코드 0.
+
+합칠 때 참고: git rebase 가 처음에 「local changes would be overwritten」 으로 거절했다. 파일 내용은 커밋과 같았고, SMB 위에서 ctime 이 바뀌어 난 오판이었다. git -c core.trustctime=false rebase main 으로 됐다. 저장소 설정은 바꾸지 않았다.
+
+자동 보안 검토가 supervisor.mjs 의 hasNetworkAccess: Boolean(state.launchedBy) 를 HIGH 로 짚었다: 다른 컴퓨터가 띄운 codex 카드가 띄운 컴퓨터에서 sandbox 밖의 명령을 실행할 수 있다. c3 의 결정(B)이 근거 (2) 로 이미 다룬 내용이고 docs/03 8.8절의 한계 1 에 적혀 있어 바꾸지 않았다. 카드마다 켜는 선택 사항으로 둘지는 k13 · k14 의 권한 설계에서 정할 수 있다.
