@@ -39,10 +39,11 @@ export const resolveSpawnTarget = (bin, args = [], { platform = process.platform
   if (!BATCH_FILE.test(file)) return { command: file, args }
   const shim = readShim(file)
   if (!shim) {
-    throw new Error(
+    const err = new Error(
       `Refusing to run ${file} through cmd.exe: it is not an npm command shim. ` +
         'Set the runtime bin (PBRIDGE_<RUNTIME>_BIN) to its .exe or .js entry.',
     )
+    throw Object.assign(err, { code: 'BATCH_FILE', file })
   }
   if (!shim.viaNode) return resolveSpawnTarget(shim.target, args, { platform, execPath })
   const localNode = path.join(path.dirname(file), 'node.exe')

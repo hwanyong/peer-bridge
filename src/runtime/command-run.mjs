@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { resolveRuntimeBin } from '../config.mjs'
 import { RpcError } from '../protocol.mjs'
 import { GROUP_KILL_GRACE_MS, terminateChild, terminateProcessGroup } from './processes.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs'
@@ -18,8 +19,13 @@ const isWindows = process.platform == 'win32'
 const toStartError = (err, command) => {
   if (err.code == 'ENOENT') return new RpcError('COMMAND_NOT_FOUND', `Command not found: ${command}`)
   if (err.code == 'EACCES') return new RpcError('COMMAND_NOT_EXECUTABLE', `Permission denied: ${command}`)
+  // .cmd · .bat 는 cmd.exe 만 실행할 수 있고, cmd.exe 는 인자를 다시 해석한다. 거치게 할지는 부르는 쪽이 정한다
+  if (err.code == 'BATCH_FILE') return new RpcError('COMMAND_NOT_EXECUTABLE', `${err.file} is a batch file, which only cmd.exe can run. Run it as: cmd /c ${command} ...`)
   return new RpcError('COMMAND_NOT_STARTED', `Cannot start ${command}: ${err.message}`)
 }
+
+// Windows 의 spawn 은 이름만 받으면 .exe 만 찾는다. npm · pbridge 처럼 .cmd 로 설치된 명령도 PATH 에서 찾는다
+const findCommand = (command) => (isWindows && !/[\\/.]/.test(command) ? resolveRuntimeBin(command) : command)
 
 class CommandRun {
   constructor({ child, timeoutSec, isGroupLeader }) {
@@ -149,7 +155,7 @@ export const startCommand = ({ argv, cwd, env, timeoutSec = null, isDetached }) 
   new Promise((resolve, reject) => {
     const [command] = argv
     try {
-      const target = resolveSpawnTarget(command, argv.slice(1))
+      const target = resolveSpawnTarget(findCommand(command), argv.slice(1))
       const child = spawn(target.command, target.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: isDetached && !isWindows, windowsHide: true })
       child.once('error', (err) => reject(toStartError(err, command)))
       child.once('spawn', () => resolve(new CommandRun({ child, timeoutSec, isGroupLeader: isDetached || isWindows })))

@@ -51,6 +51,11 @@ export const applyOrigin = (method, params, entry) => {
   }
 }
 
+// 이 컴퓨터에서 한 폴더만 가리키는 경로. Windows 는 /Users/me 처럼 드라이브가 없는 경로를 현재 드라이브의 폴더로 읽으므로, macOS · Linux 의
+// 폴더가 이쪽의 다른 폴더가 된다
+const isWindows = process.platform == 'win32'
+const isFullPath = (value) => path.isAbsolute(value) && (!isWindows || /^([A-Za-z]:[\\/]|[\\/]{2})/.test(value))
+
 const isFolder = (folder) => fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() == true
 
 const listNames = (folder) => {
@@ -64,6 +69,7 @@ const listNames = (folder) => {
 // 그 폴더의 실제 이름. 없으면 null 이다. macOS 의 앱은 한글 폴더 이름을 자모로 나눈 모양(NFD)으로 만들고 Linux 의 입력기와 git 은 합친
 // 모양(NFC)을 쓴다. Linux 는 둘을 다른 이름으로 보므로, 받은 이름 그대로인 폴더가 없으면 유니코드 정규화만 다른 이름을 찾는다
 const findFolder = (folder) => {
+  if (!isFullPath(folder)) return null
   if (isFolder(folder)) return folder
   const parent = path.dirname(folder)
   const found = parent == folder ? null : findFolder(parent)
