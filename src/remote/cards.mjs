@@ -20,7 +20,6 @@ import {
   writeState,
 } from '../card/store.mjs'
 import { getConfig } from '../config.mjs'
-import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { inheritedEnv } from '../runtime/session-env.mjs'
 import { openPrivateFile, writePrivateJson } from '../storage/private-file.mjs'
@@ -187,7 +186,7 @@ export class RemoteCards {
     const service = checkRequest(request, previous)
     const computer = previous ? this.hub.computerOf(previous.remote.homeId, previous.remote.name) : this.hub.computerNamed(remote)
     const { name, home_id: homeId, host_id: host, paths } = computer.entry
-    const cwd = mapPath(paths, normalizeProjectPath(request.cwd))
+    const cwd = mapPath(paths, request.cwd)
     ensureCardsDir(this.dir)
     writeState(this.dir, {
       ...newCardState({ dir: this.dir, sessionId, request, service, previous }),

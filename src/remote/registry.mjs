@@ -1,7 +1,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { ensureHomeDir } from '../config.mjs'
+import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { writePrivateJson } from '../storage/private-file.mjs'
 
@@ -114,10 +116,12 @@ export class RemoteRegistry {
   }
 }
 
-// 이쪽의 폴더를 상대의 폴더로 바꾼다. paths 가운데 가장 긴 앞부분을 쓰고, 맞는 것이 없으면 그대로 낸다
-export const mapPath = (paths, value) => {
+// 이쪽의 폴더를 상대의 폴더로 바꾼다. paths 가운데 가장 긴 앞부분을 쓴다. 짝의 local 은 실제 경로라 실제 경로로 찾는다.
+// 맞는 것이 없으면 받은 그대로 낸다: macOS 의 실제 경로 /private/tmp 는 Linux 에 없고 /tmp 는 있다
+export const mapPath = (paths, given) => {
+  const value = path.isAbsolute(given) ? normalizeProjectPath(given) : given
   const matches = paths.filter(({ local }) => value == local || value.startsWith(`${local}/`) || value.startsWith(`${local}\\`))
-  if (matches.length == 0) return value
+  if (matches.length == 0) return given
   const { local, remote } = matches.reduce((best, item) => (item.local.length > best.local.length ? item : best))
   const rest = value.slice(local.length).split(/[\\/]+/).filter(Boolean)
   const separator = isWindowsPath(remote) ? '\\' : '/'

@@ -202,7 +202,8 @@ const pbridgeProblem = ({ isPbridgeInstalled, info, isDaemonOutdated, pbridgeVer
 
 const nodeProblem = ({ nodeVersion, isMac, isPosix }, details) => {
   const install = isMac ? [command('there', 'brew install node', 'With Homebrew.')] : isPosix ? [] : [command('there', 'winget install OpenJS.NodeJS.LTS')]
-  const next = [...install, instruction('there', `Or install Node.js ${REQUIRED_NODE_VERSION} or later from https://nodejs.org. Then run this step again.`)]
+  const source = `Node.js ${REQUIRED_NODE_VERSION} or later from https://nodejs.org. Then run this step again.`
+  const next = [...install, instruction('there', install.length > 0 ? `Or install ${source}` : `Install ${source}`)]
   if (!nodeVersion) return failed('NODE_MISSING', 'Node.js is not installed on that computer. peer-bridge needs it.', next, details)
   return failed('NODE_TOO_OLD', `Node.js ${nodeVersion} on that computer is too old. peer-bridge needs ${REQUIRED_NODE_VERSION} or later.`, next, details)
 }

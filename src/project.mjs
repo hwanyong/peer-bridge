@@ -14,6 +14,10 @@ export function normalizeProjectPath(dirPath) {
   }
 }
 
+// 사용자가 --cwd 에 적은 폴더. 상대 경로는 명령을 실행한 폴더에서 정한다. --on 으로 보낼 다른 컴퓨터의 폴더일 수 있어 심볼릭 링크를
+// 풀지 않고, Windows 의 절대 경로는 그대로 둔다
+export const resolveFolder = (folder) => (path.win32.isAbsolute(folder) ? folder : path.resolve(folder))
+
 export function findProjectRoot(startDir) {
   const normalized = normalizeProjectPath(startDir);
   if (!normalized) return null;

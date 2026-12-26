@@ -16,6 +16,13 @@ function formatNativeCandidate(nativePeer) {
   return `cc:${nativePeer.name} (${shortId}, native)`;
 }
 
+// 이름을 다시 쓰면 닫은 peer 의 행도 같은 이름이다. 끝나지 않은 peer 가 하나라도 있으면 그것만 본다
+const ENDED_STATES = ['closed', 'archived', 'deleted', 'detached']
+const preferOpen = ({ matches, matchType }) => {
+  const open = matches.filter(({ state }) => !ENDED_STATES.includes(state))
+  return { matches: open.length > 0 ? open : matches, matchType }
+}
+
 function matchPeersByQuery(peers, query) {
   const slashIdx = query.lastIndexOf('/');
   if (slashIdx > 0 && slashIdx < query.length - 1) {
@@ -74,7 +81,7 @@ export function resolveTarget(db, rawTarget, opts = {}) {
 
   // Priority 1: explicit <runtime>:<name|id>
   if (parsed.runtime) {
-    const { matches, matchType } = matchPeersByQuery(activePeers, parsed.query);
+    const { matches, matchType } = preferOpen(matchPeersByQuery(activePeers, parsed.query));
     if (matches.length === 1) {
       return { ok: true, peer: matches[0], match_type: `explicit_${matchType}` };
     }
@@ -117,7 +124,7 @@ export function resolveTarget(db, rawTarget, opts = {}) {
   }
 
   // Priority 2 & 3: bare <name> or <id-prefix>
-  const { matches, matchType } = matchPeersByQuery(activePeers, parsed.query);
+  const { matches, matchType } = preferOpen(matchPeersByQuery(activePeers, parsed.query));
 
   // Check native Claude peers for collision or passthrough
   let nativeMatches = [];

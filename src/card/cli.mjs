@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { resolveFolder } from '../project.mjs'
 import { readOtherReaders } from '../runtime/file-access.mjs'
 import { readCaller, readPreviousSession, readTarget, sessionFromEnv } from '../session/caller.mjs'
 import { assertSessionAllowed, parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
@@ -161,7 +162,7 @@ const readRequest = (flags, flagValues) => {
   return {
     service: textFlag(flags, 'service'),
     name: textFlag(flags, 'name'),
-    cwd: path.resolve(textFlag(flags, 'cwd') ?? process.cwd()),
+    cwd: resolveFolder(textFlag(flags, 'cwd') ?? ''),
     model: textFlag(flags, 'model'),
     effort: textFlag(flags, 'effort'),
     provider: textFlag(flags, 'provider'),

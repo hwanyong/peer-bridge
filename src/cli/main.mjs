@@ -11,6 +11,7 @@ import {
   detectDefaultProjectCwd,
   getProjectLabel,
   normalizeProjectPath,
+  resolveFolder,
 } from '../project.mjs';
 import { BrokerServer } from '../daemon/server.mjs';
 import { RpcError } from '../protocol.mjs';
@@ -112,9 +113,13 @@ function parseArgs(argv) {
   return { positionals, flags, flagValues, command };
 }
 
+// --cwd 에 적은 폴더. 적지 않았으면 undefined 다
+const folderFlag = ({ cwd }) => (typeof cwd == 'string' && cwd ? resolveFolder(cwd) : undefined)
+
 function resolveCliScopeCwd(flags) {
   if (flags.all || flags.A) return null;
-  if (typeof flags.cwd === 'string') return normalizeProjectPath(flags.cwd);
+  const folder = folderFlag(flags)
+  if (folder) return folder
   if (typeof flags.project === 'string') return normalizeProjectPath(flags.project);
   return detectDefaultProjectCwd(process.cwd());
 }
@@ -329,7 +334,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         origin: flags.origin || 'attached',
         exec_mode: flags.mode || 'interactive',
         state: flags.state || 'idle',
-        cwd: flags.cwd || process.cwd(),
+        cwd: folderFlag(flags) ?? process.cwd(),
         pid: flags.pid ? Number(flags.pid) : null,
         ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || null,
         csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || null,
@@ -347,7 +352,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         {
           runtime,
           name: flags.name,
-          cwd: flags.cwd || process.cwd(),
+          cwd: folderFlag(flags) ?? process.cwd(),
           model: flags.model || undefined,
           sandbox_mode: flags.sandbox || undefined,
           no_mcp: Boolean(flags['no-mcp']),
@@ -380,6 +385,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (res.initial_result?.response) {
           process.stdout.write(`Response: ${res.initial_result.response}\n`);
         }
+        if (res.initial_result?.error && res.initial_result.error != res.initial_result.response) process.stderr.write(`Error: ${res.initial_result.error}\n`)
       }
       return 0;
     }
@@ -398,7 +404,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         policy,
         force: Boolean(flags.force),
         reason: flags.reason || undefined,
-        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+        cwd: folderFlag(flags) ?? process.cwd(),
         ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || undefined,
         csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || undefined,
         project_id: flags.project || process.env.ANTIGRAVITY_PROJECT_ID || undefined,
@@ -424,7 +430,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           to,
           body: message,
           from: flags.from || undefined,
-          cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+          cwd: folderFlag(flags) ?? process.cwd(),
           thread_id: flags.thread || undefined,
           reply_expected: !flags['no-reply'],
           max_hops: flags['max-hops'] ? Number(flags['max-hops']) : undefined,
@@ -486,7 +492,7 @@ export async function runCli(argv = process.argv.slice(2)) {
           peer_id: flags.peer || undefined,
           runtime: flags.runtime || undefined,
           name: flags.name || undefined,
-          cwd: flags.cwd || process.cwd(),
+          cwd: folderFlag(flags) ?? process.cwd(),
           timeout_ms: timeoutMs,
           ls_address: flags['ls-addr'] || process.env.ANTIGRAVITY_LS_ADDRESS || undefined,
           csrf_token: flags.csrf || process.env.ANTIGRAVITY_CSRF_TOKEN || undefined,
@@ -512,7 +518,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       const res = await rpc('logs.tail', {
         thread_id: flags.thread || undefined,
         peer: flags.peer || undefined,
-        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+        cwd: folderFlag(flags) ?? process.cwd(),
         limit: flags.tail ? Number(flags.tail) : 20,
       });
       if (asJson) {
@@ -538,7 +544,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         enableChannel,
         peerName: typeof flags.name === 'string' ? flags.name : null,
         sessionId: typeof flags.session === 'string' ? flags.session : null,
-        cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+        cwd: folderFlag(flags) ?? process.cwd(),
       });
       await new Promise(() => {});
       return 0;
@@ -586,7 +592,7 @@ export async function runCli(argv = process.argv.slice(2)) {
             require_artifacts: Boolean(flags['require-artifacts']),
             notify_on_finish: !flags['no-notify'],
             callback_to: typeof flags.callback === 'string' ? flags.callback : undefined,
-            cwd: typeof flags.cwd === 'string' ? flags.cwd : undefined,
+            cwd: folderFlag(flags),
             wait: Boolean(flags.wait),
             timeout_ms: timeoutMs,
           },
@@ -675,7 +681,7 @@ export async function runCli(argv = process.argv.slice(2)) {
             coordinator: typeof flags.coordinator === 'string' ? flags.coordinator : undefined,
             notify_on_finish: !flags['no-notify'],
             async: Boolean(flags.async),
-            cwd: typeof flags.cwd === 'string' ? flags.cwd : process.cwd(),
+            cwd: folderFlag(flags) ?? process.cwd(),
             timeout_ms: timeoutMs,
           },
           { timeoutMs: flags.async ? 30_000 : timeoutMs + 10_000 },
@@ -713,7 +719,7 @@ export async function runCli(argv = process.argv.slice(2)) {
             coordinator: typeof flags.coordinator === 'string' ? flags.coordinator : specObj.coordinator,
             notify_on_finish: flags['no-notify'] ? false : specObj.notify_on_finish !== false,
             async: Boolean(flags.async),
-            cwd: typeof flags.cwd === 'string' ? flags.cwd : specObj.cwd || process.cwd(),
+            cwd: folderFlag(flags) || specObj.cwd || process.cwd(),
             timeout_ms: timeoutMs,
           },
           { timeoutMs: flags.async ? 30_000 : timeoutMs + 10_000 },

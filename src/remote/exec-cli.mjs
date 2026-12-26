@@ -6,6 +6,7 @@ import { usage } from '../card/service.mjs'
 import { CARD_EXECUTOR, cardsDir, findCard } from '../card/store.mjs'
 import { callRpc, openRpcSession, startDaemonDetached } from '../client/rpc.mjs'
 import { getConfig } from '../config.mjs'
+import { resolveFolder } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { startCommand } from '../runtime/command-run.mjs'
 import { assertFolder } from './origin.mjs'
@@ -81,7 +82,7 @@ const openRemote = async (request, config) => {
 }
 
 const open = (request, config) => {
-  if (request.remote) return openRemote({ ...request, cwd: path.win32.isAbsolute(request.cwd ?? '') ? request.cwd : path.resolve(request.cwd ?? '') }, config)
+  if (request.remote) return openRemote({ ...request, cwd: resolveFolder(request.cwd ?? '') }, config)
   const card = readOwnCard(config)
   return card.launchedBy ? openRemote({ ...request, cardSessionId: card.sessionId }, config) : openLocal(request, card)
 }

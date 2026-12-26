@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { RUNTIMES, RpcError, parseAddress } from '../protocol.mjs'
 import { visitFolders } from './outbound.mjs'
 
@@ -50,16 +51,38 @@ export const applyOrigin = (method, params, entry) => {
   }
 }
 
+const isFolder = (folder) => fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() == true
+
+const listNames = (folder) => {
+  try {
+    return fs.readdirSync(folder)
+  } catch {
+    return []
+  }
+}
+
+// 그 폴더의 실제 이름. 없으면 null 이다. macOS 의 앱은 한글 폴더 이름을 자모로 나눈 모양(NFD)으로 만들고 Linux 의 입력기와 git 은 합친
+// 모양(NFC)을 쓴다. Linux 는 둘을 다른 이름으로 보므로, 받은 이름 그대로인 폴더가 없으면 유니코드 정규화만 다른 이름을 찾는다
+const findFolder = (folder) => {
+  if (isFolder(folder)) return folder
+  const parent = path.dirname(folder)
+  const found = parent == folder ? null : findFolder(parent)
+  if (!found) return null
+  const name = path.basename(folder).normalize()
+  const match = listNames(found).find((item) => item.normalize() == name && isFolder(path.join(found, item)))
+  return match ? path.join(found, match) : null
+}
+
 // computerName 은 상대가 이쪽을 부르는 이름이다. 오류가 상대 쪽에 보이므로 그 이름으로 적는다
 export const assertFolder = (folder, computerName) => {
-  if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
+  const found = findFolder(folder)
+  if (found) return found
   throw new RpcError(
     'REMOTE_CWD_NOT_FOUND',
     `Folder ${folder} does not exist on ${computerName}. Pass --cwd with a folder there, or pair the folders with "pbridge remote map ${computerName} <local-dir> <remote-dir>".`,
   )
 }
 
-export const assertFolders = (method, params, computerName) => {
-  if (!FOLDER_METHODS.includes(method)) return
-  visitFolders(params, (folder) => assertFolder(folder, computerName))
-}
+// 받은 cwd 를 이 컴퓨터에 있는 폴더로 바꾼 인자를 낸다
+export const withFolders = (method, params, computerName) =>
+  FOLDER_METHODS.includes(method) ? visitFolders(params, (folder) => assertFolder(folder, computerName)) : params

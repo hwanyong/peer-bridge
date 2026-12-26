@@ -11,7 +11,7 @@ import { RemoteCards } from './cards.mjs'
 import { PAUSED_THERE, RemoteComputer } from './computer.mjs'
 import { RemoteExecs } from './execs.mjs'
 import { acceptLink, dialLink } from './link.mjs'
-import { applyOrigin, assertFolders } from './origin.mjs'
+import { applyOrigin, withFolders } from './origin.mjs'
 import { toRemoteParams } from './outbound.mjs'
 import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
 import { assertDestination, openThroughSsh, remoteCommands, sshArgv } from './ssh.mjs'
@@ -363,10 +363,10 @@ export class RemoteHub {
 
   // 등록한 컴퓨터가 보낸 요청을 요청한 세션(received)의 제한으로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다. 승인이 필요하면 승인될
   // 때까지 기다린다. card.launch 는 20초 안에 답해야 하므로 여기서 기다리지 않고, 띄운 감독 프로세스가 기다린다(waitsFor)
-  async _answer(homeId, method, params, { caller: received, ...link }) {
+  async _answer(homeId, method, given, { caller: received, ...link }) {
     const caller = toIncomingCaller(received, this.registry.selfHomeId())
     if (method == 'remote.unpair') {
-      assertSessionAllowed(caller, method, params)
+      assertSessionAllowed(caller, method, given)
       // 응답을 보낸 뒤에 연결을 닫는다
       setImmediate(() => this._unregister(homeId))
       return { ok: true }
@@ -376,9 +376,10 @@ export class RemoteHub {
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
     const ctx = { ...link, caller }
+    const claimed = applyOrigin(method, given, entry)
+    const capability = assertSessionAllowed(caller, method, claimed.params, () => this.broker.readTargets(caller, method, claimed.params))
+    const params = withFolders(method, given, entry.self_name)
     const labeled = applyOrigin(method, params, entry)
-    const capability = assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
-    assertFolders(method, params, entry.self_name)
     if (['approval.notify', 'approval.closed'].includes(method)) return this.approvals.receive(homeId, method, params)
     if (method == 'card.launch') return this.cards.answer(homeId, method, params, { ...ctx, waitsFor: capability })
     if (capability) {
