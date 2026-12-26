@@ -139,6 +139,7 @@ Usage:
   pbridge workflow status <wf_id> [--json] | list [--cwd <dir>] [--all] [--json] | wait <wf_id> [--timeout <ms>] [--json] | cancel <wf_id> [--json]
   pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
   pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
+  pbridge remote mode <name> [full | allowlist <message|list|run|stop|logs>[,...]] [--json]   (what that computer may do on this one; full by default)
   pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop ... --on <name>   (run it on a registered computer; send to its peers as <runtime>:<peer>@<name>)
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
   pbridge mcp [--runtime agy|cc|codex] [--channel] [--name <n>] [--session <id>]

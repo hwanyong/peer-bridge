@@ -6,7 +6,7 @@ import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState,
 
 // `pbridge card supervise <sessionId>`: `pbridge card launch` 가 카드마다 detached 로 띄우는 감독 프로세스.
 // 서비스(agy · codex)의 턴을 돌리고, 턴이 끝날 때마다 --between-turns 명령으로 다음 턴을 정한다(계약 6절).
-// 다른 컴퓨터가 띄운 세션이면 그 명령은 그 컴퓨터가 실행하고, 이 프로세스는 pbridged 를 거쳐 결과를 받는다(상태 파일의 betweenTurnsHome).
+// 다른 컴퓨터가 띄운 세션이면 그 명령은 그 컴퓨터가 실행하고, 이 프로세스는 pbridged 를 거쳐 결과를 받는다(상태 파일의 hasRemoteBetweenTurns).
 // launch 가 상태 파일에 적은 값(service · bin · model · effort · provider · profile · betweenTurns …)을 읽고,
 // 프롬프트와 env 값은 stdin 으로 받는다. 둘 다 ps 출력과 상태 파일에 남기지 않기 위해서다.
 
@@ -148,8 +148,8 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
       clock.lostMs += Date.now() - askedAt
     }
   }
-  const hasBetweenTurns = Boolean(state.betweenTurns || state.betweenTurnsHome)
-  const betweenTurns = async () => unlessStopping(await (state.betweenTurnsHome ? askHome() : runHere()))
+  const hasBetweenTurns = Boolean(state.betweenTurns || state.hasRemoteBetweenTurns)
+  const betweenTurns = async () => unlessStopping(await (state.hasRemoteBetweenTurns ? askHome() : runHere()))
 
   const turn = async (prompt) => {
     setStatus('working', 'busy')

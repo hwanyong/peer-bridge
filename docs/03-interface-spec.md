@@ -281,6 +281,7 @@ pbridge card launch --resume <id> --name k12 --json
 | B 가 띄웠다고 답함 | 0, `confirmed: true` | B 가 확인한 상태 |
 | 보냈지만 답을 받지 못함 | 0, `confirmed: false` | `unknown`. 다시 연결되면 B 에 그 세션이 있는지 묻습니다. 있으면 그 상태, 없으면 `failed` · `error` · `launch_not_received` 이고, 그 뒤 늦게 도착한 요청은 B 가 거절합니다 |
 | 연결하지 못함 | 1 | `failed` · `error` · `remote_unreachable` |
+| B 의 모드가 거절함(`REMOTE_NOT_ALLOWED`, 8.7절) | 1 | `failed` · `error` · 거절 메시지 |
 | 등록하지 않은 이름, 이 컴퓨터에서 걸린 인자 오류 | 2 | 없음 |
 | B 가 인자를 거절함(실행 파일 · 프로필 · 폴더가 없음) | 2 | `failed` · `error` · 거절 메시지 |
 
@@ -336,7 +337,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
-- `pbridge remote add|list|remove|map`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
+- `pbridge remote add|list|remove|map|mode`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
 - `pbridge card launch|stop|tail|wait|archive|unarchive`, `pbridge cards`: 작업 하나를 detached 세션으로 실행합니다(5.6절). `card launch --on <컴퓨터>` 는 다른 컴퓨터에서 실행합니다(5.7절)
 - `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 7절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
@@ -388,6 +389,7 @@ pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <s
 pbridge remote list [--json]
 pbridge remote remove <name> [--json]
 pbridge remote map <name> [<local-dir> <remote-dir> | --clear] [--json]
+pbridge remote mode <name> [full | allowlist <기능>[,<기능>]] [--json]
 pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop … --on <name>
 pbridge send agy:ui@mini "<message>" [--wait-reply]
 pbridge card launch --on <name> …
@@ -398,7 +400,7 @@ pbridge card launch --on <name> …
 - `pbridge remote serve` 는 `ssh` 가 상대 컴퓨터에서 실행하는 내부 명령입니다. `pbridged` 가 없으면 띄웁니다.
 - `--on` 은 그 명령의 RPC 를 상대의 `pbridged` 에서 실행합니다. `peers --on mini` 의 주소는 `agy:ui@mini` 이고 `--json` 항목에 `remote: "mini"` 가 있습니다. 작업 위임(`task`)은 그 피어가 있는 컴퓨터에 만들어야 하므로 `task delegate agy:ui "…" --on mini` 로 씁니다.
 - `--cwd` 와 현재 폴더는 `remote map` 으로 적은 짝 가운데 가장 긴 앞부분으로 바꾸고, 맞는 짝이 없으면 같은 경로를 보냅니다. 상대에 그 폴더가 없으면 `REMOTE_CWD_NOT_FOUND` 입니다.
-- `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` 입니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
+- `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` · `mode` · `allow` 입니다. `mode` 와 `allow` 는 8.7절에 있습니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
 
 | `state` | 뜻 | 자동 재연결 |
 |---|---|---|
@@ -410,7 +412,7 @@ pbridge card launch --on <name> …
 
 ### 8.2 등록 파일과 연결 형식
 
-`<PBRIDGE_HOME>/remotes.json`(0600)은 `pbridged` 만 씁니다. 등록 명령을 실행한 쪽의 항목에는 연결 키 `key` 와 `connect.argv` 가 있고, 받은 쪽의 항목에는 `key_sha256` 이 있고 `connect` 는 `null` 입니다. 같은 상대인지는 `home_id`(`PBRIDGE_HOME` 마다 하나인 UUID)로 판정합니다.
+`<PBRIDGE_HOME>/remotes.json`(0600)은 `pbridged` 만 씁니다. 등록 명령을 실행한 쪽의 항목에는 연결 키 `key` 와 `connect.argv` 가 있고, 받은 쪽의 항목에는 `key_sha256` 이 있고 `connect` 는 `null` 입니다. 같은 상대인지는 `home_id`(`PBRIDGE_HOME` 마다 하나인 UUID)로 판정합니다. `modes` 는 `home_id` 마다 정한 모드(8.7절)이고 `full` 은 적지 않습니다.
 
 연결의 줄마다 JSON 하나입니다. 시작 줄은 다음 순서입니다.
 
@@ -444,6 +446,7 @@ pbridge card launch --on <name> …
 | `REMOTE_VERSION` | 두 peer-bridge 의 연결 형식이 다름 |
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
+| `REMOTE_NOT_ALLOWED` | 상대의 모드가 거절함(8.7절). 요청은 실행되지 않았습니다 |
 
 ### 8.5 macOS 에서 SSH 로 띄우는 `pbridged` 와 로그인
 
@@ -459,6 +462,45 @@ SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니�
 
 ### 8.6 남는 위험
 
-1. 등록하면 두 사용자 계정이 서로의 모든 권한을 갖습니다. 상대가 `peer.spawn` 으로 실행한 AI 는 이 계정으로 파일을 읽고 명령을 실행합니다.
+1. 등록하면 두 사용자 계정이 서로의 모든 권한을 갖습니다(모드 `full`, 기본값). 상대가 `peer.spawn` 으로 실행한 AI 는 이 계정으로 파일을 읽고 명령을 실행합니다.
 2. 받는 AI 가 메시지에 섞인 외부 글의 지시를 따를 수 있습니다. 로컬 소켓으로 온 메시지도 같습니다.
 3. 받은 쪽에서 등록을 해제해도, 등록 명령을 실행한 컴퓨터에 SSH 로그인이 남아 있으면 그 컴퓨터가 다시 등록할 수 있습니다. 막으려면 SSH 로그인도 지웁니다.
+
+### 8.7 모드 (`pbridge remote mode`)
+
+등록한 컴퓨터가 이 컴퓨터에 할 수 있는 일을 컴퓨터마다 정합니다. 각 컴퓨터는 자기가 받을 요청만 정합니다. `mini` 가 받을 요청은 `mini` 에서 정합니다.
+
+```
+pbridge remote mode studio                          # 지금 모드
+pbridge remote mode studio allowlist message,list   # 적은 기능만
+pbridge remote mode studio full                     # 모두
+```
+
+`full` 이 기본값이고, 모드를 정하지 않은 컴퓨터도 `full` 입니다. `allowlist` 에 적는 기능은 다음 다섯 가지입니다.
+
+| 기능 | 상대가 쓰는 명령 | 메서드 |
+|---|---|---|
+| `message` | `send` 와 답장 | `message.send` |
+| `list` | `peers` · `daemon status` | `peer.list` · `peer.resolve` · `daemon.status` |
+| `run` | `spawn` · `card launch` · `task` · `workflow`(`cancel` 제외). `task` 와 `workflow` 의 목록 · 상태 · 기다리기도 들어갑니다 | `peer.spawn` · `card.launch` · `task.*` · `workflow.run` · `workflow.get` · `workflow.list` · `workflow.wait` |
+| `stop` | `close` · `card stop` · `workflow cancel` · `daemon stop` | `peer.close` · `card.stop` · `workflow.cancel` · `daemon.shutdown` |
+| `logs` | `logs` · `card tail` | `logs.tail` · `card.log` |
+
+- **표에 없는 메서드는 `allowlist` 에서 거절합니다.** 표의 원본은 `src/remote/access.mjs` 이고, 확인하는 곳은 `src/remote/hub.mjs` 의 `_answer` 입니다. `message.send` 에 `contract` 나 `raw_body` 가 있으면 `run` 입니다. `contract` 는 작업을 끝낼 수 있고 `raw_body` 는 보낸 쪽 표시 없이 워커의 프롬프트가 되기 때문입니다.
+- **카드 세션.** `allowlist` 에서 중지 · 로그 · 이어 가기는 그 컴퓨터가 띄운 세션에만 됩니다. `full` 에서는 모든 세션에 됩니다.
+- **모드와 무관한 요청.** 연결 확인(`daemon.ping`), 등록 해제(`remote.unpair`), 이미 띄운 카드 세션을 이어 가는 요청(`card.update` · `card.between_turns` · `card.settle`)입니다. `mini` 를 제한한 컴퓨터도 `mini` 에 띄운 자기 카드 세션의 상태와 between-turns 요청을 받습니다.
+- **모드 자체.** 연결로 온 `remote.mode` 는 `full` 에서도 거절하고, 연결로 온 `remote.list` · `remote.add` 의 응답에는 `mode` · `allow` 가 없습니다.
+- **적용 시점.** 다음 요청부터 적용됩니다. 실행 중인 세션과 이미 받은 요청은 멈추지 않습니다. 열려 있는 구독은 이벤트를 더 보내지 않습니다.
+- **남는 기간.** `pbridged` 를 다시 시작하거나, 등록을 해제하고 다시 등록해도 남습니다.
+- **거절.** 오류 코드는 `REMOTE_NOT_ALLOWED` 이고, 메시지에 막은 컴퓨터와 기능, 그 컴퓨터에서 실행할 명령이 있습니다. 그 명령에는 지금 허용한 기능의 목록이 들어갑니다.
+
+```
+Error: [REMOTE_NOT_ALLOWED] mini does not allow "run" from this computer (peer.spawn). On mini, run "pbridge remote mode studio allowlist message,list,run" to allow it, or "pbridge remote mode studio full" to allow everything.
+```
+
+**한계**
+
+1. `run` 을 허용하면 사실상 `full` 과 같습니다. 실행된 AI 가 이 계정으로 파일을 읽고 명령을 실행하며, `pbridge remote mode` 도 실행할 수 있습니다.
+2. `message` 만 허용해도 받은 AI 가 메시지의 내용대로 행동할 수 있습니다.
+3. `message` 를 허용하지 않으면 이 컴퓨터가 보낸 메시지의 답장과 맡긴 작업의 완료 알림도 거절합니다. 헤드리스 워커의 `--wait-reply` 결과는 요청의 응답이므로 받습니다.
+4. 이 컴퓨터에 SSH 로 로그인할 수 있는 컴퓨터는 막지 못합니다. SSH 로 `pbridge remote mode` 를 직접 실행할 수 있기 때문입니다.

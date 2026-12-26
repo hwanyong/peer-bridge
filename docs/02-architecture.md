@@ -96,6 +96,7 @@ flowchart LR
 | `exchange.mjs` | 요청과 응답. 다시 연결되면 같은 `request_key` 로 다시 보내고, 받은 요청의 결과를 10분 보관합니다 |
 | `computer.mjs` | 등록한 컴퓨터 하나의 연결 유지 · 재연결, 메시지 전달, 답장 보관 |
 | `hub.mjs` | `remote.*` 메서드, 주소 해석, 등록과 해제 |
+| `access.mjs` | 모드(`full` · `allowlist`)와, 메서드마다 필요한 기능의 표(`03-interface-spec.md` 8.7절) |
 | `origin.mjs` | 받은 요청에 보낸 컴퓨터의 이름을 붙이기, 폴더가 있는지 확인 |
 | `outbound.mjs` | 보낼 요청의 보낸 쪽 · 폴더를 상대가 쓸 값으로 바꾸기 |
 | `serve.mjs` · `cli.mjs` | `pbridge remote …` 명령과 `--on` |
@@ -103,7 +104,7 @@ flowchart LR
 | `card-cli.mjs` | `pbridge card` 하위 명령 가운데 다른 컴퓨터의 세션을 다루는 부분 |
 
 - **양방향**: 한쪽이 연결을 걸면 양쪽 모두 그 연결로 요청을 보냅니다. 상대 컴퓨터에서 이 컴퓨터로 SSH 로그인이 되지 않아도 됩니다.
-- **권한**: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 씁니다. 받은 요청은 `BrokerServer._dispatch` 가 로컬 요청과 같은 코드로 실행하고, 권한을 나누는 목록은 없습니다.
+- **권한**: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 씁니다(모드 `full`, 기본값). 받은 요청은 `hub.mjs` 의 `_answer` 가 모드를 확인한 뒤 `BrokerServer._dispatch` 가 로컬 요청과 같은 코드로 실행합니다. 사용자가 `allowlist` 로 바꾼 컴퓨터의 요청은 정한 기능만 실행합니다.
 - **보낸 쪽 이름**: 요청에 적힌 이름이 아니라 연결 키로 찾은 등록 항목의 이름을 붙입니다.
 - **원격을 쓰지 않을 때**: `remotes.json` 에 항목이 없고 `remote.*` 요청도 없으면 `src/remote/hub.mjs` 를 읽어 들이지 않고 `broker.remote` 는 `null` 입니다.
 

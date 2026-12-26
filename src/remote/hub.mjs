@@ -4,6 +4,7 @@ import { hostId } from '../card/store.mjs'
 import { RpcError, makeHandle, parseAddress } from '../protocol.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
+import { assertAllowed, toAccess } from './access.mjs'
 import { RemoteCards } from './cards.mjs'
 import { RemoteComputer } from './computer.mjs'
 import { acceptLink, dialLink } from './link.mjs'
@@ -12,7 +13,8 @@ import { toRemoteParams } from './outbound.mjs'
 import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
 
 // 등록한 컴퓨터들과의 연결을 pbridged 안에서 유지하고 remote.* 메서드를 처리한다. BrokerServer 가 등록한 컴퓨터가 있거나
-// remote.* 요청이 왔을 때만 읽어 들인다. 권한을 나누는 목록은 없다: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓴다.
+// remote.* 요청이 왔을 때만 읽어 들인다. 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓰고, 사용자가 모드를 allowlist 로 바꾼 컴퓨터만
+// 정한 기능으로 제한한다(access.mjs). 그 확인은 _answer 한 곳에서 한다.
 // 이 폴더의 예외는 그 연결을 끊는 것으로 끝나고 pbridged 를 멈추지 않는다
 
 // 등록할 때 시작 줄을 마치는 데 쓰는 시간. ssh 의 ConnectTimeout(10초)과 상대 pbridged 를 띄우는 시간(최대 5초)보다 길다
@@ -131,18 +133,25 @@ export class RemoteHub {
     computer?.stop({ announce: false })
   }
 
+  // 연결로 온 요청(ctx.isLinked)에는 모드를 내지 않는다
+  _describe(computer, { isLinked }) {
+    return { ...computer.describe(), ...(isLinked ? {} : this.registry.accessOf(computer.entry.home_id)) }
+  }
+
   // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
   handle(method, params, ctx) {
     if (isLocalCardMethod(method)) return this.cards.handle(method, params, ctx)
     switch (method) {
       case 'remote.add':
-        return this.add(params)
+        return this.add(params, ctx)
       case 'remote.list':
-        return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => computer.describe()) }
+        return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => this._describe(computer, ctx)) }
       case 'remote.remove':
         return this.remove(params)
       case 'remote.map':
         return this.map(params)
+      case 'remote.mode':
+        return this.mode(params)
       case 'remote.call':
         return this.call(params, ctx)
       default:
@@ -150,7 +159,7 @@ export class RemoteHub {
     }
   }
 
-  async add({ name, self_name: selfName = defaultSelfName(), destination, command }) {
+  async add({ name, self_name: selfName = defaultSelfName(), destination, command }, ctx) {
     assertRemoteName(name, 'The computer name')
     assertRemoteName(selfName, 'The --as name')
     const key = createKey()
@@ -166,7 +175,7 @@ export class RemoteHub {
       connect: { argv: dialed.argv },
     })
     computer.attach(dialed.link, bootId)
-    return { remote: computer.describe() }
+    return { remote: this._describe(computer, ctx) }
   }
 
   async _pair(candidates, { name, selfName, key }) {
@@ -216,6 +225,13 @@ export class RemoteHub {
   _setPaths(computer, homeId, paths) {
     computer.entry = this.registry.setPaths(homeId, paths)
     return computer.entry.paths
+  }
+
+  // 그 컴퓨터가 이쪽에 할 수 있는 일을 내거나 바꾼다. 다음 요청부터 적용되고, 실행 중인 세션은 멈추지 않는다
+  mode({ name, mode, allow }) {
+    const { home_id: homeId } = this.computerNamed(name).entry
+    if (mode != undefined) this.registry.setAccess(homeId, toAccess({ mode, allow }))
+    return { remote: name, ...this.registry.accessOf(homeId) }
   }
 
   // 그 컴퓨터의 pbridged 에서 로컬 RPC 메서드 하나를 실행한다
@@ -277,7 +293,7 @@ export class RemoteHub {
     return entry
   }
 
-  // 등록한 컴퓨터가 보낸 요청을 로컬 요청과 같은 _dispatch 로 실행한다
+  // 등록한 컴퓨터가 보낸 요청을 그 컴퓨터의 모드로 확인하고, 로컬 요청과 같은 _dispatch 로 실행한다
   async _answer(homeId, method, params, ctx) {
     if (method == 'remote.unpair') {
       // 응답을 보낸 뒤에 연결을 닫는다
@@ -287,10 +303,18 @@ export class RemoteHub {
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
+    const access = this.registry.accessOf(homeId)
+    assertAllowed(entry, access, method, params)
+    if (access.mode != 'full') this.cards.assertOwnSessions(entry, method, params)
     assertFolders(method, params, entry.self_name)
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
     const labeled = applyOrigin(method, params, entry)
-    return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
+    // 구독을 연 뒤에 모드가 바뀌었으면 이벤트를 보내지 않는다. broker 는 오류를 낸 구독자에게는 전달하지 않은 것으로 보고 메시지를 큐에 둔다
+    const push = (event) => {
+      assertAllowed(entry, this.registry.accessOf(homeId), method, params)
+      ctx.push(event)
+    }
+    return this.dispatch(method, labeled.params, { ...ctx, push, inbound: labeled.inbound, isLinked: true })
   }
 
   // runtime:name@<등록한 컴퓨터> 를 나눈다. 그 형식이 아니면 null

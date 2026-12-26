@@ -126,8 +126,8 @@ export const newCardState = ({ dir, sessionId, request, service, previous }) => 
 
 // 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태를 반환한다.
 // 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
-// betweenTurnsHome 은 between-turns 명령을 실행할 컴퓨터의 home_id 다. 그 명령이 이 컴퓨터에서 실행할 것이면 null 이다
-export const launchCard = async (request, config, { sessionId = null, betweenTurnsHome = null } = {}) => {
+// launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행한다
+export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false } = {}) => {
   const dir = cardsDir(config)
   const previous = readPrevious(dir, request)
   const service = checkRequest(request, previous)
@@ -148,7 +148,7 @@ export const launchCard = async (request, config, { sessionId = null, betweenTur
     profile: previous ? previous.profile ?? null : request.profile,
     idlePollSec: request.idlePollSec,
     idleTimeoutSec: request.idleTimeoutSec,
-    ...(betweenTurnsHome ? { betweenTurnsHome } : {}),
+    ...(launchedBy ? { launchedBy, hasRemoteBetweenTurns } : {}),
   })
   const logFd = openCardFile(logPathOf(dir, id), 'a')
   const child = spawn(process.execPath, [CLI_ENTRY, 'card', 'supervise', id], {

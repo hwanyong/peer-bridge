@@ -24,6 +24,7 @@ import { getConfig } from '../config.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
 import { inheritedEnv } from '../runtime/session-env.mjs'
+import { notAllowed } from './access.mjs'
 import { mapPath } from './registry.mjs'
 
 // 등록한 컴퓨터에 띄운 카드 세션. 한 pbridged 가 두 가지 일을 모두 한다.
@@ -46,6 +47,9 @@ const SETTLE_RETRY_MS = 5000
 const ALIVE_CHECK_MS = 15_000
 const DETAIL_MAX = 500
 const MAX_TIMER_MS = 2_147_483_647
+
+// home 이 실행하는 쪽에 보내는 요청
+const HOME_REQUESTS = ['card.launch', 'card.stop', 'card.log', 'card.settle']
 
 // 요청을 보내지 못한 오류(computer.mjs)
 const UNSENT_CODES = ['REMOTE_UNREACHABLE', 'REMOTE_NOT_CONNECTED']
@@ -309,6 +313,27 @@ export class RemoteCards {
 
   // ---- 실행하는 쪽 ----
 
+  _isLaunchedBy(homeId, id) {
+    try {
+      return findCard(this.dir, id).launchedBy == homeId
+    } catch {
+      // 없는 세션
+      return false
+    }
+  }
+
+  // 모드가 full 이 아닌 컴퓨터는 자기가 띄운 세션만 멈추고, 읽고, 이어 간다. 새로 띄우는 요청과, 그 요청이 도착했는지 묻는 card.settle 의
+  // sessionId 는 이 컴퓨터에 없을 수 있다
+  assertOwnSessions(entry, method, { sessionId, resume }) {
+    if (!HOME_REQUESTS.includes(method)) return
+    const canBeNew = method == 'card.launch' || method == 'card.settle'
+    const isNew = canBeNew && isSessionId(sessionId) && !fs.existsSync(statePathOf(this.dir, sessionId))
+    const ids = [...(isNew ? [] : [sessionId]), ...(method == 'card.launch' && resume ? [resume] : [])]
+    const other = ids.filter((id) => !this._isLaunchedBy(entry.home_id, id))
+    if (other.length == 0) return
+    throw notAllowed(entry, `lets this computer use only the card sessions it started there, and ${other.join(', ')} is not one of them`)
+  }
+
   async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }) {
     if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
@@ -317,7 +342,7 @@ export class RemoteCards {
     if (!isRepeated) {
       // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
       const config = getConfig({ homeDir: this.config.homeDir })
-      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, betweenTurnsHome: hasBetweenTurns ? homeId : null })
+      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns })
     }
     await this._watch(homeId, sessionId, 0)
     return { received: true }
@@ -402,7 +427,7 @@ export class RemoteCards {
   // 되살리지 않아야 하고, 끊긴 연결은 computer.mjs 가 다시 잇는다
   async _askBetweenTurns({ sessionId, seq }, { signal }) {
     const card = findCard(this.dir, sessionId)
-    const computer = this.hub.computerOf(card.betweenTurnsHome)
+    const computer = this.hub.computerOf(card.launchedBy)
     if (!computer.isConnected) throw new RpcError('REMOTE_NOT_CONNECTED', `${computer.entry.name} is not connected`)
     const timeoutMs = card.betweenTurnsTimeoutSec * 1000 + BETWEEN_TURNS_GRACE_MS + UPDATE_TIMEOUT_MS
     return computer.callWithin('card.between_turns', { sessionId, seq }, { deadline: Date.now() + Math.min(timeoutMs, MAX_TIMER_MS), signal })
