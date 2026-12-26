@@ -36,7 +36,7 @@ import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { codexSessionArgs } from '../adapters/codex/session-args.mjs'
 import { createChild, describeDropped, readCaller, readTarget } from '../session/caller.mjs'
-import { readAllow } from '../session/permission.mjs'
+import { assertSessionAllowed, readAllow } from '../session/permission.mjs'
 import { cleanSessions, endSession, isSessionKey, readSession, writeSession } from '../session/store.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
 import { resolveTarget } from './resolver.mjs';
@@ -435,12 +435,31 @@ export class PeerBroker extends EventEmitter {
     return { id: peer?.peer_id ?? null, runtime: runtime ?? 'cli', name: query, cwd: peer?.cwd ?? null }
   }
 
-  // 제한된 세션의 요청이면 보내는 쪽의 이름을 그 세션의 것으로 바꾼 params
+  // 제한된 세션의 요청이면 보내는 쪽의 이름을 그 세션의 것으로 바꾼 params. 결과를 받을 쪽(callback_to · coordinator)에도 메시지가 가므로,
+  // message 가 없는 세션이면 그 세션 자신으로 한다
   withLimitedSender(caller, method, params) {
     const sender = this.limitedSender(caller)
     if (!sender) return params
-    if (method == 'peer.spawn') return { ...params, spawned_by: this._callerHandle(caller) }
-    return ['message.send', 'task.create'].includes(method) ? { ...params, from: sender } : params
+    const canMessage = caller.allow.includes('message')
+    const { callback_to: _callback, ...uncalled } = params
+    switch (method) {
+      case 'peer.spawn':
+        return { ...params, spawned_by: this._callerHandle(caller) }
+      case 'message.send':
+        return { ...params, from: sender }
+      case 'task.create':
+        return { ...(canMessage ? params : uncalled), from: sender }
+      case 'workflow.run':
+        return params.coordinator && !canMessage ? { ...params, coordinator: this._callerHandle(caller) } : params
+      default:
+        return params
+    }
+  }
+
+  // 이미 있는 peer 의 행을 다시 쓰는 spawn(replace · session_id)은 그 peer 의 조상과 제한도 바꾼다. 그래서 그 peer 를 중지할 수 있는
+  // 세션만 할 수 있다
+  _assertReplaceable(caller, peer) {
+    if (peer) assertSessionAllowed(caller, 'peer.close', {}, () => [readTarget(this.config, [peer.peer_id, peer.session_id])])
   }
 
   // peer 가 caller 에게 메시지를 보낸 적이 있는가. 다른 컴퓨터의 세션에게 보낸 행의 to_peer_id 는 runtime:name@<컴퓨터> 이고, 이름 앞에
@@ -484,7 +503,7 @@ export class PeerBroker extends EventEmitter {
         return startedBy ? [{ ids: [startedBy.id], parents: startedBy.parents }] : []
       }
       case 'workflow.run':
-        return (this.orchestrator.participantAddresses(params) ?? []).map((to) => recipientOf({ to, cwd: params.cwd }))
+        return (this.orchestrator.participantAddresses(params) ?? []).map(recipientOf)
       default:
         return []
     }
@@ -1213,6 +1232,7 @@ export class PeerBroker extends EventEmitter {
         `Active peer "${runtime}:${name}" already exists in this project (${existing.peer_id}). Choose another name or close it first.`,
       );
     }
+    this._assertReplaceable(caller, params.session_id ? this.db.getPeerBySession(runtime, params.session_id) : existing)
     const model = params.model || (runtime === 'agy' ? 'flash' : null);
     const lsAddress = params.ls_address || process.env.ANTIGRAVITY_LS_ADDRESS || null;
     const csrfToken = params.csrf_token || process.env.ANTIGRAVITY_CSRF_TOKEN || null;

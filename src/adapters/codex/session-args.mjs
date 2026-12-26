@@ -15,15 +15,16 @@ const runMcpList = async ({ bin, profile, cwd, env }, extraArgs = []) => {
   return (await running).stdout
 }
 
+// command 는 등록된 값 그대로다. 대화형 Codex 는 시작할 때 프로젝트의 .codex/config.toml 없이 이 인자를 읽는 단계가 있어, 그 파일에만 등록된
+// 서버에 command 가 없으면 「failed to load workspace requirements」 로 끝난다(2026-12-26, 0.180.0).
 // JSON 의 문자열은 TOML 의 기본 문자열로도 읽힌다
-const toTomlTable = (names, session) =>
-  `{${names.map((name) => `${JSON.stringify(name)}={env={PBRIDGE_SESSION=${JSON.stringify(session)}}}`).join(',')}}`
+const toTomlTable = (servers, session) =>
+  `{${servers.map(({ name, transport }) => `${JSON.stringify(name)}={command=${JSON.stringify(transport.command)},env={PBRIDGE_SESSION=${JSON.stringify(session)}}}`).join(',')}}`
 
 const mcpArgs = async (codex, session) => {
-  const servers = JSON.parse(await runMcpList(codex))
-  const names = servers.filter(({ enabled, transport }) => enabled && transport?.type == 'stdio').map(({ name }) => name)
-  if (names.length == 0) return []
-  const args = ['-c', `mcp_servers=${toTomlTable(names, session)}`]
+  const servers = JSON.parse(await runMcpList(codex)).filter(({ enabled, transport }) => enabled && transport?.type == 'stdio')
+  if (servers.length == 0) return []
+  const args = ['-c', `mcp_servers=${toTomlTable(servers, session)}`]
   // Codex 는 받지 못하는 설정이면 턴을 시작하지 않고 끝난다. 같은 인자로 목록을 한 번 더 읽어 확인한다
   await runMcpList(codex, args)
   return args

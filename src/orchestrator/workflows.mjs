@@ -20,6 +20,12 @@ function formatArtifactLines(report) {
   return [...present, ...missing].join('\n');
 }
 
+// 실행(_executeFanoutJoin)과 권한 확인(participantAddresses)이 같은 참가자를 읽는다
+const readFanoutTasks = ({ tasks, workers }) =>
+  [tasks, workers, []].find(Array.isArray).map((item) => ({ ...item, to: item?.to || item?.target || undefined }))
+
+const readJoinSpec = ({ join_to: joinTo, join_spawn: joinSpawn }) => joinTo || (joinSpawn ? { spawn: joinSpawn } : null)
+
 export class WorkflowOrchestrator {
   constructor(broker) {
     this.broker = broker;
@@ -53,19 +59,16 @@ export class WorkflowOrchestrator {
     return { handle: res.peer.handle, peerId: res.peer.peer_id, spawned: true };
   }
 
-  // 참가자의 주소 목록. 새 세션을 띄우는 참가자가 있으면 null
+  // 참가자마다의 { to, cwd }. 새 세션을 띄우는 참가자가 있으면 null
   participantAddresses(params) {
     const addressOf = (spec) => (typeof spec == 'string' ? spec : (spec?.to && !spec.spawn && spec.to) || null)
-    const tasks = params.tasks ?? params.workers ?? []
-    const addresses =
+    const cwd = params.cwd || process.cwd()
+    const joinSpec = readJoinSpec(params)
+    const participants =
       String(params.template).toLowerCase() == 'cross-review'
-        ? [addressOf(params.author), addressOf(params.reviewer)]
-        : [
-            ...(Array.isArray(tasks) ? tasks : []).map((item) => item?.to || item?.target || null),
-            ...(params.join_to ? [addressOf(params.join_to)] : []),
-            ...(params.join_spawn && !params.join_to ? [null] : []),
-          ]
-    return addresses.every(Boolean) ? addresses : null
+        ? [params.author, params.reviewer].map((spec) => ({ to: addressOf(spec), cwd }))
+        : [...readFanoutTasks(params).map((item) => ({ to: addressOf(item.to), cwd: item.cwd || cwd })), ...(joinSpec ? [{ to: addressOf(joinSpec), cwd }] : [])]
+    return participants.every(({ to }) => to) ? participants : null
   }
 
   // 작업을 맡기는 쪽의 이름. 제한된 세션이 시작했으면 coordinator 에 적은 이름 대신 그 세션이다
@@ -292,15 +295,7 @@ export class WorkflowOrchestrator {
 
   async _executeFanoutJoin(workflowId, params, caller) {
     const cwd = params.cwd || process.cwd();
-    const rawTasks = Array.isArray(params.tasks)
-      ? params.tasks
-      : Array.isArray(params.workers)
-        ? params.workers
-        : [];
-    const tasksSpec = rawTasks.map((item) => ({
-      ...item,
-      to: item?.to || item?.target || undefined,
-    }));
+    const tasksSpec = readFanoutTasks(params)
     const autoClose = params.auto_close !== false;
     const timeoutMs = Number(params.timeout_ms ?? 180_000);
     const spawnedPeers = [];
@@ -386,7 +381,7 @@ export class WorkflowOrchestrator {
       }
 
       let joinResult = null;
-      const joinSpec = params.join_to || params.join_spawn ? (params.join_to || { spawn: params.join_spawn }) : null;
+      const joinSpec = readJoinSpec(params)
       if (joinSpec) {
         const joinPeer = await this._resolveOrSpawnParticipant(joinSpec, {
           workflowId,
