@@ -9,19 +9,22 @@ import { resolveSpawnTarget } from './spawn-target.mjs';
 import { inheritedEnv } from './session-env.mjs'
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
-// SSH 로 띄운 pbridged(다른 컴퓨터가 pbridge remote 로 연결했다)의 claude 는 macOS 로그인 Keychain 을 읽지 못한다. 화면에서
-// 로그인한 사용자도 「Not logged in」 을 받으므로 할 일을 덧붙인다. SSH 세션에서 로그인하면 Claude Code 가 Keychain 대신
-// ~/.claude/.credentials.json 에 저장한다(code.claude.com/docs/en/authentication, 2026-12-25 확인)
-const explainClaudeLogin = (text) => {
-  if (process.platform != 'darwin' || !process.env.SSH_CONNECTION || !/not logged in/i.test(text)) return text
-  return `${text} (pbridged on ${os.hostname()} was started over SSH, where macOS does not let claude read the login Keychain. Fix it once: ssh to that Mac and run "claude auth login" there.)`
+// SSH 세션에 띄운 pbridged(화면 로그인 세션이 없었거나, 다른 버전이 띄웠다. client/login-session.mjs)의 claude 와 agy 는 화면에서 한
+// 로그인을 쓰지 못하므로 할 일을 덧붙인다. command 를 SSH 세션에서 실행하면 두 CLI 모두 Keychain 대신 파일에 로그인을 저장한다
+// (claude: code.claude.com/docs/en/authentication, agy 1.6.4 의 cli.log: 「Using file-based token storage because SSH session detected」)
+const explainSshLogin = (text, command) => {
+  const restart = process.platform == 'darwin' ? 'If you are logged in on its screen, run "pbridge daemon stop" there and connect again. Otherwise ' : ''
+  return `${text} (pbridged on ${os.hostname()} was started over SSH and cannot use the login made on its screen. ${restart}ssh to it once and run "${command}".)`
 }
 
-// agy 는 SSH 세션이면 Keychain 이 아니라 파일에 저장한 로그인을 쓴다(agy 1.6.4 의 cli.log: 「Using file-based token storage because
-// SSH session detected」, 2026-12-25 확인). 화면에서 한 로그인은 그 파일에 없다
+const explainClaudeLogin = (text) => {
+  if (process.platform != 'darwin' || !process.env.SSH_CONNECTION || !/not logged in/i.test(text)) return text
+  return explainSshLogin(text, 'claude auth login')
+}
+
 const explainAgyLogin = (text) => {
   if (!process.env.SSH_CONNECTION || !/authentication (required|failed)/i.test(text)) return text
-  return `${text} (pbridged on ${os.hostname()} was started over SSH, where agy uses a login saved in a file instead of the one from the desktop. Fix it once: ssh to that computer and run "agy login --no-browser" there.)`
+  return explainSshLogin(text, 'agy login --no-browser')
 }
 
 // Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).

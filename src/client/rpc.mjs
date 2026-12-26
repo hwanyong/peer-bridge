@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureHomeDir, getConfig, isProcessAlive } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 import { requestTermination } from '../runtime/processes.mjs';
+import { isSshSession, startInLoginSession } from './login-session.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
@@ -162,6 +163,24 @@ async function assertDaemonProtocol(config) {
   );
 }
 
+const START_WAIT_MS = 5000
+
+const waitUntilRunning = async (config) => {
+  const deadline = Date.now() + START_WAIT_MS
+  while (Date.now() < deadline) {
+    if (await isDaemonRunning({ config })) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return false
+}
+
+const spawnDaemon = (config, env) => {
+  const logFd = fs.openSync(config.logPath, 'a')
+  const child = spawn(config.nodeBin, [DAEMON_BIN], { detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd], env })
+  child.unref()
+  fs.closeSync(logFd)
+}
+
 export async function startDaemonDetached(options = {}) {
   const config = getConfig(options.config || {});
   if (await isDaemonRunning({ config })) {
@@ -170,28 +189,10 @@ export async function startDaemonDetached(options = {}) {
   }
 
   ensureHomeDir(config.homeDir);
-  const logFd = fs.openSync(config.logPath, 'a');
-  const child = spawn(config.nodeBin, [DAEMON_BIN], {
-    detached: true,
-    windowsHide: true,
-    stdio: ['ignore', logFd, logFd],
-    env: {
-      ...process.env,
-      PBRIDGE_HOME: config.homeDir,
-      PBRIDGE_CLAUDE_DIR: config.claudeDir,
-      PBRIDGE_CODEX_DIR: config.codexDir,
-    },
-  });
-  child.unref();
-  fs.closeSync(logFd);
-
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    if (await isDaemonRunning({ config })) {
-      return callRpc('daemon.status', {}, { config, timeoutMs: 3000 });
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  const env = { ...process.env, PBRIDGE_HOME: config.homeDir, PBRIDGE_CLAUDE_DIR: config.claudeDir, PBRIDGE_CODEX_DIR: config.codexDir }
+  const isStarted = isSshSession() && (await startInLoginSession({ config, env, waitUntilRunning: () => waitUntilRunning(config) }))
+  if (!isStarted) spawnDaemon(config, env)
+  if (isStarted || (await waitUntilRunning(config))) return callRpc('daemon.status', {}, { config, timeoutMs: 3000 })
 
   throw new Error(`Timed out waiting for pbridged to start. Check logs at ${config.logPath}`);
 }

@@ -445,13 +445,17 @@ pbridge card launch --on <name> …
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 
-### 8.5 SSH 세션의 로그인 (Claude Code · Antigravity)
+### 8.5 macOS 에서 SSH 로 띄우는 `pbridged` 와 로그인
 
-`pbridge remote serve` 가 띄운 `pbridged` 는 SSH 세션에 속하고, SSH 세션의 `claude` 는 로그인 Keychain 을 읽지 못합니다. 그래서 화면에서만 로그인한 Mac 의 `claude` 는 원격 `spawn` 에서 `Not logged in` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 Mac 에 SSH 로 접속해 `claude auth login` 을 한 번 실행하면, Claude Code 가 Keychain 대신 `~/.claude/.credentials.json`(0600)에 로그인을 저장하므로 그 뒤로는 됩니다.
+SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니다. 그래서 SSH 세션에서 실행한 `pbridge`(`pbridge remote serve` 포함)가 `pbridged` 를 띄울 때는 그 사용자의 화면 로그인 세션(launchd 의 `gui/<uid>` 도메인)에 띄웁니다. 화면에서 로그인한 `claude` · `agy` 를 추가 로그인 없이 원격에서 씁니다.
 
-`agy` 는 SSH 세션이면 Keychain 이 아니라 파일에 저장한 로그인을 씁니다(agy 1.6.4 의 `cli.log`: `Using file-based token storage because SSH session detected`). 화면에서 한 로그인은 그 파일에 없어서 `authentication failed or timed out` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 컴퓨터에 SSH 로 접속해 `agy login --no-browser` 를 한 번 실행하고, 나온 URL 로 로그인한 뒤 코드를 붙여 넣습니다.
+- **방법.** 한 번 실행하고 끝나는 `pbridge daemon start` 를 `launchctl bootstrap gui/<uid>` 로 실행하고, `pbridged` 가 응답하면 `launchctl bootout` 으로 등록을 지웁니다. plist 는 `PBRIDGE_HOME` 에 0600 으로 만들고 등록한 뒤 지웁니다. `LaunchAgents` 폴더에는 만들지 않습니다. 로그인할 때 자동으로 시작하지 않고, `pbridge daemon stop` 뒤에 다시 뜨지 않습니다.
+- **환경 변수.** SSH 세션의 것을 넘기고 `SSH_*` · `XPC_*` · `SECURITYSESSIONID` 는 뺍니다.
+- **화면 로그인 세션이 없거나 `launchctl` 이 실패하면** SSH 세션에 띄웁니다. 이때 화면에서만 로그인한 `claude` 는 `Not logged in`, `agy` 는 `authentication failed or timed out` 으로 실패하고, `pbridge` 가 원인과 할 일을 덧붙입니다. 그 Mac 에 SSH 로 접속해 `claude auth login` 이나 `agy login --no-browser` 를 한 번 실행하면, 두 CLI 가 Keychain 대신 파일에 로그인을 저장해 그 뒤로는 됩니다.
+- **이미 떠 있는 `pbridged` 는 그대로 씁니다.** 다시 시작하면 돌던 워커가 끝나기 때문입니다. SSH 세션에 떠 있던 것을 화면 로그인 세션으로 옮기려면 `pbridge daemon stop --on <name>` 을 실행합니다. 다음 요청이 다시 띄웁니다.
+- **폴더 권한.** 화면 로그인 세션의 프로세스에는 macOS 의 파일 접근 권한이 따로 적용됩니다. 문서 · 데스크탑 · 다운로드 폴더나 네트워크 볼륨에서 작업하면 그 Mac 의 화면에 권한 창이 뜰 수 있습니다.
 
-`codex` 는 로그인을 `$CODEX_HOME/auth.json` 에 저장하면 화면에서 한 로그인이 SSH 세션에서도 쓰입니다(2026-12-25 codex-cli 0.178.0 확인).
+`codex` 는 로그인을 `$CODEX_HOME/auth.json` 에 저장하면 어느 세션에서나 같은 로그인을 씁니다.
 
 ### 8.6 남는 위험
 
