@@ -230,6 +230,8 @@ export class RemoteComputer {
       throw this._connectionError(err.code || 'REMOTE_UNREACHABLE', `Cannot connect to ${this.entry.name}: ${err.message}`)
     } finally {
       this.dialing = null
+      // 맺은 연결까지 닫는 신호다. 남겨 두면 pause · stop 이 link.bye 를 보내기 전에 연결이 닫혀 상대가 이유를 받지 못한다
+      this.abortDial = () => {}
     }
   }
 

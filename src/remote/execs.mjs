@@ -85,6 +85,8 @@ export class RemoteExecs {
       return await computer.exchange.request('exec.start', params, { timeoutMs: connect ? LOST_MS : ATTEMPT_MS, signal, caller: this.hub.outgoingCaller(caller), onWaiting: (approval) => onWaiting?.({ ...approval, computer: name }) })
     } catch (err) {
       if (err.code == 'METHOD_NOT_FOUND') throw new RpcError(err.code, `peer-bridge on ${name} cannot run commands for another computer. Upgrade peer-bridge there and run "pbridge daemon stop" on it.`)
+      // 연결을 받기만 하는 쪽이 상대의 연결을 기다리다 끝났다. 끊긴 이유를 함께 낸다
+      if (err.code == 'REMOTE_UNREACHABLE' && !computer.isConnected && computer.lastError) throw new RpcError(err.code, `${name} is not connected: ${computer.lastError}`)
       throw err
     }
   }
