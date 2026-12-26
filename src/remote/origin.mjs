@@ -83,6 +83,10 @@ export const assertFolder = (folder, computerName) => {
   )
 }
 
-// 받은 cwd 를 이 컴퓨터에 있는 폴더로 바꾼 인자를 낸다
-export const withFolders = (method, params, computerName) =>
-  FOLDER_METHODS.includes(method) ? visitFolders(params, (folder) => assertFolder(folder, computerName)) : params
+// 받은 cwd 를 이 컴퓨터에 있는 폴더의 실제 이름으로 바꾼 인자를 낸다. 없는 폴더는 그대로 두고 assertFolders 가 거절한다
+export const withFolders = (method, params) => (FOLDER_METHODS.includes(method) ? visitFolders(params, (folder) => findFolder(folder) ?? folder) : params)
+
+export const assertFolders = (method, params, computerName) => {
+  if (!FOLDER_METHODS.includes(method)) return
+  visitFolders(params, (folder) => assertFolder(folder, computerName))
+}

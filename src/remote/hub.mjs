@@ -11,7 +11,7 @@ import { RemoteCards } from './cards.mjs'
 import { PAUSED_THERE, RemoteComputer } from './computer.mjs'
 import { RemoteExecs } from './execs.mjs'
 import { acceptLink, dialLink } from './link.mjs'
-import { applyOrigin, withFolders } from './origin.mjs'
+import { applyOrigin, assertFolders, withFolders } from './origin.mjs'
 import { toRemoteParams } from './outbound.mjs'
 import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
 import { assertDestination, openThroughSsh, remoteCommands, sshArgv } from './ssh.mjs'
@@ -376,23 +376,25 @@ export class RemoteHub {
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
     const ctx = { ...link, caller }
-    const claimed = applyOrigin(method, given, entry)
-    const capability = assertSessionAllowed(caller, method, claimed.params, () => this.broker.readTargets(caller, method, claimed.params))
-    const params = withFolders(method, given, entry.self_name)
+    // 확인 · 승인 · 실행이 같은 폴더를 쓰도록 먼저 바꾼다. 폴더가 없다는 오류는 제한을 확인한 뒤에 낸다
+    const params = withFolders(method, given)
     const labeled = applyOrigin(method, params, entry)
+    const capability = assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
+    assertFolders(method, params, entry.self_name)
     if (['approval.notify', 'approval.closed'].includes(method)) return this.approvals.receive(homeId, method, params)
     if (method == 'card.launch') return this.cards.answer(homeId, method, params, { ...ctx, waitsFor: capability })
+    // exec.start 는 --cwd 가 상대 경로이거나 카드의 폴더일 수 있다. 승인하는 쪽에 보여 준 폴더에서 실행한다
+    const request = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : params
     if (capability) {
-      // exec.start 는 --cwd 가 상대 경로이거나 카드의 폴더일 수 있어 실제로 실행할 폴더를 보여 준다
       // 메시지의 hop_count · skip_guards 는 applyOrigin 이 inbound 로 옮겼다
-      const shown = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : { ...labeled.params, ...labeled.inbound }
+      const shown = method == 'exec.start' ? request : { ...labeled.params, ...labeled.inbound }
       // 다시 등록하면 연결 상태가 새로 만들어진다. 이 요청을 받은 등록의 연결만 본다
       const computer = this.computers.get(homeId)
       const isCallerConnected = () => computer?.isConnected == true
       await this.broker.waitForApproval({ caller, capability, method, params: labeled.params, shown }, { signal: ctx.signal, onWaiting: ctx.onWaiting, isCallerConnected })
     }
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
-    if (method.startsWith('exec.')) return this.execs.answer(entry, method, params, ctx)
+    if (method.startsWith('exec.')) return this.execs.answer(entry, method, request, ctx)
     return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
   }
 
