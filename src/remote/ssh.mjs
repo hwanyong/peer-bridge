@@ -26,8 +26,15 @@ const userShellCommand = (command) => {
   return `exec env PBRIDGE_RUN=${quotePosix(script)} "$SHELL" -lc 'exec sh -c "$PBRIDGE_RUN"'`
 }
 
-// 상대가 macOS · Linux 일 때와 Windows 일 때의 명령. Windows 의 기본 셸은 앞의 것을 실행하지 못한다
-export const remoteCommands = (command) => [userShellCommand(command), command]
+// 상대가 macOS · Linux 일 때와 Windows 일 때의 명령. Windows 의 셸은 앞의 것을 실행하지 못한다.
+// Windows 의 로그인 셸은 cmd.exe 또는 PowerShell 이다. PowerShell 은 pbridge 를 pbridge.ps1 로 찾고, 실행 정책의 기본값(Restricted)이면
+// 거절하므로 cmd.exe 로 실행한다. 없는 명령의 종료 코드는 1 이고 오류 문장은 그 Windows 의 언어로 나오므로, 먼저 찾아보고 정해진 문장을 낸다
+export const WINDOWS_NOT_FOUND = 'is not on the PATH of that Windows computer'
+const windowsCommand = (command) => {
+  const [name] = command.split(' ')
+  return `cmd /c "where ${name} >nul 2>nul || (echo ${name} ${WINDOWS_NOT_FOUND} 1>&2 & exit 1) & ${command}"`
+}
+export const remoteCommands = (command) => [userShellCommand(command), windowsCommand(command)]
 
 export const assertDestination = (destination) => {
   if (typeof destination != 'string' || destination == '') throw new RpcError('INVALID_PARAMS', 'Missing the ssh destination')

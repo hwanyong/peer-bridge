@@ -236,12 +236,14 @@ export class RemoteHub {
         return { ...dialed, argv }
       } catch (err) {
         if (err.code != 'REMOTE_UNREACHABLE') throw err
-        failures.push(err.message)
         const exitCode = err.data?.exit_code
+        failures.push({ message: err.message, exitCode })
         if (exitCode == null || FINAL_EXIT_CODES.includes(exitCode)) break
       }
     }
-    throw new RpcError('REMOTE_UNREACHABLE', `Cannot connect to ${name}: ${failures.join('; then ')}`)
+    // 두 번째는 Windows 용 명령이다(remoteCommands). 127 이면 상대에 cmd 가 없는 것이므로 macOS · Linux 이고 첫 번째 실패가 이유다
+    const reason = failures.at(-1).exitCode == 127 ? failures[0] : failures.at(-1)
+    throw new RpcError('REMOTE_UNREACHABLE', `Cannot connect to ${name}: ${reason.message}`)
   }
 
   async remove({ name }) {

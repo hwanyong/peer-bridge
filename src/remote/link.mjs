@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import os from 'node:os'
 import { LINK_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs'
 import { terminateChild } from '../runtime/processes.mjs'
+import { WINDOWS_NOT_FOUND } from './ssh.mjs'
 
 // 두 pbridged 를 잇는 연결 하나. 줄마다 JSON 하나다.
 //   dialLink    등록 명령을 실행한 쪽. argv(ssh …)를 띄우고 그 stdin · stdout 을 쓴다
@@ -108,7 +109,7 @@ const describeExit = ({ argv, stderr, code, spawnError }) => {
   const text = stderr.join(' / ')
   const status = code == null ? '' : `exit code ${code}`
   const reason = [text, status].filter(Boolean).join(', ')
-  if (code == 127) return `${reason}. Install peer-bridge on that computer, or run "pbridge remote setup", which does it with you`
+  if (code == 127 || text.includes(WINDOWS_NOT_FOUND)) return `${reason}. Install peer-bridge on that computer, or run "pbridge remote setup", which does it with you`
   if (code == 255 && /host key verification failed/i.test(text)) return `${reason}. Run "pbridge remote setup" to check its host key`
   return reason
 }
