@@ -149,6 +149,8 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   applyEnv(payload.env)
   // 계약 7절: 카드 세션 프로세스의 env 에 UK_SESSION_ID · UK_EXECUTOR 를 넣고 CLAUDE_CODE_SESSION_ID 를 지운다
   delete process.env.CLAUDE_CODE_SESSION_ID
+  // 나머지 세션 식별 변수는 --env-json 으로 명시한 값만 남긴다. 서비스와 between-turns 명령이 같은 env 를 받는다
+  for (const key of SESSION_ENV_KEYS) if (payload.env?.[key] == null) delete process.env[key]
   process.env.UK_SESSION_ID = sessionId
   process.env.UK_EXECUTOR = CARD_EXECUTOR
 
@@ -162,10 +164,8 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     modelProvider: state.provider,
     profile: state.profile ?? null,
     cwd: state.cwd,
-    // worker 는 물려받은 세션 식별 변수를 받지 않는다. --env-json 으로 명시한 값은 다시 넣는다. CLAUDE_CODE_SESSION_ID 는 위 계약대로 뺀다
-    env: Object.fromEntries(
-      Object.entries(payload.env || {}).filter(([key, value]) => value != null && key != 'CLAUDE_CODE_SESSION_ID' && SESSION_ENV_KEYS.includes(key)),
-    ),
+    // worker 생성자는 물려받은 세션 식별 변수를 빼므로, 위에서 남긴 명시 값을 env 로 넘긴다
+    env: process.env,
   })
   worker.on('progress', (text) => log(text))
   worker.on('stderr', (line) => log(`[stderr] ${line}`))
