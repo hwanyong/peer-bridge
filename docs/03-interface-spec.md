@@ -366,6 +366,31 @@ pbridge card launch --resume <id> --name k12 --json
   | `codex` | `provider` · `overall_status` · `failing_checks[]` |
 
   `status` 는 `ok` · `warn` · `blocked` · `missing`(실행 파일 없음) · `error`(판정 명령 실패) 가운데 하나입니다. `warn` 은 agy 만 냅니다. 종료 코드는 `blocked` · `missing` · `error` 가 하나라도 있으면 1, 아니면 0 입니다. 키 · 토큰 · 계정 값은 출력하지 않습니다.
+- `pbridge usage [--runtime cc|agy|codex] [--json]`: AI 마다 사용 한도를 얼마나 썼는지 냅니다. 읽지 못한 값은 0 이 아니라 `null` 이고, 읽지 못한 AI 의 `status` 는 `unknown`, 설치하지 않은 AI 는 `not_installed` 입니다. 종료 코드는 0 입니다.
+  - `--json` 은 `{ schema_version: 1, generated_at, usage: [{ runtime, status, summary, observed_at, limits: [{ name, window_minutes, used_percent, resets_at, resets_text }] }] }` 입니다.
+  - `agy` 는 `agy usage --json`, `cc` 는 `claude -p /usage` 의 문장, `codex` 는 최근 세션 파일의 마지막 `rate_limits` 에서 읽습니다. `cc` 는 초기화 시각을 문장(`resets_text`)으로만 냅니다. `codex` 의 값은 마지막으로 쓴 때(`observed_at`)의 것이고, 그 뒤에 초기화 시각이 지났으면 `used_percent` 가 `null` 입니다.
+
+### 모니터링 RPC (`monitor.snapshot` · `monitor.subscribe` · `card.log`)
+
+`pbridge tui` 와 메뉴 막대 앱이 씁니다. `monitor.subscribe` 는 같은 인자로 `{ subscribed, snapshot }` 을 내고, 그 연결로 이벤트를 보냅니다. 다른 컴퓨터의 것은 `remote.call` 로 같은 메서드를 부릅니다.
+
+| 인자 | 뜻 |
+|---|---|
+| `include_host`(기본 `true`) | 사용자가 직접 연 세션을 찾습니다. 몇 초 걸릴 수 있습니다 |
+| `include_cards`(기본 `false`) | `include_host` 가 `false` 여도 카드 세션의 행을 `peers` 에 넣고, `failed_cards` 를 더합니다 |
+| `include_offline`(기본 `true`) | 끝난 세션도 냅니다 |
+
+- `peers` 의 항목에는 `open_command`(그 세션을 터미널에서 여는 셸 명령. 없으면 `null`)와 `has_worker`(`pbridged` 가 멈추면 끝나는 세션인지)가 있습니다. 다른 컴퓨터의 세션이면 `open_command` 는 이 컴퓨터에서 실행할 `ssh -t` 명령이고, 연결을 받기만 하는 쪽이면 주소를 몰라 `null` 입니다. 카드 세션의 `card` 에는 `state` 와 `remote`(등록한 컴퓨터에 띄운 카드면 `{ name, last_state, confirmed_at }`)가 있습니다.
+- `failed_cards` 는 사용자가 볼 실패한 카드입니다. 숨긴 카드, 같은 이름 · 같은 폴더로 더 늦게 띄운 카드가 있는 것, 끝난 지 24시간이 지난 것, 다른 컴퓨터가 띄운 것은 빠집니다. `detail` 은 실패한 이유이고, `can_resume` 은 `pbridge card launch --resume` 만으로 이어 갈 수 있는지입니다. between-turns 명령이 있는 카드는 그 명령을 준 도구가 이어 가야 하므로 거짓입니다.
+- `card.log` 는 `{ sessionId, offset }` 을 받아 카드 로그를 `offset` 바이트부터 `{ data(base64), next, isRunning }` 으로 냅니다.
+
+| 이벤트 | 때 | 값 |
+|---|---|---|
+| `peer.updated` · `peer.closed` | peer 가 바뀌거나 닫힘 | `peer_id` |
+| `card.updated` | 카드 세션의 상태 파일이 바뀜 | `session_id` |
+| `remote.updated` | `remote list` 의 값이 바뀜 | `remote`(이름) |
+| `approval.updated` | 승인 요청이 생기거나 끝남 | `approval_id` |
+| `task.updated` · `workflow.updated` | 작업 · 워크플로우가 바뀜 | `request_id` · `workflow_id` |
 
 ---
 
@@ -394,6 +419,7 @@ pbridge remote setup <name> <ssh-destination> …                       # 8.9절
 pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
 pbridge remote list [--json]
 pbridge remote remove <name> [--json]
+pbridge remote connect|disconnect <name> [--json]
 pbridge remote map <name> [<local-dir> <remote-dir> | --clear] [--json]
 pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop … --on <name>
 pbridge send agy:ui@mini "<message>" [--wait-reply]
@@ -406,7 +432,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 - `pbridge remote serve` 는 `ssh` 가 상대 컴퓨터에서 실행하는 내부 명령입니다. `pbridged` 가 없으면 띄웁니다.
 - `--on` 은 그 명령의 RPC 를 상대의 `pbridged` 에서 실행합니다. `peers --on mini` 의 주소는 `agy:ui@mini` 이고 `--json` 항목에 `remote: "mini"` 가 있습니다. 작업 위임(`task`)은 그 피어가 있는 컴퓨터에 만들어야 하므로 `task delegate agy:ui "…" --on mini` 로 씁니다.
 - `--cwd` 와 현재 폴더는 `remote map` 으로 적은 짝 가운데 가장 긴 앞부분으로 바꾸고, 맞는 짝이 없으면 같은 경로를 보냅니다. 상대에 그 폴더가 없으면 `REMOTE_CWD_NOT_FOUND` 입니다.
-- `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` 입니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
+- `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` · `home_id` · `next_retry_at`(다음 자동 재연결 시각. 예약한 것이 없으면 `null`) 입니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
 
 | `state` | 뜻 | 자동 재연결 |
 |---|---|---|
@@ -415,6 +441,10 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 | `disconnected` | 끊김. `last_error` 가 이유 | 1초부터 두 배씩, 최대 60초 간격 |
 | `stopped` | 상대가 `pbridge daemon stop` 으로 멈춤 | 하지 않음. 다음 요청이 연결하고 데몬을 띄움 |
 | `rejected` | 상대가 등록을 해제함 | 하지 않음 |
+| `paused` | 이쪽 사용자가 `remote disconnect` 로 연결을 끊음 | 하지 않음. `remote connect` 를 받을 때까지 요청도 상대가 건 연결도 `REMOTE_PAUSED` 로 거절함 |
+
+- **`remote disconnect`** 는 등록을 두고 연결만 끊습니다. `remotes.json` 의 `is_paused` 에 적으므로 `pbridged` 를 다시 시작해도 유지됩니다. 상대에서는 `disconnected` 이고, 상대가 연결을 거는 쪽이면 최대 60초 간격으로 계속 시도합니다. 나가지 못한 답장은 24시간 보관합니다.
+- **`remote connect`** 는 끊은 것을 풀고, 연결을 거는 쪽이면 지금 연결해 결과를 냅니다. 끊지 않은 컴퓨터에 쓰면 재시도 시각을 기다리지 않고 지금 시도합니다. 받는 쪽이면 상대가 다음에 시도할 때 연결됩니다. RPC 는 `remote.connect` · `remote.disconnect` 이고 인자는 `{ name }`, 결과는 `{ remote }`(`remote list` 의 항목)입니다.
 
 ### 8.2 등록 파일과 연결 형식
 
@@ -445,6 +475,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 | `REMOTE_NOT_REGISTERED` | 등록하지 않은 이름이거나, 상대에 이쪽이 등록되어 있지 않거나, 연결 키가 다름 |
 | `REMOTE_NAME_TAKEN` | 다른 컴퓨터가 이미 쓰는 이름 |
 | `REMOTE_UNREACHABLE` | 15초 안에 연결하지 못함. 메시지에 `ssh` 의 stderr 가 있고 `data` 에 `last_error` · `last_connected_at` |
+| `REMOTE_PAUSED` | 두 컴퓨터 가운데 한쪽의 사용자가 `remote disconnect` 로 연결을 끊었음. 요청은 보내지 않았음 |
 | `REMOTE_NOT_CONNECTED` | 연결을 받기만 하는 쪽인데 지금 연결이 없음 |
 | `REMOTE_ALREADY_CONNECTED` | 같은 상대의 연결이 이미 있고 응답함 |
 | `REMOTE_RESULT_UNKNOWN` | 요청을 보낸 뒤 상대 데몬이 다시 시작했거나 제한 시간이 지남. 실행됐을 수 있음 |
@@ -503,7 +534,7 @@ pbridge card launch --on mini --service codex --name k1 --prompt-file t.md --all
 - **컴퓨터의 위치는 판정에 쓰지 않습니다.** `mini` 의 세션이 `studio` 에 띄운 세션도 같은 규칙입니다. 요청의 대상이 있는 컴퓨터가 확인합니다.
 - **세션을 아는 방법.** 띄운 세션의 환경 변수 `PBRIDGE_SESSION` 이 그 세션의 id 이고, `pbridge` 와 MCP 서버가 요청에 `session` 으로 넣습니다. `PBRIDGE_SESSION` 이 없거나 기록이 없는 id 이면 사용자의 요청으로 보고 제한하지 않습니다. 기록은 `<PBRIDGE_HOME>/sessions/<id>.json` 이고, 제한된 세션은 끝난 뒤에 남긴 프로세스에도 제한이 적용됩니다.
 - **보낸 쪽 이름.** 제한된 세션의 요청은 `from` 에 적은 이름 대신 그 세션의 이름을 씁니다. `message` 가 없는 세션은 `callback_to` 와 `coordinator` 로 다른 세션을 지정하지 못합니다. 이미 있는 peer 를 바꾸는 spawn(`replace` · `session_id`)은 그 peer 를 중지할 수 있는 세션만 할 수 있습니다.
-- **목록에 없는 메서드.** `remote add` · `remote remove` · `remote map` 은 제한된 세션에서 거절합니다. 표의 원본은 `src/session/permission.mjs` 의 `assertSessionAllowed` 입니다.
+- **목록에 없는 메서드.** `remote add` · `remote remove` · `remote map` · `remote connect` · `remote disconnect` 는 제한된 세션에서 거절합니다. 표의 원본은 `src/session/permission.mjs` 의 `assertSessionAllowed` 입니다.
 - **거절.** 오류 코드는 `SESSION_NOT_ALLOWED` 이고 요청은 실행되지 않습니다. `remote exec` 의 종료 코드는 125, 나머지 명령은 1 입니다.
 
 ```

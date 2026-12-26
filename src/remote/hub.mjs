@@ -317,9 +317,9 @@ export class RemoteHub {
     })
     this.openings.delete(socket)
     if (!accepted) return
-    // 확인하는 동안 등록이 풀렸을 수 있다
+    // 확인하는 동안 등록이 풀리거나 사용자가 연결을 끊었을 수 있다
     const computer = this.computers.get(accepted.entry.home_id)
-    if (!computer || this.isStopping) return accepted.link.close()
+    if (!computer || computer.isPaused || this.isStopping) return accepted.link.close()
     computer.attach(accepted.link, accepted.opening.boot_id)
   }
 
@@ -351,10 +351,11 @@ export class RemoteHub {
       throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there. Register it again with "pbridge remote add".')
     }
     const computer = this.computers.get(homeId)
-    if (computer.isPaused) throw new RpcError('REMOTE_PAUSED', `${PAUSED_THERE}.`)
     if (computer.isConnected && !(await computer.closeIfDead())) {
       throw new RpcError('REMOTE_ALREADY_CONNECTED', 'Another connection from this computer is already open there.')
     }
+    // 앞의 확인을 기다리는 동안 사용자가 끊었을 수 있어 마지막에 본다
+    if (computer.isPaused) throw new RpcError('REMOTE_PAUSED', `${PAUSED_THERE}.`)
     return entry
   }
 

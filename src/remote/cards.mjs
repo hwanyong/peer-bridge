@@ -14,7 +14,6 @@ import {
   newSessionId,
   observedState,
   readFrom,
-  readLog,
   readState,
   statePathOf,
   turnPathOf,
@@ -469,10 +468,8 @@ export class RemoteCards {
         return this._withUsageCode(() => this._runLaunch(homeId, params, ctx))
       case 'card.stop':
         return this._runStop(params.sessionId)
-      case 'card.log': {
-        const { data, ...rest } = readLog(this.dir, params.sessionId, params.offset)
-        return { data: data.toString('base64'), ...rest }
-      }
+      case 'card.log':
+        return this.hub.broker.readCardLog(params)
       case 'card.settle':
         return this._answerSettle(homeId, params)
       case 'card.update':

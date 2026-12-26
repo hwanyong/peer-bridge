@@ -28,7 +28,7 @@ import {
   verifyArtifacts,
 } from '../protocol.mjs';
 import { stopCard } from '../card/service.mjs'
-import { cardsDir, findCard, listCardStates, readState } from '../card/store.mjs'
+import { cardsDir, findCard, listCardStates, readLog, readState } from '../card/store.mjs'
 import { CardWatcher } from '../card/watcher.mjs'
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
@@ -524,6 +524,13 @@ export class PeerBroker extends EventEmitter {
     const dir = cardsDir(this.config)
     const { state } = await stopCard(dir, findCard(dir, sessionId))
     return { state }
+  }
+
+  // 카드 세션의 로그를 offset(바이트)부터 읽는다. data 는 base64 이고, 다음에는 next 부터 읽는다. 등록한 컴퓨터의 요청도 이것으로 답한다
+  readCardLog({ sessionId, offset = 0 }) {
+    const dir = cardsDir(this.config)
+    const { data, ...rest } = readLog(dir, findCard(dir, sessionId).sessionId, offset)
+    return { data: data.toString('base64'), ...rest }
   }
 
   // peer 가 caller 에게 메시지를 보낸 적이 있는가. 다른 컴퓨터의 세션에게 보낸 행의 to_peer_id 는 runtime:name@<컴퓨터> 이고, 이름 앞에

@@ -143,14 +143,18 @@ export function readCodexSessionMeta(filePath) {
   return { sessionId, cwd, timestamp, modelProvider };
 }
 
+// Codex 의 세션 파일 { path, mtimeMs }. 최근에 쓴 것부터
+export const listCodexSessionFiles = (codexDir) => {
+  const files = []
+  collectJsonlFiles(path.join(codexDir, 'sessions'), 0, 4, files)
+  return files.sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
 // Codex session files whose session id equals sessionId exactly, the most recently written first.
 export function findCodexSessionFiles(codexDir, sessionId) {
   if (!codexDir || !sessionId) return [];
-  const files = [];
-  collectJsonlFiles(path.join(codexDir, 'sessions'), 0, 4, files);
-  return files
+  return listCodexSessionFiles(codexDir)
     .filter((f) => readCodexSessionMeta(f.path).sessionId === sessionId)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
     .map((f) => f.path);
 }
 
@@ -221,7 +225,7 @@ const lastJsonLineCache = new Map();
 
 // The last line of filePath that contains needle, parsed as JSON. Reads backwards from the end,
 // 256 KiB first and 4x more each round, up to maxBytes; null when no such line is found.
-function findLastJsonLine(filePath, needle, maxBytes = 4_194_304) {
+export function findLastJsonLine(filePath, needle, maxBytes = 4_194_304) {
   if (!filePath) return null;
   let stat;
   try {
@@ -635,13 +639,8 @@ export function scanCodexHostPeers(
   const sessionsDir = path.join(codexDir, 'sessions');
   if (!fs.existsSync(sessionsDir)) return peers;
 
-  const files = [];
-  collectJsonlFiles(sessionsDir, 0, 4, files);
   const cutoffMs = nowMs - maxAgeDays * 86_400_000;
-  const recent = files
-    .filter((f) => f.mtimeMs >= cutoffMs)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
-    .slice(0, maxFiles);
+  const recent = listCodexSessionFiles(codexDir).filter((f) => f.mtimeMs >= cutoffMs).slice(0, maxFiles);
 
   for (const file of recent) {
     const slice = readHeadAndTail(file.path, 0, 4096);

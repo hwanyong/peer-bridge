@@ -26,6 +26,7 @@ import {
 } from '../skills.mjs';
 import { runTuiViewer } from '../tui/viewer.mjs';
 import { doctorExitCode, runDoctor } from '../runtime/doctor.mjs';
+import { describeUsage, readUsage } from '../runtime/usage.mjs'
 import { runCardCommand } from '../card/cli.mjs';
 import { parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
 import { readPreferences, savePreferences } from '../preferences.mjs';
@@ -154,6 +155,7 @@ Usage:
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge preferences [show] [--json] | save [--file <path>] [--json]   (save reads stdin without --file)
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
+  pbridge usage [--runtime cc|agy|codex] [--json]   (how much of each AI's limits is used)
   pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--allow <message|run|exec|stop>[,...]|none|all] [--ask <message|run|exec|stop>[,...]] [--json]
   pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow] | wait <sessionId|shortId> [--timeout <s>] [--json]
   pbridge card archive|unarchive <sessionId|shortId> [--json]
@@ -812,6 +814,13 @@ export async function runCli(argv = process.argv.slice(2)) {
         }
       }
       return doctorExitCode(report);
+    }
+
+    if (cmd == 'usage') {
+      const report = await readUsage(getConfig(), { runtime: typeof flags.runtime == 'string' ? flags.runtime : null })
+      if (asJson) printJson(report)
+      else process.stdout.write(`${describeUsage(report)}\n`)
+      return 0
     }
 
     if (cmd === 'skills') {

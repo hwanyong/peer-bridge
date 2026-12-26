@@ -159,8 +159,8 @@ export class RemoteComputer {
     this._setState('disconnected', this.state == 'disconnected' ? this.lastError : 'The connection closed.')
   }
 
-  // 상대가 pbridge daemon stop 으로 멈춘다. 다시 연결하면 그 데몬이 다시 뜨므로 새 요청이 있을 때까지 연결하지 않는다
-  // reason 이 paused 이면 상대 사용자가 연결만 끊은 것이다. 언제 다시 받을지 알려 주지 않으므로 평소의 간격으로 다시 시도한다
+  // reason 이 paused 이면 상대 사용자가 연결만 끊은 것이다. 언제 다시 받을지 알려 주지 않으므로 평소의 간격으로 다시 시도한다.
+  // 그 밖은 pbridge daemon stop 이다. 다시 연결하면 그 데몬이 다시 뜨므로 새 요청이 있을 때까지 연결하지 않는다
   _handleBye(reason) {
     const isPausedThere = reason == 'paused'
     const why = isPausedThere ? PAUSED_THERE : 'pbridged on that computer was stopped'
@@ -219,7 +219,9 @@ export class RemoteComputer {
           return { op: 'attach', home_id: identity.home_id, key: this.entry.key, boot_id: identity.boot_id }
         },
       })
-      if (this.isStopped || this.isPaused) return link.close()
+      if (this.isStopped || this.isPaused) link.close()
+      if (this.isPaused) throw this._pausedError()
+      if (this.isStopped) return
       this.attach(link, hello.boot_id)
     } catch (err) {
       if (this.isPaused) throw this._pausedError()

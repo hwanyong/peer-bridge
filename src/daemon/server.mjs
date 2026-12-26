@@ -247,6 +247,8 @@ export class BrokerServer {
         return this.broker.waitForCardApproval(params, ctx)
       case 'card.stop':
         return this.broker.stopCard(params)
+      case 'card.log':
+        return this.broker.readCardLog(params)
       default:
         if (String(method).startsWith('remote.')) return (await this._loadRemote()).handle(method, params, ctx)
         throw new RpcError('METHOD_NOT_FOUND', `Unknown RPC method "${method}"`);

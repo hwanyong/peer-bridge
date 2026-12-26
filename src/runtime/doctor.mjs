@@ -14,12 +14,14 @@ const execFileAsync = promisify(execFile)
 export const DOCTOR_RUNTIMES = ['cc', 'agy', 'codex']
 const DOCTOR_SCHEMA_VERSION = 1
 
-const run = async (bin, args, timeoutMs) => {
+// run · firstLine · parseJson · readAgyUsage 는 pbridge usage(usage.mjs)도 쓴다
+export const run = async (bin, args, timeoutMs, { cwd } = {}) => {
   const target = resolveSpawnTarget(bin, args)
   try {
     const { stdout, stderr } = await execFileAsync(target.command, target.args, {
       encoding: 'utf8',
       timeout: timeoutMs,
+      cwd,
       maxBuffer: 16 << 20,
       windowsHide: true,
     })
@@ -29,9 +31,9 @@ const run = async (bin, args, timeoutMs) => {
   }
 }
 
-const firstLine = (text) => String(text || '').trim().split('\n')[0].slice(0, 200)
+export const firstLine = (text) => String(text || '').trim().split('\n')[0].slice(0, 200)
 
-const parseJson = (text) => {
+export const parseJson = (text) => {
   try {
     return JSON.parse(text)
   } catch {
@@ -201,17 +203,22 @@ const agyGroups = (usage, modelList) => {
   return { groups: list, ungrouped_models: modelList ? ungrouped : null }
 }
 
+// usage 는 agy usage --json 의 출력이고, 읽지 못했으면 null 이고 message 가 이유다
+export const readAgyUsage = async (bin) => {
+  const { stdout, stderr, notFound } = await run(bin, ['usage', '--json'], 30_000)
+  const usage = parseJson(stdout)
+  if (usage?.status == 'SUCCESS') return { usage, message: null, notFound }
+  return { usage: null, message: `agy usage: ${firstLine(usage?.response || stderr || stdout)}`, notFound }
+}
+
 const checkAgy = async (config) => {
   const bin = config.agyBin
   const { missing, version } = await versionOf(bin)
   if (missing) return missingResult('agy', bin)
-  const [usage, models] = await Promise.all([run(bin, ['usage', '--json'], 30_000), run(bin, ['models'], 30_000)])
-  const parsed = parseJson(usage.stdout)
-  if (!parsed || parsed.status != 'SUCCESS') {
-    return result('agy', bin, version, { status: 'error', summary: `agy usage: ${firstLine(parsed?.response || usage.stderr || usage.stdout)}` })
-  }
+  const [{ usage, message }, models] = await Promise.all([readAgyUsage(bin), run(bin, ['models'], 30_000)])
+  if (!usage) return result('agy', bin, version, { status: 'error', summary: message })
   const modelList = models.exitCode == 0 ? parseAgyModels(models.stdout) : null
-  const details = { ...agyGroups(parsed, modelList), models_error: modelList ? null : firstLine(models.stderr || models.stdout) }
+  const details = { ...agyGroups(usage, modelList), models_error: modelList ? null : firstLine(models.stderr || models.stdout) }
   const blocked = details.groups.filter((g) => g.blocked)
   const describe = blocked.map((g) => `${g.name} exhausted until ${g.reset_time ?? 'unknown'}`).join('; ')
   if (details.groups.length > 0 && blocked.length == details.groups.length) {
