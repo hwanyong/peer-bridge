@@ -305,11 +305,11 @@ final class BridgeStore {
         }
         let liveKeys = Set(localRows.flatMap(\.keys))
         let hostRows = hostPeers.map { Session(peer: $0, computer: nil) }.filter { liveKeys.isDisjoint(with: $0.keys) }
-        let callers = Set(approvals.map(\.caller))
+        let callers = Set(approvals.map(\.callerId))
         sessions = (localRows + hostRows + remoteRows)
             .map { row in
                 var session = row
-                session.isAwaitingApproval = callers.contains(session.computer.map { "\(session.peer.handle)@\($0)" } ?? session.peer.handle)
+                session.isAwaitingApproval = !callers.isDisjoint(with: session.keys)
                 return session
             }
             .sorted { ($0.name, $0.id) < ($1.name, $1.id) }

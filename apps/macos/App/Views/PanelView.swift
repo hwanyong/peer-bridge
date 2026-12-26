@@ -20,6 +20,8 @@ struct PanelView: View {
             }
         }
         .frame(width: Self.width)
+        // 메뉴 막대 창의 기본 배경은 뒤가 비쳐, 어두운 배경 위의 밝은 화면에서 보조 글자를 읽을 수 없다
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { store.viewDidOpen() }
         .onDisappear {
             store.viewDidClose()
@@ -36,6 +38,7 @@ struct PanelView: View {
         } else {
             DaemonHeader(confirmation: $confirmation)
             Divider()
+            if case .missing = store.tool { MissingRow() }
             if let problem = store.problem { ProblemRow(text: problem) }
             ScrollView {
                 VStack(spacing: 0) { sections }
@@ -163,12 +166,35 @@ private struct MissingNote: View {
     var body: some View {
         EmptyNote(symbol: "terminal", title: String(localized: "pbridge was not found"), text: String(localized: "This app shows and controls pbridge. Install it in a terminal. It needs Node.js 22.13 or later.")) {
             CommandBox(command: "npm install -g peer-bridge")
-            HStack {
-                Button("Choose Its Location…") { PbridgePicker.pick(for: store) }
-                Button("Search Again") { Task { await store.searchAgain() } }.buttonStyle(.borderedProminent)
-            }
+            FindPbridgeButtons()
         }
         .padding(.horizontal, 8)
+    }
+}
+
+// pbridged 는 실행 중인데 앱이 pbridge 명령을 찾지 못한 때. 소켓으로 하는 일은 되고 명령을 실행하는 일은 되지 않는다
+private struct MissingRow: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("The pbridge command was not found, so this app cannot stop pbridged, connect a computer or read AI usage.")
+                .fixedSize(horizontal: false, vertical: true)
+            FindPbridgeButtons()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        Divider()
+    }
+}
+
+private struct FindPbridgeButtons: View {
+    @Environment(BridgeStore.self) private var store
+
+    var body: some View {
+        HStack {
+            Button("Choose Its Location…") { PbridgePicker.pick(for: store) }
+            Button("Search Again") { Task { await store.searchAgain() } }.buttonStyle(.borderedProminent)
+        }
     }
 }
 
@@ -211,7 +237,7 @@ private struct WaitingSection: View {
                 }
                 .padding(11)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.background, in: .rect(cornerRadius: 8))
+                .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
             }
         }
         .padding(.horizontal, 14)
@@ -332,11 +358,11 @@ struct OpenInTerminalButton: View {
     var body: some View {
         if let command = session.peer.openCommand, session.isKnown {
             Group {
-                // 세션이 스스로 등록한 명령은 실행하지 않는다. 사용자가 터미널에 붙여 넣어 보고 실행한다
-                if session.peer.isOpenCommandRegistered == true {
-                    Button("Copy Its Command") { Pasteboard.copy(command) }
-                } else {
+                // 세션이 스스로 등록했거나 그런지 알 수 없는 명령은 실행하지 않는다. 사용자가 터미널에 붙여 넣어 보고 실행한다
+                if session.peer.isOpenCommandRegistered == false {
                     Button("Open in Terminal") { open(command) }
+                } else {
+                    Button("Copy Its Command") { Pasteboard.copy(command) }
                 }
             }
             .help(command.visible)

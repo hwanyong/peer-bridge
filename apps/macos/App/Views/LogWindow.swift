@@ -14,14 +14,16 @@ struct LogWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                Text(text)
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+            GeometryReader { area in
+                ScrollView {
+                    Text(text)
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.bottom)
             }
-            .defaultScrollAnchor(.bottom)
             .background(.background)
             Divider()
             HStack {

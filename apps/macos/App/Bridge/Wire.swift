@@ -58,6 +58,8 @@ struct Approval: Decodable, Hashable, Identifiable {
     let id: String
     let capability: String
     let caller: String
+    // Session.keys 의 하나와 같다
+    let callerId: String
     let startedBy: String?
     let computer: String?
     let request: Request

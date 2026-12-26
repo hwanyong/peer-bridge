@@ -17,9 +17,10 @@ struct SessionsWindow: View {
             } else if rows.isEmpty {
                 NoSessionsNote()
             } else {
-                HSplitView {
-                    table.frame(minWidth: 460)
-                    detail.frame(minWidth: 246, maxWidth: 360, maxHeight: .infinity, alignment: .top)
+                HStack(spacing: 0) {
+                    table
+                    Divider()
+                    detail.frame(width: 300).frame(maxHeight: .infinity, alignment: .top)
                 }
             }
         }

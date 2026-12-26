@@ -52,7 +52,8 @@ struct ComputersSection: View {
     }
 
     private var ownRow: some View {
-        ComputerLine(name: store.computerName.visibleLine, detail: "macOS") {
+        HStack {
+            ComputerLine(name: store.computerName.visibleLine, detail: "macOS")
             StatusLabel(text: String(localized: "This Mac"), symbol: "circle", color: .muted)
         }
         .padding(.horizontal, 14)
@@ -60,10 +61,9 @@ struct ComputersSection: View {
     }
 }
 
-private struct ComputerLine<Trailing: View>: View {
+private struct ComputerLine: View {
     let name: String
     let detail: String
-    @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 8) {
@@ -72,8 +72,7 @@ private struct ComputerLine<Trailing: View>: View {
                 Text(name).lineLimit(1)
                 Text(detail).font(.callout).foregroundStyle(Color.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            trailing
+            Spacer(minLength: 0)
         }
     }
 }
@@ -90,14 +89,18 @@ private struct ComputerRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button(action: onSelect) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ComputerLine(name: computer.name, detail: detail(at: context.date)) { status }
+            // status 에는 「연결」 버튼이 있을 수 있어 행을 고르는 버튼 밖에 둔다. 안에 두면 VoiceOver 가 찾지 못한다
+            HStack {
+                Button(action: onSelect) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        ComputerLine(name: computer.name, detail: detail(at: context.date))
+                    }
+                    .contentShape(.rect)
                 }
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                status
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
             if isSelected, computer.state != "connected", let error = computer.lastError {
                 Text(error.visible).font(.callout).foregroundStyle(Color.muted).textSelection(.enabled).lineLimit(6).padding(.leading, 26)
             }
@@ -150,7 +153,7 @@ private struct ComputerRow: View {
         case "rejected":
             return String(localized: "That computer removed this Mac")
         default:
-            let until = last.map { String(localized: "Connected until \($0).") }
+            let until = last.map { String(localized: "Last connected at \($0).") }
             let seconds = computer.nextRetryAt?.date.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) }
             let retry = seconds.map { String(localized: "Trying again in \($0) s") }
             let waits = computer.canDial ? nil : String(localized: "Waiting for it to connect to this Mac")

@@ -529,16 +529,6 @@
         }
       }
     },
-    "Connected until %@." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@까지 연결됨."
-          }
-        }
-      }
-    },
     "Connecting" : {
       "localizations" : {
         "ko" : {
@@ -835,6 +825,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@에서 실행 중입니다. 지금 쓰고 있는 답은 남지 않습니다."
+          }
+        }
+      }
+    },
+    "Last connected at %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 연결 %@."
           }
         }
       }
@@ -1619,6 +1619,16 @@
         }
       }
     },
+    "The pbridge command was not found, so this app cannot stop pbridged, connect a computer or read AI usage." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge 명령을 찾지 못해 이 앱에서 pbridged 중지, 컴퓨터 연결, AI 사용량 확인을 할 수 없습니다."
+          }
+        }
+      }
+    },
     "The running pbridged is older than the installed pbridge. Restart it. Headless sessions of pbridged end." : {
       "localizations" : {
         "ko" : {
@@ -1905,6 +1915,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "상대의 pbridged가 멈춤"
+          }
+        }
+      }
+    },
+    "peer-bridge" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peer-bridge"
           }
         }
       }
