@@ -12,7 +12,13 @@
   },
   "services": {
     "claude-peer": { "models": {}, "effort": ["low", "medium", "high", "xhigh", "max"] },
-    "agy": { "models": {}, "effort": ["none", "low", "medium", "high", "xhigh", "max"] },
+    "agy": { "models": { "deep": { "model": "gemini-4-neon-high" } }, "effort": ["none", "low", "medium", "high", "xhigh", "max"] },
     "codex": { "models": {}, "effort": [] }
+  },
+  "routes": {
+    "build": [
+      { "service": "agy", "model": "deep" },
+      { "model": "deep", "effort": "high" }
+    ]
   }
 }
