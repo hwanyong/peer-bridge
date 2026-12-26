@@ -335,7 +335,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <기능,…>|none|all] [--ask <기능,…>] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
 - `pbridge approvals [list] | show <id> | approve <id> | deny <id> [--json]`: `--ask` 로 띄운 세션의 승인 요청을 보고 답합니다(8.7절)
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
-- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. Windows 는 명령줄 전체가 32,767자를 넘으면 `pbridge` 를 실행하지 못하므로, 그보다 긴 글은 파일에 두고 경로를 보냅니다. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
+- `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. Windows 는 명령줄 전체가 32,767자를 넘으면 `pbridge` 를 실행하지 못하므로, 그보다 긴 글은 파일에 두고 경로를 보냅니다. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다. 받은 워커의 턴이 실패하면(`delivery_status: "failed"`) 이유를 stderr 에 내고 종료 코드 1 로 끝납니다. `--json` 도 같고 stdout 의 필드는 그대로입니다. 막힌 메시지(`BLOCKED`)는 2, 상대가 받았는지 모르면 3(8.3절), 그 밖은 0 입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
 - `pbridge workflow cross-review|fanout|status|list|wait` — 교차 리뷰 루프 및 Coordinator-Worker Fan-out/Join 오케스트레이션
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자

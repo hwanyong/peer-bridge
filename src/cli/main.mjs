@@ -128,6 +128,8 @@ function printJson(obj) {
   process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
 }
 
+const printError = (message) => process.stderr.write(`Error: ${message.replace(/^Error: /, '')}\n`)
+
 function printHelp() {
   const help = `pbridge — Local peer-bridge broker CLI
 
@@ -385,7 +387,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (res.initial_result?.response) {
           process.stdout.write(`Response: ${res.initial_result.response}\n`);
         }
-        if (res.initial_result?.error && res.initial_result.error != res.initial_result.response) process.stderr.write(`Error: ${res.initial_result.error.replace(/^Error: /, '')}\n`)
+        if (res.initial_result?.error && res.initial_result.error != res.initial_result.response) printError(res.initial_result.error)
       }
       return 0;
     }
@@ -462,6 +464,10 @@ export async function runCli(argv = process.argv.slice(2)) {
       }
       // 3: 다른 컴퓨터가 메시지를 받았는지 모른다
       if (res.delivery_status == 'unknown') return 3
+      if (res.delivery_status == 'failed') {
+        printError(res.error || res.worker_result?.error || 'The turn failed without a reason.')
+        return 1
+      }
       return res.blocked ? 2 : 0;
     }
 
