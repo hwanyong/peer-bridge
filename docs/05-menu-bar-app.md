@@ -1,6 +1,6 @@
 # 05. 메뉴 막대 앱의 화면과 구조
 
-`pbridged` 를 macOS 메뉴 막대에서 보고 제어하는 앱의 설계입니다. 2026-12-26 에 썼고 기준 커밋은 `2da4bd0`(`pbridge remote exec` 이 들어온 커밋)입니다. 화면은 2026-12-26 에 사용자가 시안을 보고 골랐고(1절), 앱은 k18 에서 구현합니다.
+`pbridged` 를 macOS 메뉴 막대에서 보고 제어하는 앱의 설계입니다. 2026-12-26 에 썼고 기준 커밋은 `2da4bd0`(`pbridge remote exec` 이 들어온 커밋)입니다. 화면은 2026-12-26 에 사용자가 시안을 보고 골랐고(1절), 앱은 k18 에서 구현했습니다(`apps/macos/`).
 
 - 시안: [`design/menu-bar-app.html`](design/menu-bar-app.html). 브라우저로 열고 위쪽에서 안 · 밝기 · 언어를 바꿉니다.
 - 화면 이미지: [`design/menu-bar-app/`](design/menu-bar-app/) 의 8장. 이름은 `<안>-<밝기>-<언어>.webp` 입니다.
@@ -71,38 +71,40 @@
 
 앱은 화면만 갖습니다. 상태의 판정과 규칙은 `pbridged` 와 `pbridge` 명령에 두고, 앱에 필요한데 없는 것은 그쪽에 더합니다. 앱을 끄거나 앱이 죽어도 `pbridged` 와 세션은 계속 실행됩니다.
 
-### 3.1 지금 있는 것
+### 3.1 앱이 쓰는 것
 
 | 화면 | 쓰는 것 |
 |---|---|
-| `pbridged` 상태 | 소켓의 `daemon.ping`(`protocol_version` 이 1 인지) · `daemon.status`(`started_at`) |
-| 세션 목록 | `monitor.subscribe` · `monitor.snapshot` · `peer.list`(`has_worker`) |
-| 컴퓨터 목록 | `remote.list`(`state` · `last_connected_at` · `last_error` · `can_dial`) |
-| 다른 컴퓨터의 세션 | `remote.call` 로 상대의 `monitor.subscribe` |
+| `pbridged` 상태 | 소켓의 `daemon.ping`(`protocol_version` 이 1 인지) · `daemon.status`(`started_at` · `version`) |
+| 세션 목록 · 조직도 | `monitor.subscribe` · `monitor.snapshot`. `include_cards: true` 이면 카드 세션과 `failed_cards` 가 함께 나옴 |
+| 다른 컴퓨터의 세션 | 같은 메서드를 `remote.call` 로 상대에 부름 |
+| 컴퓨터 목록 | `remote.list`(`state` · `last_connected_at` · `last_error` · `next_retry_at` · `can_dial`) |
+| 연결 · 연결 끊기 · 등록 해제 | `remote.connect` · `remote.disconnect` · `remote.remove`. 끊은 상태는 `remotes.json` 에 있어 데몬이 다시 시작해도 유지됨 |
+| 승인 요청 | `monitor.snapshot` 의 `approvals`, 답은 `approval.answer`. 실행할 것은 `request_text` 를 줄이지 않고 보여 줌. 어느 세션의 요청인지는 `caller_id` 로 맞춤 |
+| 세션 중지 | peer 는 `peer.close`, 카드 세션은 `card.stop`. 다른 컴퓨터의 세션이면 `remote.call` 로 부름 |
+| 로그 | 카드 세션은 `card.log`(바이트 위치부터 이어 읽음), peer 는 `logs.tail`, `pbridged` 는 `pbridged.log` 파일 |
+| 터미널에서 열기 | `monitor.snapshot` 의 `open_command`. `is_open_command_registered` 가 `false` 일 때만 실행하고, 세션이 스스로 등록한 명령이면 복사만 함 |
 | 시작 · 중지 | `pbridge daemon start` · `pbridge daemon stop` |
-| 세션 중지 | peer 는 `peer.close`, 카드 세션은 `pbridge card stop`, 다른 컴퓨터의 peer 는 `remote.call` 로 `peer.close`. 이 컴퓨터가 띄우지 않은 다른 컴퓨터의 카드는 `pbridge remote exec <이름> -- pbridge card stop <id>`(실행해 보지 않았음) |
-| 로그 | 카드 세션은 `pbridge card tail --follow`, peer 는 `logs.tail`(메시지 흐름) |
-| 멈춘 카드 이어서 실행 | `pbridge card launch --resume <id>` |
-| 등록 해제 | `remote.remove` |
+| 실패한 카드 | 이어서 실행은 `pbridge card launch --resume <id>`, 숨기기는 `pbridge card archive <id>` |
+| AI 사용량 | `pbridge usage --json`(3.3) |
+| 연결 창 | `pbridge remote find --json` · `pbridge remote setup … --step <단계> --json` |
 
 읽기는 소켓으로 합니다. `pbridge remote list` 같은 `pbridge remote` 명령은 `pbridged` 가 없으면 띄우므로(`src/remote/cli.mjs` 의 `startDaemonDetached`), 화면을 새로 고치는 데 쓰면 사용자가 중지한 `pbridged` 가 다시 실행됩니다. `pbridged` 가 멈춰 있을 때는 데몬 없이 되는 `pbridge cards --json` 만 부릅니다.
 
-### 3.2 새로 필요한 것
+### 3.2 앱을 만들며 pbridged 에 더한 것
 
-| 이름(제안) | 하는 일 | 지금 상태 | 카드 |
-|---|---|---|---|
-| `remote.updated` 이벤트 | 연결 상태가 바뀌면 `monitor.subscribe` 로 알림 | 없음. 시험 데몬에서 연결 · 중지 · 재연결을 했을 때 이벤트가 오지 않았음 | k18 |
-| `remote.connect` · `remote.disconnect` | 바로 다시 연결, 연결 끊기. 끊은 상태를 `remotes.json` 에 적어 데몬이 다시 시작해도 유지. 끊은 동안 상대가 건 연결도 거절 | 연결 끊기가 없음. `remote.remove` 는 등록까지 지움 | k18 |
-| `remote.list` 의 `next_retry_at` | 다음 재시도까지 남은 시간 | 없음 | k18 |
-| `card.list` 와 `card.updated` 이벤트 | 카드 세션 목록과 변경 알림. 상대 컴퓨터의 목록도 `remote.call` 로 읽음 | 목록은 `pbridge cards --json` 명령뿐임. 시험에서 카드가 시작하고 끝나는 동안 이벤트가 오지 않았음 | k18 |
-| `monitor.snapshot` 의 `parents` · `allow` | 조직도와 제한 | `normalizeBrokerPeer`(`src/runtime/host-discovery.mjs`)가 정한 항목만 내므로 `spawned_by` 도 나오지 않음. k14 는 `peer.list` 에만 더하는 계획임 | k14 |
-| `monitor.snapshot` 의 `open_command` | 「터미널에서 열기」 의 명령. 이 컴퓨터가 연결을 거는 상대의 세션이면 `ssh -t` 를 붙인 명령 | `src/tui/viewer.mjs` 가 TUI 안에서 만듦. 데몬의 응답에는 외부 도구가 등록한 값만 있음 | k18 |
-| `daemon.status` 의 `version` | 실행 중인 `pbridged` 의 판. 설치한 판과 다르면 다시 시작하도록 안내 | 있음. 연결 형식 `link_version` 도 있음 | k17 |
-| `approval.list` · `approval.answer` 와 `approval.updated` 이벤트 | 승인 요청 목록, 답하기 | 있음(`03-interface-spec.md` 8.7절). 다른 컴퓨터가 이 컴퓨터에 알린 요청도 `computer` 와 함께 나옴. `monitor.snapshot` 의 `approvals` 도 같은 값임 | k11 |
-| `pbridge usage --json` | AI 사용량(3.3) | `agy` 만 `pbridge doctor` 로 읽을 수 있음 | k18 |
-| 연결 도우미 명령의 `--json` | 단계 이름 · 상태 · 원인 코드 · 다음 행동 | 있음. `pbridge remote find` · `pbridge remote setup`(`03-interface-spec.md` 8.9절). AI 확인은 등록 뒤에 함 | k17 |
+형식은 [`03-interface-spec.md`](03-interface-spec.md) 에 있습니다.
 
-연결 도우미의 `--json` 은 단계가 바뀔 때마다 한 줄씩 내야 진행 중 화면을 그릴 수 있습니다. 끝날 때 한 번만 내면 설치하는 동안 화면이 바뀌지 않습니다. 사용자의 확인(지문, 설치, 이름)이 필요하면 그 단계에서 끝내고, 앱이 확인을 받은 뒤 인자를 붙여 다시 실행하는 모양을 권합니다. k17 의 「단계마다 따로 확인할 수 있고 여러 번 실행해도 된다」 와 맞습니다.
+| 이름 | 하는 일 |
+|---|---|
+| `remote.updated` · `card.updated` 이벤트 | 연결 상태와 카드 세션이 바뀌면 `monitor.subscribe` 로 알림 |
+| `remote.connect` · `remote.disconnect`, `remote.list` 의 `next_retry_at` | 연결을 끊고 잇기, 다음 재시도 시각 |
+| `monitor.snapshot` 의 `include_cards` · `failed_cards` · `open_command` · `is_open_command_registered` | 카드 세션을 같은 목록으로 읽기, 세션을 여는 명령 |
+| `card.log` | 다른 컴퓨터의 카드 로그도 `remote.call` 로 이어 읽기 |
+| `approval.list` 의 `request_text` · `caller_id` | 승인하면 실행될 것을 `pbridged` 가 글로 적음, 요청한 세션의 id |
+| `pbridge usage` | AI 사용량 |
+
+연결 도우미는 사용자의 확인(지문, 설치, 이름)이 필요하면 그 단계에서 끝나고, 앱이 확인을 받은 뒤 `next` 의 인자를 붙여 다시 실행합니다. `next` 의 명령은 화면에 보여 주기만 하고 앱이 실행하지 않습니다.
 
 ### 3.3 AI 사용량
 
@@ -112,26 +114,28 @@
 | Codex | 세션 파일(`~/.codex/sessions/**/*.jsonl`)의 마지막 `rate_limits` | `used_percent` · `window_minutes` · `resets_at` 이 있음. 마지막으로 Codex 를 쓴 때의 값임 |
 | Claude Code | `claude -p "/usage"` 의 출력 | `Current week (all models): 51% used` 같은 문장으로 나옴. JSON 이 아니라 판이 바뀌면 읽지 못할 수 있음. `claude auth status --json` 에는 사용량이 없음 |
 
-세 AI 를 읽는 코드는 앱이 아니라 `pbridge` 에 둡니다. 읽지 못한 AI 는 0% 로 적지 않고 「확인 못 함」 으로 냅니다. `pbridge doctor --json` 은 이 Mac 에서 한 번에 12.3초 걸렸으므로 패널을 열 때마다 실행하지 않고, 마지막 값과 확인한 시각을 보여 주면서 5분보다 오래됐을 때만 다시 읽습니다.
+세 AI 를 읽는 코드는 앱이 아니라 `pbridge usage`(`src/runtime/usage.mjs`)에 있습니다. 읽지 못한 AI 는 0% 로 적지 않고 「확인 못 함」 으로 냅니다. 패널을 열 때 마지막 값이 5분보다 오래됐으면 다시 읽고, 그동안 마지막 값과 확인한 시각을 보여 줍니다.
 
 ## 4. 상태 갱신
 
 1. 소켓에 연결해 `daemon.ping` 으로 `protocol_version` 을 확인합니다.
-2. 연결 하나를 열어 `monitor.subscribe` 를 부르고 닫지 않습니다. 응답의 `snapshot` 이 첫 화면입니다. 인자는 `include_host: false` 입니다.
+2. 연결 하나를 열어 `monitor.subscribe` 를 부르고 닫지 않습니다. 응답의 `snapshot` 이 첫 화면입니다. 인자는 `include_host: false`, `include_cards: true` 입니다.
 3. `connected` 인 컴퓨터마다 연결을 하나 더 열어 `remote.call` 로 상대의 `monitor.subscribe` 를 부릅니다.
-4. 이벤트에는 바뀐 값이 없고 `peer_id`(승인 요청은 `approval_id`)만 있습니다. 0.3초 동안 온 이벤트를 모아 `monitor.snapshot` 을 한 번 부릅니다.
-5. 사용자가 직접 연 세션은 `include_host: true` 일 때만 나오고, 이벤트도 없습니다. 이 조회는 34개 세션이 있는 이 Mac 에서 2.9 ~ 4.2초 걸렸습니다(`pbridge tui --once --json` 세 번, Node.js 시작 시간 포함). 그래서 패널이 열려 있는 동안에만 10초마다 부릅니다.
+4. 이벤트에는 바뀐 값이 없고 바뀐 것의 id 나 이름(`peer_id` · `session_id` · `approval_id` · `remote`)만 있습니다. 0.3초 동안 온 이벤트를 모아 `monitor.snapshot` 을 한 번 부릅니다.
+5. 사용자가 직접 연 세션은 `include_host: true` 일 때만 나오고, 이벤트도 없습니다. 이 조회는 34개 세션이 있는 이 Mac 에서 2.9 ~ 4.2초 걸렸습니다(`pbridge tui --once --json` 세 번, Node.js 시작 시간 포함). 그래서 패널이나 세션 창이 열려 있는 동안에만 10초마다 부릅니다.
 6. 연결이 닫히면 「멈춤」 으로 바꾸고 1초부터 두 배씩, 최대 10초 간격으로 다시 연결합니다. 앱이 `pbridged` 를 저절로 띄우지는 않습니다.
 
-10초 · 0.3초 · 5분은 재지 않고 정한 값입니다. k18 에서 실제 사용량을 보고 고칩니다.
+10초 · 0.3초 · 5분은 재지 않고 정한 값입니다.
 
 ## 5. pbridge 를 찾고 실행하기
 
 Finder 나 로그인 항목으로 연 앱은 터미널의 `PATH` 를 받지 않습니다. 이 Mac 의 `pbridge` 는 nvm 폴더에 있고, 로그인 셸(`zsh -lc`)에서는 찾지 못했고 대화형 로그인 셸(`zsh -ilc`)에서는 찾았습니다.
 
-1. 사용자가 설정에서 고른 경로
-2. `/opt/homebrew/bin/pbridge` · `/usr/local/bin/pbridge` · `~/.local/bin/pbridge`
-3. 대화형 로그인 셸의 `command -v pbridge`. 셸 시작 파일이 입력을 기다릴 수 있으므로 stdin 을 `/dev/null` 로 하고 5초 뒤 끝냅니다
+1. 사용자가 설정에서 고른 경로. 고른 것이 있으면 아래 두 가지는 보지 않습니다
+2. 대화형 로그인 셸의 `command -v pbridge`. 사용자가 터미널에서 쓰는 것과 같은 것입니다. 셸 시작 파일이 입력을 기다릴 수 있으므로 stdin 을 `/dev/null` 로 하고 5초 뒤 끝냅니다
+3. `/opt/homebrew/bin/pbridge` · `/usr/local/bin/pbridge` · `~/.local/bin/pbridge`
+
+찾은 `pbridge` 가 0.12.0 보다 낮으면 업데이트 명령을 보여 줍니다. 찾지 못했는데 `pbridged` 가 실행 중이면 소켓으로 하는 일은 계속 되고, 명령이 필요한 버튼은 꺼지며 그 이유를 패널에 적습니다.
 
 - **`pbridged` 는 그 셸의 환경 변수로 시작합니다.** 앱의 짧은 `PATH` 로 시작하면 `pbridged` 가 띄운 AI 도 그 `PATH` 를 물려받아 `npm` · `git` 등을 찾지 못합니다.
 - `pbridge` 의 첫 줄이 `env node` 이므로 `pbridge` 와 같은 폴더의 `node` 도 `PATH` 에 있어야 합니다.
@@ -142,7 +146,7 @@ Finder 나 로그인 항목으로 연 앱은 터미널의 `PATH` 를 받지 않�
 - 앱은 `apps/macos/` 에 둡니다. Windows 앱이 생기면 `apps/windows/` 입니다.
 - Xcode 프로젝트 하나와 대상 두 개(앱, `SSH_ASKPASS` 용 프로그램)이고 외부 Swift 패키지는 쓰지 않습니다. 최소 버전은 macOS 14 입니다(`SettingsLink` 가 14 부터입니다).
 - 빌드 결과물은 `~/Library/Developer/Xcode/DerivedData` 에 두고, `xcuserdata/` 를 `.gitignore` 에 더합니다.
-- `package.json` 의 `files` 에 `apps/` 와 `docs/` 가 없어 npm 패키지에 들어가지 않습니다. `apps/macos/Sources/probe.swift` 를 만들고 `npm pack --dry-run --json` 을 실행했을 때 파일 77개 가운데 `apps/` · `docs/` 는 0개였습니다. k18 은 이 확인을 `tools/release-check.mjs` 에 더합니다.
+- `package.json` 의 `files` 에 `apps/` 와 `docs/` 가 없어 npm 패키지에 들어가지 않습니다. `apps/macos/Sources/probe.swift` 를 만들고 `npm pack --dry-run --json` 을 실행했을 때 파일 77개 가운데 `apps/` · `docs/` 는 0개였습니다. 이 확인은 `tools/release-check.mjs` 에 있습니다.
 
 ## 7. 배포
 
@@ -181,10 +185,26 @@ Finder 나 로그인 항목으로 연 앱은 터미널의 `PATH` 를 받지 않�
 | Bonjour `_ssh._tcp` | `dns-sd -B` 가 같은 네트워크의 SSH 서비스를 찾음 |
 | 시안의 글자 | 두 안 × 두 모드 × 두 언어를 폭 1440 으로 열어 잘림 0건, 겹침 0건, 명암비 4.5 미만 0건. 일부러 깬 페이지에서는 잘림과 겹침이 모두 검출됨 |
 
-### 8.2 추정
+### 8.2 앱을 실행해 확인한 것
 
-- 앱이 실행한 `pbridge` 가 Bonjour 로 찾을 때도 macOS 는 앱에 로컬 네트워크 권한을 물을 것입니다. 앱의 `Info.plist` 에 `NSLocalNetworkUsageDescription` 과 `NSBonjourServices` 의 `_ssh._tcp` 가 필요할 것입니다.
-- 「터미널에서 열기」 는 명령을 적은 `.command` 파일을 열면 자동화 권한을 묻지 않고 될 것입니다.
-- `MenuBarExtra` 의 `.window` 패널이 요청 확인 창을 띄우는 동안 닫히지 않는지 확인하지 않았습니다. 닫히면 AppKit 의 `NSStatusItem` 과 `NSPanel` 로 바꿉니다.
-- 시안의 아이콘은 직접 그린 것입니다. 메뉴 막대의 실제 크기(18pt)에서 네 가지가 구분되는지는 k18 에서 실제 메뉴 막대로 확인합니다.
-- GitHub Actions 의 macOS 실행 환경에 이 앱을 빌드할 Xcode 가 있는지 확인하지 않았습니다.
+2026-12-26 에 Mac mini(macOS 27.3)에서 앱을 열어 확인했습니다. 상대 컴퓨터는 같은 Mac 의 다른 `HOME` · `PBRIDGE_HOME` 과 임시 `sshd`(127.0.0.1:2222)이고, AI 는 정한 글을 내는 대역입니다.
+
+| 확인한 것 | 결과 |
+|---|---|
+| 패널 | 한국어 · 영어, 밝은 모드 · 어두운 모드로 나옴. 확인 창은 패널 안에 나오므로 패널이 닫히지 않음 |
+| 승인 요청 | 승인하면 상대에서 명령이 실행되고, 거절하면 `SESSION_APPROVAL_DENIED` 로 끝남 |
+| 세션 제어 | 중지, 실패한 카드 이어서 실행, 다른 컴퓨터의 카드 로그 읽기 |
+| 컴퓨터 제어 | 연결 끊기 · 연결 · 등록 해제(두 컴퓨터에서 지워짐) |
+| `pbridged` 중지 · 시작 | 멈추면 「멈춤」 과 계속 실행되는 카드 세션이 나오고, 시작하면 다시 연결됨 |
+| 상대의 `sshd` 종료 | 「연결 끊김」 과 남은 재시도 시간이 나오고, 그 컴퓨터의 세션은 「확인 안 됨」. `sshd` 를 켜고 「지금 시도」 를 누르면 연결됨 |
+| 연결 창 | 원격 로그인 꺼짐, 틀린 비밀번호, 지문 확인, 비밀번호로 키 추가, 등록, AI 로그인 안 됨. 입력한 비밀번호는 시험 폴더와 앱의 설정 파일에 남지 않음 |
+| `pbridge` 없음 · 0.11.11 | 각각 찾는 버튼과 업데이트 명령이 나옴 |
+| 앱을 강제로 끝냄 | `pbridged` 와 카드 세션은 계속 실행됨 |
+
+### 8.3 확인하지 않은 것
+
+- 알림과 「로그인할 때 열기」. 켜면 Mac 의 알림 권한과 로그인 항목이 바뀌므로 켜지 않았습니다.
+- 「터미널에서 열기」 가 여는 터미널 창과 상대 컴퓨터에 pbridge 를 새로 설치하는 단계(시험에서는 이미 설치되어 있었음).
+- 실제 네트워크의 Bonjour 검색. 시험에서는 `dns-sd` 의 대역을 썼습니다. macOS 가 로컬 네트워크 권한을 물을 것으로 추정하고 `Info.plist` 에 `NSLocalNetworkUsageDescription` 과 `NSBonjourServices` 를 넣었습니다.
+- 실제 AI 계정의 사용량이 패널에 나오는 것. 시험에서는 정한 값을 썼습니다.
+- GitHub Actions 의 macOS 실행 환경에 이 앱을 빌드할 Xcode 가 있는지.
