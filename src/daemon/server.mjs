@@ -55,7 +55,7 @@ export class BrokerServer {
     ensureHomeDir(this.config.homeDir);
 
     // Check for existing live daemon
-    const existing = findDaemonProcess(this.config)
+    const existing = await findDaemonProcess(this.config)
     if (existing.state == 'running') throw new Error(`pbridged is already running (pid=${existing.pid})`)
     if (existing.state == 'unknown') throw new Error(unknownDaemonMessage(this.config, existing.pid))
     fs.rmSync(this.config.pidPath, { force: true });

@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
-import { parseJsonArray, runPowerShell, systemExe } from './windows-tools.mjs'
+import { parseJsonArray, runPowerShell, runPowerShellAsync, systemExe } from './windows-tools.mjs'
 
 // 다른 프로세스의 정보를 OS 의 도구로 읽고, 프로세스를 그 자손과 함께 끝낸다.
 //   macOS · Linux: ps · lsof(Linux 의 hasFileOpen 은 /proc/<pid>/fd) · 프로세스 그룹 신호
@@ -18,16 +18,22 @@ const isWindows = process.platform == 'win32'
 
 const validPids = (pids) => [...new Set(pids.filter((pid) => Number.isInteger(pid) && pid > 0))]
 
+const PS_MAX_BUFFER = 16 * 1024 * 1024
+
 // ps 는 끝난 pid 가 섞이면 종료 코드 1 로 끝나지만 나머지 pid 의 줄은 낸다
-const readCommandLinesPs = (pids) => {
-  const res = spawnSync('ps', ['-o', 'pid=,command=', '-p', pids.join(',')], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: 2000,
+const runPs = (pids) =>
+  new Promise((resolve) => {
+    execFile('ps', ['-o', 'pid=,command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 2000, maxBuffer: PS_MAX_BUFFER }, (err, stdout) => {
+      // err.code 는 종료 코드(숫자)이거나, 실행하지 못한 이유(ENOENT 등의 글자)다. 제한 시간을 넘겼으면 null 이다
+      resolve(err && !Number.isInteger(err.code) ? null : stdout)
+    })
   })
-  if (res.error) return null
+
+const readCommandLinesPs = async (pids) => {
+  const stdout = await runPs(pids)
+  if (stdout == null) return null
   return new Map(
-    res.stdout.split('\n').flatMap((line) => {
+    stdout.split('\n').flatMap((line) => {
       const m = line.match(/^\s*(\d+)\s+(.*)$/)
       return m ? [[Number(m[1]), m[2]]] : []
     }),
@@ -35,13 +41,13 @@ const readCommandLinesPs = (pids) => {
 }
 
 // -InputObject 로 넘겨야 항목이 하나일 때도 JSON 배열이 된다(파이프로 넘기면 객체 하나로 풀린다)
-const readCommandLinesCim = (pids) => {
+const readCommandLinesCim = async (pids) => {
   const filter = pids.map((pid) => `ProcessId=${pid}`).join(' OR ')
   const script = [
     `$rows = @(Get-CimInstance Win32_Process -Filter '${filter}' | ForEach-Object { @{ pid = [int]$_.ProcessId; command = [string]$_.CommandLine } })`,
     'ConvertTo-Json -Compress -InputObject $rows',
   ].join('\n')
-  const rows = parseJsonArray(runPowerShell(script))
+  const rows = parseJsonArray(await runPowerShellAsync(script))
   if (rows == null) return null
   return new Map(
     rows.filter((row) => Number.isInteger(row?.pid) && typeof row.command == 'string' && row.command != '').map((row) => [row.pid, row.command]),
@@ -49,8 +55,9 @@ const readCommandLinesCim = (pids) => {
 }
 
 // pid 마다 명령줄(인자를 공백으로 이은 것). 끝난 pid · 명령줄을 읽을 수 없는 pid 는 빠진다.
-// ps · PowerShell 을 실행하지 못했으면 null 이다. 빈 Map(그 pid 가 모두 끝났다)과 구분한다
-export const readCommandLines = (pids) => {
+// ps · PowerShell 을 실행하지 못했으면 null 이다. 빈 Map(그 pid 가 모두 끝났다)과 구분한다.
+// pbridged 가 요청을 처리하면서 부르므로 기다리는 동안 이벤트 루프를 막지 않는다. PowerShell 은 CPU 가 바쁘면 뜨는 데 수 초가 걸린다
+export const readCommandLines = async (pids) => {
   const list = validPids(pids)
   if (list.length == 0) return new Map()
   return isWindows ? readCommandLinesCim(list) : readCommandLinesPs(list)

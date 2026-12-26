@@ -22,10 +22,10 @@ const callDaemon = async (method, params, config, timeoutMs) => {
   return callRpc(method, params, { config, timeoutMs })
 }
 
-const readRecord = (config, sessionId) => {
+const readRecord = async (config, sessionId) => {
   try {
     const dir = cardsDir(config)
-    return observedState(dir, readState(dir, sessionId))
+    return await observedState(dir, readState(dir, sessionId))
   } catch {
     return null
   }
@@ -35,7 +35,7 @@ const requestLaunch = async (params, config, timeoutMs) => {
   try {
     return await callRpc('remote.card_launch', params, { config, timeoutMs })
   } catch (err) {
-    const record = readRecord(config, params.sessionId)
+    const record = await readRecord(config, params.sessionId)
     // 등록하지 않은 이름이면 기록을 만들기 전에 거절된다. 상대가 등록을 푼 것이면 기록이 있고, 연결 실패다
     if (USAGE_CODES.includes(err.code) || (err.code == 'REMOTE_NOT_REGISTERED' && !record)) throw usage(err.message)
     if (!LOST_CODES.includes(err.code) || !record || !isRunningState(record.state)) throw err
@@ -52,7 +52,7 @@ export const launchRemote = async ({ name }, request, config) => {
   const { sessionId } = await callDaemon('remote.card_new_id', {}, config, ANSWER_MARGIN_MS * 5)
   const timeoutMs = LAUNCH_MS - ANSWER_MARGIN_MS - (Date.now() - startedAt)
   const { confirmed, notice } = await requestLaunch({ remote: name, sessionId, request, timeoutMs }, config, timeoutMs + ANSWER_MARGIN_MS)
-  const state = readRecord(config, sessionId)
+  const state = await readRecord(config, sessionId)
   return { state, notice, extra: { remote: state.remote.name, confirmed } }
 }
 

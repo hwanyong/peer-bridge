@@ -204,7 +204,7 @@ const launchHere = async (request, config) => {
   const waitsFor = assertSessionAllowed(caller, 'card.launch', request)
   const { assertLimitsSupported, isDaemonAbsent, startDaemonDetached } = await import('../client/rpc.mjs')
   // 카드는 pbridged 없이 띄우지만, 카드가 pbridge 로 보내는 요청은 pbridged 가 제한한다. 제한은 이 명령을 실행한 세션과 이어 갈 세션에서도 온다
-  const previous = readPrevious(cardsDir(config), request)
+  const previous = await readPrevious(cardsDir(config), request)
   const limits = [request, caller, previous && readPreviousSession(config, previous.sessionId)].map((source) => ({ allow: source?.allow, ask: source?.ask }))
   await assertLimitsSupported(limits, config).catch((err) => {
     if (!isDaemonAbsent(err)) throw err
@@ -290,7 +290,7 @@ const wait = async (positionals, flags, config) => {
   }
   let knownAt = startedAt
   for (;;) {
-    const entry = observedState(dir, readState(dir, sessionId))
+    const entry = await observedState(dir, readState(dir, sessionId))
     if (!isRunningState(entry.state)) return finish(entry, 0)
     // 다른 기계가 적은 항목(remote 없음)은 적힌 state 가 지금도 맞는지 확인할 방법이 없다
     const isKnown = isWaitingForApproval(entry) || (entry.state != 'unknown' && (entry.remote || isThisHost(entry.host)))
@@ -303,17 +303,17 @@ const wait = async (positionals, flags, config) => {
 
 // pbridge tui 에서 같은 서비스 세션을 쓰는 카드를 숨기거나(archive) 다시 보이게 한다(unarchive). TUI 의 [x] 와 같은 일이다.
 // 상태 파일의 archivedAt 만 바꾸고 파일은 지우지 않으며, cards --json 의 출력은 바뀌지 않는다
-const archive = (sub, positionals, flags, config) => {
+const archive = async (sub, positionals, flags, config) => {
   const id = positionals[2]
   if (!id) throw usage(`pbridge card ${sub} <sessionId|shortId>`)
   const archived = sub == 'archive'
-  const shortIds = setCardsArchived(cardsDir(config), id, archived)
+  const shortIds = await setCardsArchived(cardsDir(config), id, archived)
   process.stdout.write(flags.json ? `${JSON.stringify({ archived, shortIds })}\n` : `${shortIds.join(' ')} ${archived ? 'archived' : 'unarchived'}\n`)
   return 0
 }
 
-const list = (flags, config) => {
-  const entries = listCards(cardsDir(config), { all: Boolean(flags.all) })
+const list = async (flags, config) => {
+  const entries = await listCards(cardsDir(config), { all: Boolean(flags.all) })
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(entries, null, 2)}\n`)
     return 0
@@ -337,8 +337,8 @@ export const runCardCommand = async ({ cmd, positionals, flags, flagValues, conf
     if (sub == 'stop') return await stop(positionals, flags, config)
     if (sub == 'tail') return await tail(positionals, flags, config)
     if (sub == 'wait') return await wait(positionals, flags, config)
-    if (sub == 'archive' || sub == 'unarchive') return archive(sub, positionals, flags, config)
-    return list(flags, config)
+    if (sub == 'archive' || sub == 'unarchive') return await archive(sub, positionals, flags, config)
+    return await list(flags, config)
   } catch (err) {
     // 세션의 제한 때문에 거절한 오류는 데몬을 거친 명령과 같이 코드를 적는다
     const code = String(err.code).startsWith('SESSION_') ? `[${err.code}] ` : ''

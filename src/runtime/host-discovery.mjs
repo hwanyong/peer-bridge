@@ -307,11 +307,11 @@ function claudeTranscriptPath(claudeDir, cwd, sessionId) {
 // and on Windows one read starts PowerShell (about a second), so pbridge tui does not read it on every
 // refresh. The key holds startedAt so a pid reused by a later session is read again.
 const claudeCommandCache = new Map();
-function readClaudeCommands(records) {
+async function readClaudeCommands(records) {
   const keyOf = (r) => `${r.pid}:${r.data.startedAt ?? r.mtimeMs}`;
   const live = records.filter((r) => r.alive && r.pid);
   const missing = live.filter((r) => !claudeCommandCache.has(keyOf(r)));
-  const read = readCommandLines(missing.map((r) => r.pid));
+  const read = await readCommandLines(missing.map((r) => r.pid));
   // A failed read (null) is not cached, so the next refresh reads again
   if (read) for (const r of missing) claudeCommandCache.set(keyOf(r), read.get(r.pid) ?? null);
   const liveKeys = new Set(live.map(keyOf));
@@ -353,7 +353,7 @@ function collectClaudeTranscripts(claudeDir) {
   return transcripts;
 }
 
-export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeStopped = true } = {}) {
+export async function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeStopped = true } = {}) {
   const peers = [];
   if (!claudeDir || !fs.existsSync(claudeDir)) return peers;
 
@@ -398,7 +398,7 @@ export function scanClaudeHostPeers(claudeDir, { skipPidCheck = false, includeSt
 
   // provider · model · effort of a cc row. The --settings profile comes from the argv of a running
   // claude process, so a row whose process has exited shows the provider only for claude-* models.
-  const commands = readClaudeCommands(liveSessions);
+  const commands = await readClaudeCommands(liveSessions);
   const modelFields = (sid, pid) => {
     const { model, effort } = readClaudeRequestModel(transcripts?.get(sid) || null);
     return { provider: claudeProviderName(claudeSettingsArg(commands.get(pid)), model), model, effort };
@@ -1093,7 +1093,7 @@ export const listClaudePeerCards = async (bin, { all = false } = {}) => {
 
 export async function discoverHostPeers(config = {}, opts = {}) {
   const includeStopped = opts.includeStopped !== false;
-  const ccPeers = scanClaudeHostPeers(config.claudeDir, {
+  const ccPeers = await scanClaudeHostPeers(config.claudeDir, {
     skipPidCheck: Boolean(opts.skipPidCheck),
     includeStopped,
   });
@@ -1107,7 +1107,7 @@ export async function discoverHostPeers(config = {}, opts = {}) {
     includeStopped,
     nowMs: opts.nowMs || Date.now(),
   });
-  const cards = config.homeDir ? listCardStates(cardsDir(config), { all: true }) : []
+  const cards = config.homeDir ? await listCardStates(cardsDir(config), { all: true }) : []
   const claudePeerCards = await listClaudePeerCards(config.claudePeerBin, { all: includeStopped })
   return attachCardSessions([...ccPeers, ...agyPeers, ...codexPeers], [...cards, ...claudePeerCards], { includeStopped })
 }

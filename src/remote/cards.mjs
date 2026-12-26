@@ -75,6 +75,8 @@ export class RemoteCards {
     this.turns = new Map()
     // 실행하는 쪽: 상태를 보내고 있는 세션. sessionId → { homeId, offset, sent, pushing }
     this.watches = new Map()
+    // 실행하는 쪽: 띄우는 중인 세션. 상태 파일이 아직 없을 수 있다. sessionId → { homeId, promise }
+    this.starting = new Map()
     // 실행하는 쪽: card.settle 에 「받지 않음」 으로 답한 sessionId. 그 뒤에 늦게 도착한 card.launch 를 거절한다
     this.refused = new Set()
     // home: 발급했고 아직 쓰지 않은 sessionId
@@ -182,7 +184,7 @@ export class RemoteCards {
   async launch({ remote, sessionId, request, timeoutMs }, caller) {
     const deadline = Date.now() + timeoutMs
     if (!this.issuedIds.delete(sessionId)) throw new RpcError('CARD_REFUSED', `${sessionId} was not issued for a new card session. Nothing ran.`)
-    const previous = readPrevious(this.dir, request)
+    const previous = await readPrevious(this.dir, request)
     const service = checkRequest(request, previous)
     const computer = previous ? this.hub.computerOf(previous.remote.homeId, previous.remote.name) : this.hub.computerNamed(remote)
     const { name, home_id: homeId, host_id: host, paths } = computer.entry
@@ -334,18 +336,28 @@ export class RemoteCards {
 
   // ---- 실행하는 쪽 ----
 
-  async _runLaunch(homeId, { sessionId, hasBetweenTurns, homeBetweenTurns = null, ...request }, { caller, waitsFor }) {
+  async _runLaunch(homeId, { sessionId, ...request }, ctx) {
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
-    // 그 컴퓨터가 이미 띄운 세션이면 같은 요청이 다시 온 것이다(응답이 전달되지 않았다)
-    const isRepeated = this._findLaunched(homeId, sessionId)
-    if (!isRepeated) {
-      assertNewSessionId(this.config, sessionId)
-      // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
-      const config = getConfig({ homeDir: this.config.homeDir })
-      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, homeBetweenTurns, caller, waitsFor })
-    }
+    // 그 컴퓨터가 이미 띄웠거나 띄우는 중인 세션이면 같은 요청이 다시 온 것이다(응답이 전달되지 않았다)
+    const starting = this.starting.get(sessionId)
+    if (starting?.homeId == homeId) await starting.promise
+    else if (!this._findLaunched(homeId, sessionId)) await this._startLaunch(homeId, sessionId, request, ctx)
     await this._watch(homeId, sessionId, 0)
     return { received: true }
+  }
+
+  async _startLaunch(homeId, sessionId, { hasBetweenTurns, homeBetweenTurns = null, ...request }, { caller, waitsFor }) {
+    assertNewSessionId(this.config, sessionId)
+    if (this.starting.has(sessionId)) throw new RpcError('CARD_REFUSED', `A session ${sessionId} already exists. Nothing ran.`)
+    // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
+    const config = getConfig({ homeDir: this.config.homeDir })
+    const promise = launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, homeBetweenTurns, caller, waitsFor })
+    this.starting.set(sessionId, { homeId, promise })
+    try {
+      await promise
+    } finally {
+      this.starting.delete(sessionId)
+    }
   }
 
   _findLaunched(homeId, sessionId) {
@@ -361,6 +373,8 @@ export class RemoteCards {
   }
 
   async _answerSettle(homeId, { sessionId, offset }) {
+    // 띄우는 중이면 상태 파일이 생기거나 실패한 것을 본 뒤에 답한다
+    await Promise.allSettled([this.starting.get(sessionId)?.promise])
     if (!fs.existsSync(statePathOf(this.dir, sessionId))) {
       this.refused.add(sessionId)
       return { received: false }
@@ -407,7 +421,7 @@ export class RemoteCards {
       const written = readState(this.dir, sessionId)
       // 아직 확인할 상태가 없다. 다음 간격에 보낸다
       if (isStarting(written)) return
-      const card = observedState(this.dir, written)
+      const card = await observedState(this.dir, written)
       const state = { cwd: card.cwd, ...pick(card, MIRRORED_FIELDS) }
       for (;;) {
         const { text, next } = readLines(card.transcriptPath, watch.offset)

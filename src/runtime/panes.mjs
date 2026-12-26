@@ -113,7 +113,7 @@ export const closePane = async ({ config, paneId, metadata }) => {
     return killTmuxPane({ tmuxBin: config.tmuxBin, paneId, tmuxSocket: metadata?.tmux_socket || null })
   }
   const hostPid = Number(metadata?.pane_host_pid)
-  const hostCommand = readCommandLines([hostPid])?.get(hostPid) ?? ''
+  const hostCommand = (await readCommandLines([hostPid]))?.get(hostPid) ?? ''
   if (!metadata?.pane_spec || !hostCommand.includes(metadata.pane_spec)) return
   requestTermination(Number(paneId.slice(3)))
 }

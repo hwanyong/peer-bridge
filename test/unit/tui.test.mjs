@@ -179,7 +179,7 @@ test('Host discovery + Broker merge + Live monitor.subscribe push', async (t) =>
   });
 
   // Verify passive scanners directly
-  const ccPeers = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: true });
+  const ccPeers = await scanClaudeHostPeers(config.claudeDir, { skipPidCheck: true });
   assert.equal(ccPeers.length, 4);
   const blocked = ccPeers.find((p) => p.name === 'api-server');
   assert.equal(blocked.display_state, 'needs_input');
@@ -895,7 +895,7 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
     }),
   );
 
-  const ccPeersReal = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  const ccPeersReal = await scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
   assert.ok(
     !ccPeersReal.some((p) => p.session_id === 'team-lead@session-job11111'),
     'active lead already emitted from jobs/sessions must not be duplicated as team-lead',
@@ -920,7 +920,7 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
       updatedAt: now - 86_400_000,
     }),
   );
-  const ccWithStaleAsk = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  const ccWithStaleAsk = await scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
   const k1538 = ccWithStaleAsk.find((p) => p.name === 'k1538');
   assert.ok(k1538);
   assert.equal(k1538.display_state, 'stopped');
@@ -957,7 +957,7 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
   );
   fs.writeFileSync(path.join(projTranscriptsDir, 'job77777-0000-4000-8000-000000000007.jsonl'), '{}\n');
 
-  const ccFiltered = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  const ccFiltered = await scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
   assert.ok(ccFiltered.some((p) => p.name === 'k1538'), 'stopped job with valid transcript and cwd stays');
   assert.ok(!ccFiltered.some((p) => p.name === 'purged-job'), 'stopped job without transcript must be omitted');
   assert.ok(!ccFiltered.some((p) => p.name === 'gone-dir-job'), 'stopped job with deleted cwd must be omitted');
@@ -1109,7 +1109,7 @@ test('Antigravity host discovery, Claude teams dedup/liveness, and open-session 
   const ccToDelete = snap.peers.find((p) => p.name === 'k1538');
   assert.ok(ccToDelete);
   await deletePeerFromTui(ccToDelete, { config: cfgWithGemini });
-  const afterCcDel = scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
+  const afterCcDel = await scanClaudeHostPeers(config.claudeDir, { skipPidCheck: false, includeStopped: true });
   assert.ok(!afterCcDel.some((p) => p.name === 'k1538'), 'claude host job must be deleted');
 
   const codexToDelete = snap.peers.find((p) => p.runtime === 'codex');

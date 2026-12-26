@@ -130,14 +130,14 @@ const confirmedProcesses = new Set()
 // pid 가 남은 파일은 다른 프로세스의 pid 일 수 있으므로, 명령줄에 word 가 있어야 그 프로세스다.
 // commands 는 readCommandLines 의 결과다. 여러 카드를 볼 때 한 번에 읽어 넘긴다.
 // 명령줄을 읽지 못했으면(null) pid 가 살아 있는 것으로 판정한다. 실행 중인 카드를 failed 로 내지 않는다
-const isProcessOf = (pid, word, commands = undefined) => {
+const isProcessOf = async (pid, word, commands = undefined) => {
   const key = `${pid}:${word}`
   if (!isProcessAlive(pid)) {
     confirmedProcesses.delete(key)
     return false
   }
   if (confirmedProcesses.has(key)) return true
-  const read = commands === undefined ? readCommandLines([pid]) : commands
+  const read = commands === undefined ? await readCommandLines([pid]) : commands
   if (read == null) return true
   const confirmed = (read.get(pid) ?? '').includes(word)
   if (confirmed) confirmedProcesses.add(key)
@@ -156,19 +156,19 @@ const readSupervisorCommands = (entries) =>
 
 // 등록한 컴퓨터에 띄운 세션. 끝난 상태는 그 컴퓨터가 확인한 것이므로 그대로 낸다. 끝나지 않은 상태는 그것을 적은 pbridged 가 지금도
 // 실행 중일 때만 맞다. 그 pbridged 는 연결이 끊기면 파일의 state 를 unknown 으로 바꾼다. 파일만 읽고 네트워크를 쓰지 않는다
-const observedRemoteState = (dir, entry) => {
+const observedRemoteState = async (dir, entry) => {
   if (!isRunningState(entry.state) || (entry.state == 'unknown' && !isWaitingForApproval(entry))) return entry
   const pid = readDaemonPid(path.join(path.dirname(dir), 'pbridged.pid'))
-  if (pid == entry.remote.daemonPid && isProcessOf(pid, 'pbridge')) return entry
+  if (pid == entry.remote.daemonPid && (await isProcessOf(pid, 'pbridge'))) return entry
   return { ...entry, pid: null, status: null, state: 'unknown', detail: null }
 }
 
 // 목록에 낼 상태(계약 3절). 감독 프로세스가 사라진 working · idle 항목은 상태 파일을 한 번 더 읽고,
 // 그래도 working · idle 이면 failed · error · process_gone 이다. 다른 기계의 항목은 적힌 그대로 낸다. 파일은 바꾸지 않는다.
-export const observedState = (dir, entry, commands = undefined) => {
+export const observedState = async (dir, entry, commands = undefined) => {
   if (entry.remote) return observedRemoteState(dir, entry)
   if (!isThisHost(entry.host)) return entry
-  if (isSupervisorAlive(entry.pid, entry.sessionId, commands)) return entry
+  if (await isSupervisorAlive(entry.pid, entry.sessionId, commands)) return entry
   const current = isRunningState(entry.state) ? readState(dir, entry.sessionId) : entry
   if (!isRunningState(current.state)) return { ...current, pid: null, status: null }
   return { ...current, pid: null, status: null, state: 'failed', exitReason: 'error', detail: 'process_gone' }
@@ -179,8 +179,8 @@ export const observedState = (dir, entry, commands = undefined) => {
 const remoteEntry = ({ name, cwd, confirmedAt, lastState }) => ({ name, cwd, confirmedAt, lastState })
 
 // 로그의 offset 뒤에 온 줄과, 그 세션이 끝나지 않았는지. 상태를 먼저 읽어야 끝나기 직전에 쓴 줄이 빠지지 않는다
-export const readLog = (dir, sessionId, offset) => {
-  const isRunning = isRunningState(observedState(dir, readState(dir, sessionId)).state)
+export const readLog = async (dir, sessionId, offset) => {
+  const isRunning = isRunningState((await observedState(dir, readState(dir, sessionId))).state)
   const data = readFrom(logPathOf(dir, sessionId), offset)
   return { data, next: offset + data.length, isRunning }
 }
@@ -215,17 +215,17 @@ export const contractEntry = (e) => ({
 export const listRemoteStates = (dir) => readAllStates(dir).filter((entry) => entry.remote)
 
 // 상태 파일의 항목을 observedState 로 고쳐 startedAt 내림차순으로 낸다. archivedAt 처럼 계약 밖의 필드도 담는다
-export const listCardStates = (dir, { all = false } = {}) => {
+export const listCardStates = async (dir, { all = false } = {}) => {
   const entries = readAllStates(dir)
-  const commands = readSupervisorCommands(entries)
-  return entries
-    .map((entry) => observedState(dir, entry, commands))
+  const commands = await readSupervisorCommands(entries)
+  const states = await Promise.all(entries.map((entry) => observedState(dir, entry, commands)))
+  return states
     .filter((entry) => all || isRunningState(entry.state))
     .sort((a, b) => b.startedAt - a.startedAt)
 }
 
 // all 이 아니면 끝나지 않은 항목(state working · idle · unknown)만. 끝난 항목은 지우지 않는다(계약 2절).
-export const listCards = (dir, opts) => listCardStates(dir, opts).map(contractEntry)
+export const listCards = async (dir, opts) => (await listCardStates(dir, opts)).map(contractEntry)
 
 // id 는 sessionId 또는 shortId
 export const findCard = (dir, id) => {
@@ -237,13 +237,13 @@ export const findCard = (dir, id) => {
 
 // 같은 서비스 세션(service · serviceSessionId)을 쓰는 카드. --resume 으로 이어 쓴 카드가 함께 묶인다.
 // 서비스 세션 id 가 없는 카드는 그 카드 하나다. 항목은 observedState 로 고친 값이다
-export const cardsOfServiceSession = (dir, id) => {
+export const cardsOfServiceSession = async (dir, id) => {
   const card = findCard(dir, id)
   const cards = card.serviceSessionId
     ? readAllStates(dir).filter((s) => s.service == card.service && s.serviceSessionId == card.serviceSessionId)
     : [card]
-  const commands = readSupervisorCommands(cards)
-  return cards.map((entry) => observedState(dir, entry, commands))
+  const commands = await readSupervisorCommands(cards)
+  return Promise.all(cards.map((entry) => observedState(dir, entry, commands)))
 }
 
 // 끝나지 않은 카드를 숨기지 않는 이유에 적는 말
@@ -255,8 +255,8 @@ export const runningPhrase = (card) => {
 // pbridge tui 에서 카드 세션을 숨기거나(archived true) 다시 보이게 한다(false). 같은 서비스 세션을 쓰는 카드를 함께 바꾼다.
 // 상태 파일의 archivedAt 에만 적으므로 카드 기록 · 대화 기록 · 서비스 세션은 그대로이고, cards --json 의 항목(계약 2절의 필드)도
 // 바뀌지 않는다. 도는 카드가 있으면 거절한다. 감독 프로세스가 그 상태 파일을 다시 쓰기 때문이다. 반환: 바꾼 카드의 shortId
-export const setCardsArchived = (dir, id, archived) => {
-  const cards = cardsOfServiceSession(dir, id)
+export const setCardsArchived = async (dir, id, archived) => {
+  const cards = await cardsOfServiceSession(dir, id)
   const running = cards.find((card) => isRunningState(card.state))
   if (running) throw new Error(`Card session ${running.shortId} (${running.name}) ${runningPhrase(running)}; stop it first: pbridge card stop ${running.shortId}`)
   const archivedAt = archived ? Date.now() : null

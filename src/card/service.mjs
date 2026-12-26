@@ -55,7 +55,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // --resume 의 이전 세션: 끝났고, 이어 갈 서비스 세션 id 가 있어야 한다. 이 컴퓨터에서 돌았거나, 이 컴퓨터가 등록한 컴퓨터에 띄운
 // 세션(remote 가 있다)이다
-export const readPrevious = (dir, { resume, service, provider, profile }) => {
+export const readPrevious = async (dir, { resume, service, provider, profile }) => {
   if (!resume) return null
   const previous = (() => {
     try {
@@ -65,7 +65,7 @@ export const readPrevious = (dir, { resume, service, provider, profile }) => {
     }
   })()
   if (!previous.remote && !isThisHost(previous.host)) throw usage(`--resume: card session ${previous.shortId} ran on another host (${previous.host})`)
-  const observed = observedState(dir, previous)
+  const observed = await observedState(dir, previous)
   if (isWaitingForApproval(observed)) throw usage(`--resume: card session ${previous.shortId} is waiting for approval to start; stop it first`)
   if (observed.state == 'unknown') throw usage(`--resume: whether card session ${previous.shortId} on ${previous.remote.name} has ended is unknown until that computer is connected`)
   if (isRunningState(observed.state)) throw usage(`--resume: card session ${previous.shortId} is still ${observed.state}; stop it first`)
@@ -156,13 +156,12 @@ export const recordCardSession = (config, { sessionId, request, service, previou
 
 // 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
 // recordCardSession 의 문장이다.
-// 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
 // waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
 // launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행하고, homeBetweenTurns 는
 // 승인하는 쪽에 보여 줄 그 명령이다
 export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, homeBetweenTurns = null, caller = null, waitsFor = null } = {}) => {
   const dir = cardsDir(config)
-  const previous = readPrevious(dir, request)
+  const previous = await readPrevious(dir, request)
   const service = checkRequest(request, previous)
   assertDirectory(request.cwd)
   // 프로필 파일은 감독 프로세스가 받을 env(--env-json 을 더한 env)의 CODEX_HOME 에서 찾는다
@@ -227,11 +226,11 @@ export const isStarting = ({ state, pid, startedAt }) => isRunningState(state) &
 // 끝나지 않으면 그 프로세스 그룹(감독 프로세스와 서비스 프로세스)에 SIGKILL 을 보낸다.
 export const stopCard = async (dir, card) => {
   if (!isThisHost(card.host) && isRunningState(card.state)) throw new Error(`Card session ${card.shortId} runs on host ${card.host}; stop it there`)
-  if (!isSupervisorAlive(card.pid, card.sessionId)) return observedState(dir, card)
+  if (!(await isSupervisorAlive(card.pid, card.sessionId))) return observedState(dir, card)
   requestTermination(card.pid)
   const deadline = Date.now() + STOP_WAIT_MS
-  while (isSupervisorAlive(card.pid, card.sessionId) && Date.now() < deadline) await sleep(POLL_MS)
-  if (isSupervisorAlive(card.pid, card.sessionId)) {
+  while ((await isSupervisorAlive(card.pid, card.sessionId)) && Date.now() < deadline) await sleep(POLL_MS)
+  if (await isSupervisorAlive(card.pid, card.sessionId)) {
     try {
       signalProcessGroup(card.pid, 'SIGKILL')
     } catch {

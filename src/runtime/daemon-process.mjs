@@ -18,19 +18,19 @@ export const readDaemonPid = (pidPath) => {
   }
 }
 
-const judge = (pid, dbPath) => {
+const judge = async (pid, dbPath) => {
   if (pid == null || pid == process.pid || !isProcessAlive(pid)) return 'absent'
   const isOpen = hasFileOpen(pid, dbPath)
   if (isOpen != null) return isOpen ? 'running' : 'absent'
   // 열어 둔 파일을 읽지 못했다(다른 사용자의 프로세스, lsof 없음). 명령줄에 pbridge 가 없으면 pbridged 가 아니다
-  const command = readCommandLines([pid])?.get(pid)
+  const command = (await readCommandLines([pid]))?.get(pid)
   return command != null && !command.includes('pbridge') ? 'absent' : 'unknown'
 }
 
 // state 는 running(이 PBRIDGE_HOME 의 pbridged 가 실행 중) · absent(아님) · unknown(판정하지 못함)
-export const findDaemonProcess = (config) => {
+export const findDaemonProcess = async (config) => {
   const pid = readDaemonPid(config.pidPath)
-  return { pid, state: judge(pid, config.dbPath) }
+  return { pid, state: await judge(pid, config.dbPath) }
 }
 
 export const unknownDaemonMessage = (config, pid) =>
@@ -39,7 +39,7 @@ export const unknownDaemonMessage = (config, pid) =>
 
 // pid 파일의 pbridged 를 끝낸다. 다른 프로세스면 아무것도 하지 않고, 판정하지 못하면 이유를 throw 한다
 export const terminateDaemonProcess = async (config) => {
-  const { pid, state } = findDaemonProcess(config)
+  const { pid, state } = await findDaemonProcess(config)
   if (state == 'unknown') throw new Error(unknownDaemonMessage(config, pid))
   if (state == 'running') await terminateProcess(pid, () => hasFileOpen(pid, config.dbPath) == true)
 }

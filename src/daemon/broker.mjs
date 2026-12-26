@@ -529,9 +529,9 @@ export class PeerBroker extends EventEmitter {
   }
 
   // 카드 세션의 로그를 offset(바이트)부터 읽는다. data 는 base64 이고, 다음에는 next 부터 읽는다. 등록한 컴퓨터의 요청도 이것으로 답한다
-  readCardLog({ sessionId, offset = 0 }) {
+  async readCardLog({ sessionId, offset = 0 }) {
     const dir = cardsDir(this.config)
-    const { data, ...rest } = readLog(dir, findCard(dir, sessionId).sessionId, offset)
+    const { data, ...rest } = await readLog(dir, findCard(dir, sessionId).sessionId, offset)
     return { data: data.toString('base64'), ...rest }
   }
 
@@ -2092,7 +2092,7 @@ export class PeerBroker extends EventEmitter {
     const includeOffline = params.include_offline !== false;
     const includeHost = params.include_host !== false;
     const brokerPeers = this.listPeers({ include_offline: includeOffline }).peers;
-    const cards = params.include_cards ? listCardStates(cardsDir(this.config), { all: true }) : []
+    const cards = params.include_cards ? await listCardStates(cardsDir(this.config), { all: true }) : []
     const hostPeers = includeHost
       ? await discoverHostPeers(this.config, {
           includeStopped: includeOffline,
