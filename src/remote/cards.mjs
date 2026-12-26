@@ -143,7 +143,8 @@ export class RemoteCards {
     const data = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
     const fd = openPrivateFile(card.transcriptPath, 'a')
     try {
-      fs.ftruncateSync(fd, Math.min(transcript.size, fs.fstatSync(fd).size))
+      // Windows 는 추가 모드로 연 fd 의 ftruncate 를 EPERM 으로 거절하므로 경로로 자른다
+      fs.truncateSync(card.transcriptPath, Math.min(transcript.size, fs.fstatSync(fd).size))
       fs.writeFileSync(fd, data)
     } finally {
       fs.closeSync(fd)
