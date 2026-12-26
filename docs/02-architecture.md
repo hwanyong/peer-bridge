@@ -102,6 +102,7 @@ flowchart LR
 | `cards.mjs` | 다른 컴퓨터의 카드 세션. 띄운 쪽의 기록과 between-turns 실행, 실행하는 쪽의 상태 · 대화 기록 보내기(`03-interface-spec.md` 5.7절) |
 | `card-cli.mjs` | `pbridge card` 하위 명령 가운데 다른 컴퓨터의 세션을 다루는 부분 |
 | `execs.mjs` · `exec-cli.mjs` | `pbridge remote exec`. 부른 쪽의 전달과 실행하는 쪽의 명령 관리, CLI(`03-interface-spec.md` 8.8절). 명령 하나의 실행은 `src/runtime/command-run.mjs` |
+| `approvals.mjs` | 승인 요청을 조상 세션이나 사용자가 있는 컴퓨터에 알리고, 답을 기다리는 컴퓨터에 넘깁니다. 기다리는 것은 `src/daemon/approvals.mjs`(`03-interface-spec.md` 8.7절) |
 
 - **양방향**: 한쪽이 연결을 걸면 양쪽 모두 그 연결로 요청을 보냅니다. 상대 컴퓨터에서 이 컴퓨터로 SSH 로그인이 되지 않아도 됩니다.
 - **권한**: 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 씁니다. 받은 요청은 `hub.mjs` 의 `_answer` 가 요청한 세션의 제한(`src/session/permission.mjs`, `03-interface-spec.md` 8.7절)을 확인한 뒤 `BrokerServer._dispatch` 가 로컬 요청과 같은 코드로 실행합니다. 제한은 세션마다 있고 컴퓨터마다 있지 않습니다.

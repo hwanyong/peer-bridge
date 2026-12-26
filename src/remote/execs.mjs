@@ -173,16 +173,21 @@ export class RemoteExecs {
     if (readSession(this.config, session)?.kind == 'remote') endSession(this.config, session)
   }
 
-  async _runStart({ home_id: homeId, self_name: selfName }, { execId, argv, cwd, timeoutSec, env, cardSessionId }, caller) {
+  // 명령을 실행할 폴더. --home 이면 그 카드 세션의 폴더가 기준이다
+  folderFor({ home_id: homeId, self_name: selfName }, { cwd, cardSessionId }) {
+    const base = cardSessionId ? this.hub.cards.folderOf(homeId, cardSessionId) : null
+    if (!base && !(typeof cwd == 'string' && path.isAbsolute(cwd))) throw new RpcError('REMOTE_CWD_NOT_FOUND', `${cwd} is not an absolute path on ${selfName}. Pass --cwd with a folder there.`)
+    return assertFolder(path.resolve(base ?? cwd, cwd ?? ''), selfName)
+  }
+
+  async _runStart(entry, { execId, argv, cwd, timeoutSec, env, cardSessionId }, caller) {
     const isArgv = Array.isArray(argv) && argv.length > 0 && argv.every((arg) => typeof arg == 'string') && argv[0] != ''
     if (typeof execId != 'string' || !isArgv) throw new RpcError('INVALID_PARAMS', 'The command must be a list of strings')
     if (!this.runs.has(execId)) {
-      const base = cardSessionId ? this.hub.cards.folderOf(homeId, cardSessionId) : null
-      if (!base && !(typeof cwd == 'string' && path.isAbsolute(cwd))) throw new RpcError('REMOTE_CWD_NOT_FOUND', `${cwd} is not an absolute path on ${selfName}. Pass --cwd with a folder there.`)
-      const folder = assertFolder(path.resolve(base ?? cwd, cwd ?? ''), selfName)
+      const folder = this.folderFor(entry, { cwd, cardSessionId })
       if (caller) this._recordCaller(caller)
       const starting = startCommand({ argv, cwd: folder, env: commandEnv(env, caller?.id), timeoutSec, isDetached: true })
-      this.runs.set(execId, { homeId, session: caller?.id ?? null, starting, orphanTimer: null })
+      this.runs.set(execId, { homeId: entry.home_id, session: caller?.id ?? null, starting, orphanTimer: null })
       this.aliveTimer ??= setInterval(() => this._checkLinks(), ALIVE_CHECK_MS)
     }
     try {

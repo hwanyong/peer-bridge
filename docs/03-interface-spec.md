@@ -123,7 +123,7 @@ POST /v1/login 응답에 refreshExpiresAt 필드가 추가되었습니다. 타�
   - `runtime="cc"`: 헤드리스(`claude -p --output-format json`) 또는 분할 패인(`claude --name <name>`, `model` 을 주면 `--model <model>` 도)으로 기동해 `pbridged`에 즉시 등록합니다.
   - `mode="pane"` 의 터미널(`src/runtime/panes.mjs`): macOS · Linux 는 tmux 세션 `pbridge` 에 창 `<runtime>-<name>` 을 열고, `pane_id` 는 tmux 의 pane id(`%12`)입니다. Windows 는 Windows Terminal 의 이름이 `pbridge` 인 창에 제목이 `<runtime>-<name>` 인 탭을 엽니다(`wt.exe -w pbridge new-tab`). `wt.exe` 는 `;` 를 하위 명령 구분자로 읽으므로 탭 안에서는 `src/runtime/pane-host.mjs` 가 `$PBRIDGE_HOME/panes/<uuid>.json` 에서 CLI 의 인자를 읽어 실행합니다. Windows 의 `pane_id` 는 `wt:<CLI pid>` 이고, peer metadata 에 `wt_window` · `pane_host_pid` · `pane_spec` 을 둡니다. `peer.close` 는 `pane_host_pid` 의 명령줄에 `pane_spec` 이 있을 때만 CLI 와 그 자손을 `taskkill /T /F` 로 끝냅니다. 그러면 `pane-host.mjs` 가 종료 코드 0 으로 끝나 Windows Terminal 이 탭을 닫습니다(`closeOnExit` 기본값 `automatic`). `wt.exe` 의 경로는 `PBRIDGE_WT_BIN` 이고 기본값은 `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe` 입니다.
   - `env`(CLI · MCP 도구에는 없고 RPC `peer.spawn` 만 받음, 헤드리스 워커에만 적용): 워커 env 에 더할 값의 객체입니다. 워커는 데몬의 env 를 받지만 세션 식별 변수(목록의 원본은 `src/runtime/session-env.mjs` 의 `SESSION_ENV_KEYS`: `CLAUDE_CODE_SESSION_ID` · `CODEX_THREAD_ID` · `PBRIDGE_PEER_NAME` · `VM_QUEUE_OWNER` 등)는 물려받지 않고, `env` 로 명시한 값만 받습니다. 분할 패인도 이 변수를 물려받지 않지만(macOS · Linux 는 tmux 창 명령의 `env -u`, Windows 는 `pane-host.mjs`) `env` 인자는 받지 않습니다. 데몬 자신의 env 는 바꾸지 않습니다.
-  - `allow`: 그 세션이 `pbridge` 로 할 수 있는 일입니다(8.7절). 적지 않으면 제한이 없습니다. 워커의 env 에는 그 세션의 id 인 `PBRIDGE_SESSION` 이 들어가고, codex 에는 MCP 서버와 셸 양쪽에 `-c` 로 넘깁니다.
+  - `allow` · `ask`: 그 세션이 `pbridge` 로 할 수 있는 일과, 승인을 받아야 할 수 있는 일입니다(8.7절). 적지 않으면 제한이 없습니다. 워커의 env 에는 그 세션의 id 인 `PBRIDGE_SESSION` 이 들어가고, codex 에는 MCP 서버와 셸 양쪽에 `-c` 로 넘깁니다.
   - `settings`(`runtime="cc"` 전용, CLI `--settings` 와 RPC `peer.spawn` 만 받음): Claude Code 설정 JSON 파일의 절대 경로입니다. MCP 도구 `spawn_peer` 는 이 인자를 받지 않습니다. 설정 파일은 띄울 Claude Code 의 `permissions` · `hooks` 를 바꿀 수 있어서, MCP 로 부르는 agent 가 자기 권한보다 넓은 세션을 띄울 수 있기 때문입니다. RPC 소켓은 같은 OS 사용자만 열 수 있고(`broker.sock` 0600) 그 경로는 이미 `permission_mode` · `env` 를 받으므로 이 인자로 넓어지는 권한이 없습니다. 헤드리스 · 분할 패인 모두 `claude --settings <경로>` 로 넘기고, TUI 의 세션 열기 명령(`claude --settings <경로> --resume <id>`)에도 넣습니다. 파일을 읽을 수 없거나 JSON 객체가 아니거나 `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 오류 메시지에는 경로와 오류 코드만 넣고 파일 내용은 넣지 않습니다. 파일 안의 키는 읽지 않습니다(다른 엔드포인트를 가리키는 프로필의 키가 RPC · 상태 DB 에 실리지 않게 경로만 넘깁니다).
   - `allowed_tools`(`runtime="cc"` 전용, CLI `--allowed-tools` 와 RPC `peer.spawn` 만 받음): `claude --allowedTools` 로 넘길 값의 배열입니다. 값 하나가 claude 의 인자 하나가 되고, 그 안의 쉼표 · 공백 목록(`"Bash(git log *) Edit"`)은 claude 가 나눕니다. CLI 의 `--allowed-tools "<값>"` 은 값 하나짜리 배열로 보냅니다. 헤드리스 · 분할 패인 모두 넘기고, 받은 값을 peer metadata `claude_allowed_tools` 에 둡니다. MCP 도구 `spawn_peer` 는 이 인자를 받지 않습니다. `settings` 와 같은 이유로, MCP 로 부르는 agent 가 자기가 띄울 세션에 도구 권한을 줄 수 있기 때문입니다. 배열이 아니거나, 빈 값 · `-` 로 시작하는 값(claude 가 옵션으로 읽음) · 제어 문자가 든 값이 있거나, `cc` 가 아닌 runtime 에 주면 `INVALID_PARAMS` 로 거절하고 peer 를 만들지 않습니다. 이 인자가 필요한 경우: Claude Code 2.1.341 은 신뢰 대화상자를 받지 않은 폴더의 `.claude/settings.json` 의 `permissions.allow` 를 쓰지 않고 stderr 에 `Ignoring N permissions.allow entry from .claude/settings.json: this workspace has not been trusted.` 를 씁니다. 그래서 권한 모드가 `bypassPermissions` 가 아닌 cc 워커에 그 폴더의 도구를 허용하려면 이 인자로 넘깁니다. CLI `pbridge spawn` 은 `permission_mode` 를 넘기지 않으므로, CLI 로 띄운 cc 워커의 권한 모드는 사용자 설정의 `permissions.defaultMode` 입니다.
   - 헤드리스 워커의 stderr: 워커가 stderr 에 쓴 줄 가운데 서로 다른 마지막 5줄(줄마다 500자까지)을 peer metadata `stderr_lines` 에 둡니다. `pbridge peers --json` 에 나오고, TUI 는 그 마지막 줄을 피어 행 바로 아래 줄 `stderr <줄>` 로 표시합니다. 이미 있는 줄은 다시 적지 않으므로 codex 가 턴마다 쓰는 같은 경고는 한 번만 남습니다. 여기 남는 예는 위 claude 의 경고입니다. 카드 실행기(§5.6)는 같은 줄을 로그에 `[stderr] <줄>` 로 적습니다.
@@ -238,7 +238,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 | `pbridge card tail <sessionId\|shortId> [--follow]` | 감독 프로세스의 로그(서비스의 진행 줄과 `[stderr]` 줄). `--follow` 면 세션이 끝날 때까지 이어서 냅니다 |
 | `pbridge card wait <sessionId\|shortId> [--timeout <초>] [--json]` | 세션이 끝날 때까지 기다렸다가 `<shortId> <state> <exitReason>` 을 냅니다(`--json` 이면 `cards --json` 의 항목). 종료 코드는 0 끝남(실패 · 중지도 0) · 4 `--timeout` 이 지남 · 3 다른 컴퓨터의 세션이 60초 동안 `unknown` 입니다 |
 | `pbridge card archive <sessionId\|shortId> [--json]` · `unarchive …` | 그 카드와 같은 서비스 세션(service · serviceSessionId)을 쓰는 카드를 모두 `pbridge tui` 에서 숨기거나(archive) 다시 보이게 합니다(unarchive). 상태 파일에 `archivedAt`(ms 또는 null)만 적고 상태 · 대화 기록 · 로그 파일과 서비스 세션은 지우지 않습니다. `cards --json` 의 항목은 계약 2절의 필드만 내므로 바뀌지 않습니다. 그 가운데 도는 카드(state `working` · `idle`)가 있으면 종료 코드 1 로 거절합니다. `--json` 이면 stdout 한 줄 `{"archived","shortIds"}`, 아니면 `<shortId>… archived\|unarchived` |
-| `pbridge cards [--all] [--json]` | 계약 2절의 필드 21개를 그 차례로 낸 항목 배열. `--all` 이 없으면 끝나지 않은 state(`working` · `idle`, 다른 컴퓨터의 세션은 `unknown` 도)만 냅니다 |
+| `pbridge cards [--all] [--json]` | 계약 2절의 필드 21개를 그 차례로 낸 항목 배열. `--all` 이 없으면 끝나지 않은 state(`working` · `idle` · `unknown`)만 냅니다. `unknown` 은 상태를 확인할 수 없는 다른 컴퓨터의 세션과, 승인을 기다리는 세션입니다 |
 
 | `launch` 인자 | 뜻 |
 |---|---|
@@ -257,6 +257,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - **종료 코드.** 0 성공 · 2 인자 오류 · 1 그 밖(감독 프로세스가 시작하지 못함, `stop` 의 없는 id · 다른 host 의 세션). 인자 오류에는 위 규칙 위반과 서비스 실행 파일이 없는 경우, `--resume` 의 세션이 없거나 · 다른 host 의 것이거나 · 아직 실행 중이거나 · 서비스 세션 id 가 없는 경우, `--resume` 과 `--provider` 를 함께 준 경우, 모르는 인자가 들어갑니다.
 - **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID` 와 `PBRIDGE_SESSION`(둘 다 그 세션의 sessionId, 8.7절) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절). `CLAUDE_CODE_SESSION_ID` 는 `--env-json` 으로 명시해도 빠집니다. 그 밖의 세션 식별 변수(목록의 원본은 `src/runtime/session-env.mjs` 의 `SESSION_ENV_KEYS`)는 부른 쪽의 env 에서 물려받지 않고 `--env-json` 으로 명시한 값만 들어갑니다. 그래서 카드 세션에 `VM_QUEUE_OWNER` 같은 값을 주려면 `--env-json` 에 적거나 `--pass-env VM_QUEUE_OWNER` 로 넘깁니다.
 - **codex sandbox.** codex 워커(카드와 `peer.spawn` 의 headless)는 sandbox 가 workspace-write(기본값)이면 작업 폴더가 속한 git 저장소의 공통 폴더(`git rev-parse --git-common-dir`, linked worktree 면 원 저장소의 `.git`)를 `-c sandbox_workspace_write.writable_roots=["<그 폴더>"]` 로 첫 턴과 resume 턴에 넘깁니다. codex-cli 0.177.4 의 workspace-write 는 `.git` 을 읽기 전용으로 두어 `git worktree add` · `git commit` 이 `Operation not permitted` 로 실패하기 때문입니다. 그래서 codex 카드는 `.git` 전체(hooks · config 포함)에 쓸 수 있습니다(2026-12-15 사용자 결정). 이 턴들에서는 `~/.codex/config.toml` 의 `sandbox_workspace_write.writable_roots` 대신 이 값이 쓰입니다. 넘기는 폴더는 작업 폴더의 실제 경로에서 위로 올라가며 처음 만나는 `.git` 디렉터리(심볼릭 링크 아님)이고, git 의 `--git-common-dir` 이 그 디렉터리와 같을 때만 넘깁니다. gitfile(`.git` 파일)이나 `.git/commondir` 이 다른 곳을 가리키면 넘기지 않습니다. 한 턴이 `.git/commondir` 를 고쳐 다음 워커가 `.git` 이 아닌 폴더에 쓰기를 받지 않게 하기 위해서입니다. 그래서 저장소 폴더 밖에 만든 linked worktree 에서는 넘기지 않습니다(uhd-kanban 의 `.claude/worktrees/` 는 저장소 안이라 넘깁니다). 작업 폴더가 git 저장소가 아니거나 sandbox 가 read-only · danger-full-access 면 넘기지 않습니다. 분할 패인(tmux) codex 는 사용자 설정을 그대로 씁니다. 다른 컴퓨터가 `card launch --on` 으로 띄운 codex 카드에는 `-c sandbox_workspace_write.network_access=true` 도 넘깁니다(8.8절). `--allow` 로 제한하고 `exec` 를 넣지 않은 카드는 빼고입니다. 로컬에서 띄운 codex 카드에는 넘기지 않습니다.
+- **승인을 기다리는 세션.** `run` 에 승인이 필요한 세션(`--ask`, 8.7절)이 `card launch` 를 부르면 launch 는 기다리지 않고 종료 코드 0 과 `confirmed: false` 로 반환합니다. 감독 프로세스는 바로 뜨지만 승인된 뒤에 서비스를 시작합니다. 그동안 항목은 state `unknown` · status `null` · detail `waiting_for_approval` 입니다. 승인되면 `working`, 거절되면 `failed` · `error` · `approval_denied`, 시간이 지나면 `failed` · `error` · `approval_timeout` 입니다. 계약은 `unknown` 을 다시 띄우지 않는 state 로 정하므로 새 state 를 만들지 않았습니다. 기다리는 동안 pbridged 가 멈추면 다시 떴을 때 새로 요청하고, 그 세션을 중지하면 요청도 취소됩니다.
 - **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓸 수 있기 때문입니다(2026-12-11 gemini 0.46.0 이 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 썼습니다. Gemini CLI 지원은 2026-12-14 에 뺐습니다).
 - **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
 - **파일.** `$PBRIDGE_HOME/cards/`(기본 `~/.peer-bridge/cards/`, 모드 0700)에 `<sessionId>.json`(상태) · `<sessionId>.jsonl`(대화 기록) · `<sessionId>.log`(로그)를 0600 으로 둡니다. 끝난 세션의 파일은 지우지 않습니다.
@@ -281,6 +282,7 @@ pbridge card launch --resume <id> --name k12 --json
 |---|---|---|
 | B 가 띄웠다고 답함 | 0, `confirmed: true` | B 가 확인한 상태 |
 | 보냈지만 답을 받지 못함 | 0, `confirmed: false` | `unknown`. 다시 연결되면 B 에 그 세션이 있는지 묻습니다. 있으면 그 상태, 없으면 `failed` · `error` · `launch_not_received` 이고, 그 뒤 늦게 도착한 요청은 B 가 거절합니다 |
+| 부른 세션이 승인을 받아야 함(`--ask`, 8.7절) | 0, `confirmed: false` | `unknown` · detail `waiting_for_approval`. 승인 · 거절 뒤의 상태는 5.6절과 같습니다 |
 | 연결하지 못함 | 1 | `failed` · `error` · `remote_unreachable` |
 | 부른 세션의 제한으로 거절함(`SESSION_NOT_ALLOWED`, 8.7절) | 1 | `failed` · `error` · 거절 메시지 |
 | 등록하지 않은 이름, 이 컴퓨터에서 걸린 인자 오류 | 2 | 없음 |
@@ -330,7 +332,8 @@ pbridge card launch --resume <id> --name k12 --json
 ### 통합 CLI (`pbridge`)
 - `pbridge daemon start|status|stop` — 로컬 브로커 데몬(`pbridged`) 수명 주기 관리
 - `pbridge peers [--runtime cc|agy|codex|custom] [--json]`: 등록된 전체 AI 세션 상태(`origin`, `mode`, `state`) 확인
-- `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <기능,…>|none|all] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
+- `pbridge spawn <agy|cc|codex> --name <name> [--cwd <path>] [--model <model>] [--effort <level>] [--sandbox <m>] [--settings <claude-settings.json>] [--allowed-tools "<rules>"] [--provider <codex-model-provider>] [--profile <codex-profile>] [--mode headless|pane] [--allow <기능,…>|none|all] [--ask <기능,…>] [-p "<prompt>"]`: 동종·이종 AI 세션 동적 생성
+- `pbridge approvals [list] | show <id> | approve <id> | deny <id> [--json]`: `--ask` 로 띄운 세션의 승인 요청을 보고 답합니다(8.7절)
 - `pbridge close <target> [--archive | --delete | --detach | --force]`: 대상 세션 정상 종료 및 Antigravity 대화 정리
 - `pbridge send <to> "<message>" [--no-reply] [--thread <id>] [--wait-reply [--timeout <sec>]]`: 터미널·스크립트·훅에서 직접 발신. `--wait-reply` 는 `send_peer_message` 의 `wait_reply` 와 같고 답을 `Reply from <핸들>: <본문>` 줄로 냅니다. `--timeout` 은 답을 기다리는 초(기본 180)입니다
 - `pbridge task delegate|complete|status|list|wait` — 구조화 작업 위임 계약(Task Contract) 및 산출물 검증·콜백 관리
@@ -425,7 +428,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 | 거는 컴퓨터 | `{"pbridge_link":1,"op":"attach","home_id","key","boot_id"}`, 등록할 때는 `{"op":"pair","home_id","name","peer_name","key_sha256",…}` |
 | 받는 컴퓨터 | `{"ok":true}` 또는 `{"ok":false,"error":{"code","message"}}` |
 
-그 뒤로는 양쪽 모두 `{"jsonrpc":"2.0","id","request_key","method","params"}` 를 보냅니다. `link.push`(구독 이벤트) · `link.cancel` · `link.bye`(데몬 정지)는 연결 자체의 줄입니다. 같은 `request_key` 를 다시 받으면 다시 실행하지 않고 보관한 결과를 냅니다.
+그 뒤로는 양쪽 모두 `{"jsonrpc":"2.0","id","request_key","method","params"}` 를 보냅니다. `link.push`(구독 이벤트) · `link.waiting`(그 요청이 승인을 기다리기 시작함) · `link.cancel` · `link.bye`(데몬 정지)는 연결 자체의 줄입니다. 같은 `request_key` 를 다시 받으면 다시 실행하지 않고 보관한 결과를 냅니다.
 
 ### 8.3 보낸 쪽과 답장
 
@@ -450,6 +453,12 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 | `SESSION_NOT_ALLOWED` | 부른 세션의 제한으로 거절함(8.7절). 요청은 실행되지 않았습니다 |
+| `SESSION_APPROVAL_DENIED` | 승인을 받아야 하는 요청이 거절됨(8.7절). 실행되지 않았습니다. `data.approval_id` 가 있습니다 |
+| `SESSION_APPROVAL_TIMEOUT` | 정한 시간 안에 답이 없어 거절됨. 실행되지 않았습니다 |
+| `SESSION_APPROVAL_CANCELLED` | 답하기 전에 `pbridged` 가 멈춤. 실행되지 않았습니다 |
+| `SESSION_APPROVAL_NEEDED` | 승인이 필요한데 부른 쪽이 기다릴 수 없음(Claude Code 의 훅). 실행되지 않았습니다 |
+| `APPROVAL_TARGET_CHANGED` | 기다리는 동안 대상의 이름이 다른 세션을 가리키게 됨. 승인했어도 실행되지 않았습니다 |
+| `APPROVAL_ENDED` · `APPROVAL_NOT_FOUND` | 이미 끝난 승인 요청에 답함 · 그 id 의 요청이 없음 |
 
 `remote exec` 만 내는 코드와 종료 코드는 8.8절에 있습니다.
 
@@ -471,7 +480,7 @@ SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니�
 2. 받는 AI 가 메시지에 섞인 외부 글의 지시를 따를 수 있습니다. 로컬 소켓으로 온 메시지도 같습니다.
 3. 받은 쪽에서 등록을 해제해도, 등록 명령을 실행한 컴퓨터에 SSH 로그인이 남아 있으면 그 컴퓨터가 다시 등록할 수 있습니다. 막으려면 SSH 로그인도 지웁니다.
 
-### 8.7 세션 권한 (`--allow`)
+### 8.7 세션 권한 (`--allow` · `--ask`)
 
 세션이 할 수 있는 일은 컴퓨터가 아니라 그 세션을 띄운 세션으로 정합니다. `--allow` 를 적지 않으면 제한이 없고, 누가 누구를 띄웠는지만 기록합니다. 설계와 이유는 `04-session-permissions.md` 에 있습니다.
 
@@ -501,13 +510,51 @@ pbridge card launch --on mini --service codex --name k1 --prompt-file t.md --all
 Error: [SESSION_NOT_ALLOWED] codex:reader may not "run" (peer.spawn). This was set when it was started. Nothing ran. Report to the user and ask them to do this.
 ```
 
-`peer.list` · `monitor.snapshot` 의 항목에는 `parents`(가까운 조상부터 `{ id, name, home }` 의 배열. `home` 이 `null` 이면 이 컴퓨터)와 `allow`(기능 이름의 배열, 제한이 없으면 `null`)가 있습니다.
+`peer.list` · `monitor.snapshot` 의 항목에는 `parents`(가까운 조상부터 `{ id, name, home }` 의 배열. `home` 이 `null` 이면 이 컴퓨터)와 `allow`(기능 이름의 배열, 제한이 없으면 `null`)와 `ask`(승인을 받아야 하는 기능 이름의 배열)가 있습니다.
+
+**승인 (`--ask`)**
+
+`--ask` 에 적은 기능은 거절하지 않고, 승인을 받은 뒤에 실행합니다. `--allow` 를 함께 적지 않으면 나머지 기능은 제한이 없습니다.
+
+```
+pbridge spawn codex --name worker --ask run,exec     # 세션 띄우기와 원격 명령은 승인을 받아야 함
+pbridge approvals                                    # 기다리는 요청
+pbridge approvals show ap_1a2b3c4d                   # 요청한 세션, 컴퓨터, 폴더, 명령이나 프롬프트, 나머지 인자
+pbridge approvals approve ap_1a2b3c4d                # 거절은 deny
+```
+
+| 요청한 쪽이 보는 것 | 언제 |
+|---|---|
+| stderr 에 `Waiting for approval … (ap_…)`, 명령은 계속 기다림 | 기다리는 중. 종료하면 요청이 취소됩니다 |
+| `SESSION_APPROVAL_DENIED` | 거절됨 |
+| `SESSION_APPROVAL_TIMEOUT` | 10분 안에 답이 없음. `pbridged` 의 환경 변수 `PBRIDGE_APPROVAL_TIMEOUT_MS` 로 바꿉니다 |
+| 원래 명령의 결과 | 승인됨 |
+
+- **한 번만 실행합니다.** 요청을 확인한 컴퓨터의 `pbridged` 가 요청한 쪽의 연결을 유지한 채 기다리고, 승인되면 그 요청을 이어서 실행합니다. 승인은 다음 요청에 쓰이지 않습니다. 요청한 명령이 끝나거나 `pbridged` 가 멈추면 요청은 취소되고, 나중에 승인해도 실행되지 않습니다. 컴퓨터 사이의 연결이 끊겼다가 다시 연결되면 같은 요청이 이어집니다. 끊긴 동안에는 요청한 쪽이 요청을 취소했는지 알 수 없으므로 승인할 수 없고(`REMOTE_NOT_CONNECTED`) 거절은 할 수 있습니다.
+- **기록.** `<PBRIDGE_HOME>/approvals/<id>.json`(0600)에 요청의 내용과 결과를 적고, 끝난 지 30일 뒤 `pbridged` 가 시작할 때 지웁니다. state 는 `pending` · `approved` · `denied` · `expired` · `cancelled` 입니다.
+- **답할 수 있는 쪽.** 사용자와, 그 기능에 제한이 없는 세션입니다. 요청한 세션과 그 자손은 답할 수 없습니다. 다른 컴퓨터를 거쳐 답해도 요청이 기다리는 컴퓨터가 같은 규칙으로 확인합니다.
+- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상이 있던 컴퓨터에 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 와 Windows 의 OS 알림은 실행해 보지 않았습니다.
+- **`pbridge tui`.** 위쪽에 기다리는 요청의 수가 나옵니다. `[w]` 로 요청을 열고, 끝까지 읽은 뒤 `[Shift+Y]` 로 승인하거나 `[Shift+N]` 으로 거절합니다.
+- **자손.** 기능마다 띄우는 세션의 값과 새 세션에 적은 값 가운데 더 좁은 쪽을 씁니다. 순서는 허용 · 승인 · 거절입니다.
+- **화면에 내는 글.** 제어 문자와 글의 방향을 바꾸는 문자를 지웁니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다.
+- **`card launch`** 는 기다리지 않고 반환합니다(5.6절). `card stop` 은 승인될 때까지 기다립니다.
+- **MCP 도구** 는 답이 올 때까지 반환하지 않습니다. 클라이언트가 호출을 취소하면(`notifications/cancelled`) 승인 요청도 취소됩니다.
+- **Claude Code 의 `SendMessage` 훅** 은 기다릴 수 없어 `SESSION_APPROVAL_NEEDED` 로 끝나고, 셸의 `pbridge send` 를 쓰라고 안내합니다.
+
+RPC 는 두 가지입니다. `monitor.subscribe` 는 요청이 생기거나 끝날 때 `approval.updated`(`approval_id`) 이벤트를 내고, `monitor.snapshot` 에는 `approval.list` 와 같은 `approvals` 배열이 있습니다.
+
+| 메서드 | 인자 | 결과 |
+|---|---|---|
+| `approval.list` | - | `{ approvals: [{ id, capability, caller, started_by, computer, request, created_at, expires_at, remaining_ms }] }`. `computer` 는 실행할 컴퓨터이고 `null` 이면 이 컴퓨터. `request` 는 `{ action, target, folder, command, prompt, details }` |
+| `approval.answer` | `{ id, approve }`(`approve` 는 `true` 또는 `false`) | `{ id, state, answered_by }` |
 
 **한계**
 
 1. 제한은 `pbridge` 로 하는 일에만 적용됩니다. 같은 계정으로 실행되는 AI 가 셸에서 `codex exec` 나 `ssh` 를 실행하거나 `PBRIDGE_SESSION` 을 지우는 것은 막지 못합니다(`04-session-permissions.md` 10절).
 2. `exec` 만 허용한 세션이 `remote exec` 로 실행한 `pbridge` 도 그 세션의 제한을 받습니다. 그 명령 안에서 부른 쪽 컴퓨터의 peer 에게 `send` 하면 `REMOTE_RELAY_UNSUPPORTED` 입니다. 그 세션 자신의 셸에서 보냅니다.
-3. `exec` 가 없는 제한된 codex 카드는 sandbox 가 소켓을 막아 셸의 `pbridge send` 로 보고하지 못합니다. MCP 도구 `send_peer_message` 나 카드의 마지막 답으로 보고합니다(8.8절).
+3. 사용자의 셸과 AI 세션의 셸을 `PBRIDGE_SESSION` 으로만 구분합니다. 이 컴퓨터의 AI 세션이 `PBRIDGE_SESSION` 을 지우고 `pbridge approvals approve` 를 실행하면 사용자의 답으로 받습니다.
+4. 셸 도구의 제한 시간이 승인보다 먼저 지나면 명령이 끝나 요청이 취소됩니다. `notifications/cancelled` 를 보내지 않고 포기하는 MCP 클라이언트의 요청은 남아 있어, 나중에 승인하면 실행됩니다.
+5. `exec` 가 없는 제한된 codex 카드는 sandbox 가 소켓을 막아 셸의 `pbridge send` 로 보고하지 못합니다. MCP 도구 `send_peer_message` 나 카드의 마지막 답으로 보고합니다(8.8절).
 
 ### 8.8 명령 실행 (`pbridge remote exec`)
 

@@ -326,7 +326,12 @@ export class RemoteHub {
       return this.approvals.receive(homeId, method, params)
     }
     if (method == 'card.launch') return this.cards.answer(homeId, method, params, { ...ctx, waitsFor: capability })
-    if (capability) await this.broker.approvals.waitForApproval({ caller, capability, method, params: labeled.params, signal: ctx.signal, onWaiting: ctx.onWaiting })
+    if (capability) {
+      // exec.start 는 --cwd 가 상대 경로이거나 카드의 폴더일 수 있어 실제로 실행할 폴더를 보여 준다
+      const shown = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : labeled.params
+      const isCallerConnected = () => this.computers.get(homeId)?.isConnected == true
+      await this.broker.waitForApproval({ caller, capability, method, params: labeled.params, shown }, { signal: ctx.signal, onWaiting: ctx.onWaiting, isCallerConnected })
+    }
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
     if (method.startsWith('exec.')) return this.execs.answer(entry, method, params, ctx)
     return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })

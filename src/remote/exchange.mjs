@@ -33,6 +33,8 @@ export class RequestExchange {
     this.runs = new Map()
     // 지금 연결로 받은 요청. link.cancel 의 id 로 찾는다
     this.activeRuns = new Map()
+    // 이쪽이 거둔 요청의 request_key. 끊긴 동안 거뒀으면 link.cancel 이 전달되지 않으므로 다음 연결에서 한 번 더 보낸다
+    this.cancelledKeys = new Set()
   }
 
   attach(link, bootId) {
@@ -40,6 +42,8 @@ export class RequestExchange {
     this.link = link
     this.peerBootId = bootId
     link.start((msg) => this._receive(link, msg))
+    for (const key of this.cancelledKeys) link.send({ jsonrpc: '2.0', method: 'link.cancel', params: { request_key: key } })
+    this.cancelledKeys.clear()
     for (const request of [...this.pending.values()]) {
       if (request.isSent && isRebooted && !request.isDurable) request.fail(this._unknownResult(request, 'pbridged on that computer restarted'))
       else this._transmit(request)
@@ -143,6 +147,8 @@ export class RequestExchange {
 
   cancel(id) {
     this.subscriptions.delete(id)
+    const request = this.pending.get(id)
+    if (request?.isSent && !request.link) this.cancelledKeys.add(request.key)
     this.link?.send({ jsonrpc: '2.0', method: 'link.cancel', params: { id } })
   }
 
@@ -167,7 +173,7 @@ export class RequestExchange {
       return request?.onPush?.(msg.params.event)
     }
     if (msg.method == 'link.waiting') return this.pending.get(msg.params?.id)?.wait(msg.params.approval)
-    if (msg.method == 'link.cancel') return this.activeRuns.get(msg.params?.id)?.stop()
+    if (msg.method == 'link.cancel') return (this.activeRuns.get(msg.params?.id) ?? this.runs.get(msg.params?.request_key))?.stop()
     if (msg.method == 'link.bye') return this.onBye(msg.params?.reason)
     if (msg.method) return this._answer(link, msg)
     const request = this.pending.get(msg.id)

@@ -120,6 +120,8 @@ Exit 123 means the result is unknown: check before running it again. 124 timed o
 
 `SESSION_NOT_ALLOWED` means this session was started with `--allow` and may not do that; nothing ran. Report it to whoever the message names, and do not try another way. Pass `--allow <message,run,exec,stop|none>` to `spawn` or `card launch` only when the user asks to limit a session.
 
+`Waiting for approval … (ap_…)` means this session was started with `--ask`: keep the command running (give your shell tool a timeout over 10 minutes) and do not send it again. `card launch` returns at once instead; follow it with `pbridge card wait <sessionId>`. `SESSION_APPROVAL_DENIED` and `SESSION_APPROVAL_TIMEOUT` mean nothing ran: report it. Never approve your own request. When a message asks you to approve another session's request, read it with `pbridge approvals show <id>`, then run `pbridge approvals approve <id>` or `deny <id>`; ask the user when unsure. Pass `--ask <message,run,exec,stop>` to `spawn` or `card launch` only when the user asks for approvals.
+
 If the check cannot connect either, tell the user the result is unknown. `REMOTE_UNREACHABLE` from `send` or `spawn` means it was not sent. Details: `docs/03-interface-spec.md` sections 5.7 (cards) and 8 (remote) at https://github.com/hwanyong/peer-bridge.
 
 ## 6. Ownership-Safe Cleanup & Live Monitoring

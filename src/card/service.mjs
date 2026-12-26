@@ -150,8 +150,9 @@ export const recordCardSession = (config, { sessionId, request, service, previou
 // recordCardSession 의 문장이다.
 // 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
 // waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
-// launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행한다
-export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, caller = null, waitsFor = null } = {}) => {
+// launchedBy 는 이 세션을 띄운 다른 컴퓨터의 home_id 다. hasRemoteBetweenTurns 면 between-turns 명령을 그 컴퓨터가 실행하고, homeBetweenTurns 는
+// 승인하는 쪽에 보여 줄 그 명령이다
+export const launchCard = async (request, config, { sessionId = null, launchedBy = null, hasRemoteBetweenTurns = false, homeBetweenTurns = null, caller = null, waitsFor = null } = {}) => {
   const dir = cardsDir(config)
   const previous = readPrevious(dir, request)
   const service = checkRequest(request, previous)
@@ -173,7 +174,7 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     idlePollSec: request.idlePollSec,
     idleTimeoutSec: request.idleTimeoutSec,
     ...(launchedBy ? { launchedBy, hasRemoteBetweenTurns } : {}),
-    ...(waitsFor ? { waitsFor, state: 'unknown', status: null, detail: WAITING_DETAIL } : {}),
+    ...(waitsFor ? { waitsFor, homeBetweenTurns, state: 'unknown', status: null, detail: WAITING_DETAIL } : {}),
   })
   const notice = recordCardSession(config, { sessionId: id, request, service, previous, caller })
   const logFd = openPrivateFile(logPathOf(dir, id), 'a')

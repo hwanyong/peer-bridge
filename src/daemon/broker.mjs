@@ -464,7 +464,16 @@ export class PeerBroker extends EventEmitter {
   // (daemon/approvals.mjs)
   authorize(caller, method, params, ctx) {
     const capability = assertSessionAllowed(caller, method, params, () => this.readTargets(caller, method, params))
-    return capability && this.approvals.waitForApproval({ caller, capability, method, params, ...ctx })
+    return capability && this.waitForApproval({ caller, capability, method, params }, ctx)
+  }
+
+  // 승인한 뒤에 그 요청의 대상을 다시 찾는다. 기다리는 동안 같은 이름의 다른 세션으로 바뀌었으면 승인한 것과 다른 세션이므로 실행하지 않는다.
+  // shown 은 승인하는 쪽에 보여 줄 인자다. 없으면 params 다
+  async waitForApproval({ caller, capability, method, params, shown = params }, ctx) {
+    const readIds = () => JSON.stringify(this.readTargets(caller, method, params).map(({ ids }) => ids ?? null))
+    const ids = readIds()
+    await this.approvals.waitForApproval({ caller, capability, method, params: shown, ...ctx })
+    if (readIds() != ids) throw new RpcError('APPROVAL_TARGET_CHANGED', 'The session this request names changed while it waited for approval. Nothing ran. Send it again.')
   }
 
   // 이미 있는 peer 의 행을 다시 쓰는 spawn(replace · session_id)은 그 peer 의 조상과 제한도 바꾼다. 그래서 그 peer 를 중지할 수 있는
@@ -498,6 +507,8 @@ export class PeerBroker extends EventEmitter {
       profile: card.profile,
       resume: card.resumedFrom,
       betweenTurns: card.betweenTurns,
+      // 이 카드를 띄운 다른 컴퓨터에서 턴마다 실행하는 명령
+      ...(card.homeBetweenTurns ? { [`betweenTurns on ${this.remote.nameOf(card.launchedBy)}`]: card.homeBetweenTurns } : {}),
       env: Object.fromEntries(envNames.map((name) => [name, null])),
     }
     await this.approvals.waitForApproval({ caller: { ...caller, parents }, capability: card.waitsFor, method: 'card.launch', params, signal, onWaiting, timeoutMs })

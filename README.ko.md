@@ -347,6 +347,7 @@ pbridge spawn cc --name code-reviewer --no-mcp --mode headless
 pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <파일>
 pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <규칙>(CLI · RPC 만, MCP 는 받지 않음)
 pbridge spawn codex --name reader --allow message,run   # 이 세션과 이 세션이 띄운 세션이 pbridge 로 할 수 있는 일을 제한: message, run, exec, stop, none(기본값은 제한 없음, card launch 도 같음)
+pbridge spawn codex --name worker --ask run,exec   # 이 기능은 요청마다 승인을 받은 뒤 실행: pbridge approvals 또는 pbridge tui 의 [w]
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge spawn codex --name omlx-tester --profile ccswitch-omlx   # codex exec -p ccswitch-omlx($CODEX_HOME/ccswitch-omlx.config.toml), resume 턴에도 넘김
 pbridge spawn codex --name deep-reviewer --effort high   # codex -c model_reasoning_effort=high(agy · cc 는 --effort high)

@@ -90,7 +90,7 @@
 | `monitor.snapshot` 의 `parents` · `allow` | 조직도와 제한 | `normalizeBrokerPeer`(`src/runtime/host-discovery.mjs`)가 정한 항목만 내므로 `spawned_by` 도 나오지 않음. k14 는 `peer.list` 에만 더하는 계획임 | k14 |
 | `monitor.snapshot` 의 `open_command` | 「터미널에서 열기」 의 명령. 이 컴퓨터가 연결을 거는 상대의 세션이면 `ssh -t` 를 붙인 명령 | `src/tui/viewer.mjs` 가 TUI 안에서 만듦. 데몬의 응답에는 외부 도구가 등록한 값만 있음 | k18 |
 | `daemon.status` 의 `version` | 실행 중인 `pbridged` 의 판. 설치한 판과 다르면 다시 시작하도록 안내 | 있음. 연결 형식 `link_version` 도 있음 | k17 |
-| `approval.list` · `approval.answer` 와 이벤트 | 승인 요청 목록, 답하기 | 없음. 이름은 k11 이 정함 | k11 |
+| `approval.list` · `approval.answer` 와 `approval.updated` 이벤트 | 승인 요청 목록, 답하기 | 있음(`03-interface-spec.md` 8.7절). 다른 컴퓨터가 이 컴퓨터에 알린 요청도 `computer` 와 함께 나옴. `monitor.snapshot` 의 `approvals` 도 같은 값임 | k11 |
 | `pbridge usage --json` | AI 사용량(3.3) | `agy` 만 `pbridge doctor` 로 읽을 수 있음 | k18 |
 | 연결 도우미 명령의 `--json` | 단계 이름 · 상태 · 원인 코드 · 다음 행동 | 있음. `pbridge remote find` · `pbridge remote setup`(`03-interface-spec.md` 8.9절). AI 확인은 등록 뒤에 함 | k17 |
 
@@ -111,7 +111,7 @@
 1. 소켓에 연결해 `daemon.ping` 으로 `protocol_version` 을 확인합니다.
 2. 연결 하나를 열어 `monitor.subscribe` 를 부르고 닫지 않습니다. 응답의 `snapshot` 이 첫 화면입니다. 인자는 `include_host: false` 입니다.
 3. `connected` 인 컴퓨터마다 연결을 하나 더 열어 `remote.call` 로 상대의 `monitor.subscribe` 를 부릅니다.
-4. 이벤트에는 바뀐 값이 없고 `peer_id` 만 있습니다. 0.3초 동안 온 이벤트를 모아 `monitor.snapshot` 을 한 번 부릅니다.
+4. 이벤트에는 바뀐 값이 없고 `peer_id`(승인 요청은 `approval_id`)만 있습니다. 0.3초 동안 온 이벤트를 모아 `monitor.snapshot` 을 한 번 부릅니다.
 5. 사용자가 직접 연 세션은 `include_host: true` 일 때만 나오고, 이벤트도 없습니다. 이 조회는 34개 세션이 있는 이 Mac 에서 2.9 ~ 4.2초 걸렸습니다(`pbridge tui --once --json` 세 번, Node.js 시작 시간 포함). 그래서 패널이 열려 있는 동안에만 10초마다 부릅니다.
 6. 연결이 닫히면 「멈춤」 으로 바꾸고 1초부터 두 배씩, 최대 10초 간격으로 다시 연결합니다. 앱이 `pbridged` 를 저절로 띄우지는 않습니다.
 

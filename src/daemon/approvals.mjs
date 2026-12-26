@@ -26,7 +26,7 @@ export class Approvals {
   constructor({ broker, config }) {
     this.broker = broker
     this.config = config
-    // 기다리는 요청. id → { record, finish(state, answeredBy) }
+    // 기다리는 요청. id → { record, finish(state, answeredBy), isCallerConnected() }
     this.pending = new Map()
     this.isStopped = false
     cleanApprovals(config)
@@ -38,9 +38,10 @@ export class Approvals {
     for (const { finish } of [...this.pending.values()]) finish('cancelled')
   }
 
-  // 승인될 때까지 기다린다. 거절 · 시간 초과 · 취소면 RpcError 다. signal 은 요청한 쪽의 연결이 닫히면 abort 된다. onWaiting 은 기다리기
+  // 승인될 때까지 기다린다. 거절 · 시간 초과 · 취소면 RpcError 다. signal 은 요청한 쪽의 연결이 닫히면 abort 된다. isCallerConnected 는 다른
+  // 컴퓨터에서 온 요청이면 그 컴퓨터와 연결되어 있는지 알려 주는 함수다. onWaiting 은 기다리기
   // 시작할 때 { id, computer, remaining_ms } 로 한 번 불린다
-  async waitForApproval({ caller, capability, method, params, signal = null, onWaiting = null, timeoutMs = Infinity }) {
+  async waitForApproval({ caller, capability, method, params, signal = null, onWaiting = null, isCallerConnected = () => true, timeoutMs = Infinity }) {
     if (signal?.aborted) throw new RpcError('ABORTED', 'The caller is gone')
     if (this.isStopped) throw new RpcError('SESSION_APPROVAL_CANCELLED', 'pbridged is stopping. Nothing ran.')
     const waitMs = Math.max(1, Math.min(timeoutMs, this.config.approvalTimeoutMs))
@@ -57,7 +58,7 @@ export class Approvals {
       endedAt: null,
       answeredBy: null,
     })
-    const answered = this._waitForAnswer(record, waitMs, signal)
+    const answered = this._waitForAnswer(record, { waitMs, signal, isCallerConnected })
     onWaiting?.({ id: record.id, computer: null, remaining_ms: waitMs })
     this._changed(record.id)
     this._notify(record)
@@ -70,7 +71,7 @@ export class Approvals {
     return session ? { ...request, target: `${session.name} (${request.target})` } : request
   }
 
-  _waitForAnswer(record, waitMs, signal) {
+  _waitForAnswer(record, { waitMs, signal, isCallerConnected }) {
     return new Promise((resolve, reject) => {
       const save = (state, answeredBy) => {
         try {
@@ -95,7 +96,7 @@ export class Approvals {
       const cancel = () => finish('cancelled')
       const timer = setTimeout(() => finish('expired'), waitMs)
       signal?.addEventListener('abort', cancel, { once: true })
-      this.pending.set(record.id, { record, finish })
+      this.pending.set(record.id, { record, finish, isCallerConnected })
     })
   }
 
@@ -134,6 +135,10 @@ export class Approvals {
       const { capability } = entry.record
       if (caller && levelOf(caller, capability) != 'allow') {
         throw new RpcError('SESSION_NOT_ALLOWED', `${caller.name} may not answer this request: it may not "${capability}" itself. Ask the user or the session that started you.`)
+      }
+      // 끊긴 동안 요청한 쪽이 요청을 거뒀을 수 있고, 그것은 다시 연결되어야 알 수 있다(remote/exchange.mjs 의 cancel)
+      if (approve && !entry.isCallerConnected()) {
+        throw new RpcError('REMOTE_NOT_CONNECTED', `The computer that sent ${id} is not connected, so it may have withdrawn the request. Approve it after it reconnects.`)
       }
       const answeredBy = caller ? this.broker._callerHandle(caller) : 'user'
       entry.finish(approve ? 'approved' : 'denied', answeredBy)

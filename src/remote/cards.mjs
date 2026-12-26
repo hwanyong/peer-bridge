@@ -185,9 +185,9 @@ export class RemoteCards {
       remote: { name, homeId, cwd, confirmedAt: null, lastState: null, daemonPid: process.pid, transcript: { offset: 0, size: 0 } },
     })
     const notice = recordCardSession(this.config, { sessionId, request, service, previous, caller, home: homeId })
-    // 명령(betweenTurns)은 이쪽의 경로이므로 보내지 않고, 이쪽에서 실행한다는 것만 알린다
+    // between-turns 명령은 이쪽에서 실행한다. homeBetweenTurns 는 상대에서 승인하는 쪽에 보여 줄 값이다
     const { betweenTurns, ...sent } = request
-    const params = { sessionId, ...sent, service: previous ? null : service, cwd, hasBetweenTurns: betweenTurns != null }
+    const params = { sessionId, ...sent, service: previous ? null : service, cwd, hasBetweenTurns: betweenTurns != null, homeBetweenTurns: betweenTurns }
     this.launching.add(sessionId)
     try {
       await computer.callWithin('card.launch', params, { deadline, isDurable: true, caller: this.hub.outgoingCaller(caller) })
@@ -323,7 +323,7 @@ export class RemoteCards {
 
   // ---- 실행하는 쪽 ----
 
-  async _runLaunch(homeId, { sessionId, hasBetweenTurns, ...request }, { caller, waitsFor }) {
+  async _runLaunch(homeId, { sessionId, hasBetweenTurns, homeBetweenTurns = null, ...request }, { caller, waitsFor }) {
     if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
     // 같은 요청이 다시 왔다(응답이 전달되지 않았다)
@@ -331,7 +331,7 @@ export class RemoteCards {
     if (!isRepeated) {
       // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
       const config = getConfig({ homeDir: this.config.homeDir })
-      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, caller, waitsFor })
+      await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, homeBetweenTurns, caller, waitsFor })
     }
     await this._watch(homeId, sessionId, 0)
     return { received: true }

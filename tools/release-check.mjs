@@ -9,7 +9,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 열 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 열한 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
@@ -30,6 +30,8 @@
 // 10. pid 파일(pbridged.pid)의 pid 를 다른 프로세스가 쓰고 있어도 daemon start 가 되고, daemon stop 이 그 프로세스를 끝내지 않는다.
 //    0.11.11 까지 pid 가 살아 있는지만 보아, 컴퓨터를 다시 시작한 뒤 관계없는 프로그램을 끝냈다. 다른 PBRIDGE_HOME 의 pbridged 도 같다.
 //    macOS · Linux 에서는 SIGSTOP 으로 멈춘 실제 pbridged 를 daemon stop 이 끝내는지도 본다
+// 11. 승인 요청(docs/03-interface-spec.md 8.7절). --ask 세션의 spawn 과 card launch 는 승인되기 전에 실행되지 않고, 자기 요청을 승인할 수
+//    없고, 거절되면 실행되지 않고, 승인되면 한 번 실행된다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -171,6 +173,8 @@ const env = {
   PBRIDGE_CLAUDE_BIN: standIn('claude'),
   PBRIDGE_CODEX_BIN: standIn('codex'),
   PBRIDGE_WT_BIN: wtStandIn(),
+  // 승인 요청의 OS 알림을 이 컴퓨터의 화면에 내지 않는다
+  PBRIDGE_NOTICES: '0',
 }
 // Claude Code 세션 안에서 돌려도 그 세션의 peer 로 등록되지 않게 한다
 delete env.CLAUDE_CODE_SESSION_ID
@@ -493,6 +497,63 @@ const checkSessionPermissions = () => {
   for (const peer of [other, free, unknown, limited]) pbridge(['close', peer.peer_id])
 }
 
+const checkApprovals = async () => {
+  const asker = parsedJson(pbridge(['spawn', 'codex', '--name', 'rc-asker', '--cwd', proj, '--ask', 'run', '--json']).stdout)?.peer
+  const askerEnv = { ...env, PBRIDGE_SESSION: asker.peer_id }
+  const waitRequest = async () => {
+    const deadline = Date.now() + ARGV_WAIT_MS
+    while (Date.now() < deadline) {
+      const [approval] = parsedJson(pbridge(['approvals', '--json']).stdout)?.approvals ?? []
+      if (approval) return approval.id
+      await sleep(100)
+    }
+    return null
+  }
+  const answer = (verb, id, options = env) => run(['approvals', verb, id], { env: options, cwd: proj, encoding: 'utf8', timeout: 120_000 })
+  const countOf = (name) => parsedJson(pbridge(['peers', '--all', '--offline', '--json']).stdout).peers.filter((peer) => peer.name == name).length
+
+  // 승인을 기다리는 동안 이 검사가 답해야 하므로 spawnSync 로 실행하지 않는다
+  const spawnWaiting = async (name, verb) => {
+    const target = resolveSpawnTarget(pbridgeBin, ['spawn', 'codex', '--name', name, '--cwd', proj])
+    const child = spawn(target.command, target.args, { env: askerEnv, cwd: proj, stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    const exited = new Promise((resolve) => child.on('close', resolve))
+    const id = await waitRequest()
+    const before = countOf(name)
+    const own = answer('approve', id, askerEnv)
+    const first = answer(verb, id)
+    const status = await exited
+    const second = answer('approve', id)
+    return { status, stderr, before, own, first, second, after: countOf(name) }
+  }
+  const isGuarded = ({ before, own, first, second }) =>
+    before == 0 && own.stderr.includes('SESSION_NOT_ALLOWED') && first.status == 0 && second.stderr.includes('APPROVAL_ENDED')
+  const detailOf = ({ status, before, after, stderr }) => `종료 코드 ${status} · 답하기 전 ${before}개 · 뒤 ${after}개 · ${stderr.trim().split('\n').at(-1)}`
+  const denied = await spawnWaiting('rc-denied', 'deny')
+  report('--ask run 세션의 spawn 이 거절되면 실행되지 않는다', isGuarded(denied) && denied.status == 1 && denied.after == 0 && denied.stderr.includes('SESSION_APPROVAL_DENIED'), detailOf(denied))
+  const approved = await spawnWaiting('rc-approved', 'approve')
+  report('--ask run 세션의 spawn 이 승인되면 한 번 실행된다', isGuarded(approved) && approved.status == 0 && approved.after == 1, detailOf(approved))
+
+  const launchCard = async (name, verb) => {
+    const args = ['card', 'launch', '--service', 'codex', '--name', name, '--prompt-file', path.join(root, 'prompt.md'), '--cwd', proj, '--json']
+    const from = readArgv().length
+    const launched = parsedJson(run(args, { env: askerEnv, cwd: proj, encoding: 'utf8', timeout: 120_000 }).stdout)
+    const id = await waitRequest()
+    const waiting = parsedJson(pbridge(['cards', '--json']).stdout).find((card) => card.sessionId == launched?.sessionId)
+    const ranEarly = readArgv().length - from
+    answer(verb, id)
+    const ended = parsedJson(pbridge(['card', 'wait', launched.sessionId, '--timeout', '30', '--json']).stdout)
+    return { confirmed: launched.confirmed, waiting: waiting?.detail, ranEarly, ended, runs: readArgv().length - from }
+  }
+  for (const [verb, runs] of [['deny', 0], ['approve', 1]]) {
+    const { confirmed, waiting, ranEarly, ended, runs: ran } = await launchCard(`rc-card-${verb}`, verb)
+    const ok = confirmed == false && waiting == 'waiting_for_approval' && ranEarly == 0 && ran == runs && (verb == 'approve' || ended.detail == 'approval_denied')
+    report(`--ask run 세션의 card launch 를 ${verb} 하면 서비스를 ${runs}번 실행한다`, ok, `기다릴 때 ${waiting} · 끝 ${ended.state} ${ended.detail ?? '-'} · 실행 ${ran}번`)
+  }
+  pbridge(['close', asker.peer_id])
+}
+
 // claude 대역 프로세스를 --settings 와 함께 띄우고 그 pid 의 세션 파일을 Claude 폴더에 쓴다. provider 는 프로필 파일 이름이다
 const checkClaudeProvider = async () => {
   const pidFile = path.join(root, 'fake-claude.pid')
@@ -628,6 +689,7 @@ const main = async () => {
   await checkDaemonPid()
   checkEnvJson()
   checkSessionPermissions()
+  await checkApprovals()
   await checkClaudeProvider()
 }
 

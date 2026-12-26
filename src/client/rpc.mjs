@@ -21,8 +21,12 @@ const encodeRequest = (id, method, params) => {
   return encodeFrame({ jsonrpc: '2.0', id, method, params, ...(session ? { session } : {}) })
 }
 
-// pbridged 가 이 요청의 승인을 기다리기 시작했다(daemon/approvals.mjs). computer 는 기다리는 컴퓨터이고 null 이면 이 컴퓨터다
+// pbridged 가 이 요청의 승인을 기다리기 시작했다(daemon/approvals.mjs). computer 는 기다리는 컴퓨터이고 null 이면 이 컴퓨터다.
+// 다른 컴퓨터와 다시 연결되면 같은 승인 요청을 한 번 더 알려 오므로 한 번만 적는다
+const reportedIds = new Set()
 export const reportWaiting = ({ id, computer, remaining_ms: remainingMs }) => {
+  if (reportedIds.has(id)) return
+  reportedIds.add(id)
   const until = new Date(Date.now() + remainingMs).toLocaleTimeString([], { hour12: false })
   process.stderr.write(`Waiting for approval${computer ? ` on ${computer}` : ''} until ${until} (${id}). Stopping this command withdraws the request.\n`)
 }
@@ -56,14 +60,10 @@ export function callRpc(method, params = {}, options = {}) {
         : null;
     let timer = startTimer(0);
 
-    let reportedId = null;
     const onWaiting = (approval) => {
       if (options.canWait == false) return finish(new RpcError('SESSION_APPROVAL_NEEDED', `"${method}" needs approval, and this command cannot wait for it. Nothing ran.`))
       clearTimeout(timer);
       timer = startTimer(approval.remaining_ms);
-      // 다른 컴퓨터와 다시 연결되면 같은 승인 요청을 한 번 더 알려 온다
-      if (approval.id == reportedId) return;
-      reportedId = approval.id;
       (options.onWaiting ?? reportWaiting)(approval, () => finish(new RpcError('ABORTED', `"${method}" was withdrawn while it waited for approval. Nothing ran.`)));
     };
 
