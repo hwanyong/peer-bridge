@@ -174,13 +174,17 @@ const assignAgyModels = (groups, models) => {
   return { byGroup, ungrouped }
 }
 
-// agy usage --json 의 command.data.groups[].buckets[]: 꺼지지 않은 버킷의 remaining_fraction 이 0 이면 그 그룹은 막혔다.
+// remaining_fraction 이 0 이 되기 전에도 agy 는 요청을 거절한다: 2026-12-26 agy 1.6.4 는 0.00006286666757659987 에서 429 를 냈다.
+// 같은 날 gemini-4-carbon-high 카드들은 5시간 한도의 97.7% 를 세션 시간의 합 약 3000초에 썼다. 1% 는 카드 하나의 약 30초 분량이라 작업을 마치지 못한다.
+const AGY_MIN_REMAINING_FRACTION = 0.01
+
+// agy usage --json 의 command.data.groups[].buckets[]: 꺼지지 않은 버킷의 remaining_fraction 이 AGY_MIN_REMAINING_FRACTION 보다 작으면 그 그룹은 막혔다.
 // models 는 그 그룹의 모델 id 이고, agy models 가 실패하면 null 이다.
 const agyGroups = (usage, modelList) => {
   const groups = usage?.command?.data?.groups || []
   const { byGroup, ungrouped } = assignAgyModels(groups, modelList || [])
   const list = groups.map((group, index) => {
-    const exhausted = (group.buckets || []).filter((b) => !b.disabled && Number(b.remaining_fraction) <= 0)
+    const exhausted = (group.buckets || []).filter((b) => !b.disabled && Number(b.remaining_fraction) < AGY_MIN_REMAINING_FRACTION)
     return {
       name: group.name,
       blocked: exhausted.length > 0,

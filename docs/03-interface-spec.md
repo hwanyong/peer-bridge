@@ -347,7 +347,7 @@ pbridge card launch --resume <id> --name k12 --json
   | runtime | 읽는 것 | `blocked` 가 되는 경우 |
   |---|---|---|
   | `cc` | 아래 다섯 곳의 `ANTHROPIC_BASE_URL` 가운데 먼저 나온 값(`effective`)에 보낸 `GET <base>/v1/models`(인증 헤더 없음). 값이 없으면 `claude auth status --json` 의 `loggedIn` · `authMethod` | `--settings` 파일을 읽을 수 없거나 JSON 이 아님(`config`). `effective` 값이 http · https URL 이 아님(`config`). 엔드포인트가 응답하지 않음(`network`). 값이 없는데 로그인 안 됨(`auth`) |
-  | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]`, `agy models` 의 모델 id | 모든 모델 그룹에 `remaining_fraction` 0 인 버킷이 있음(`quota`). 일부 그룹만이면 `warn` |
+  | `agy` | `agy usage --json` 의 `command.data.groups[].buckets[]`, `agy models` 의 모델 id | 모든 모델 그룹에 `remaining_fraction` 이 0.01(1%)보다 작은 버킷이 있음(`quota`). `disabled` 인 버킷은 세지 않는다. 일부 그룹만이면 `warn`. agy 는 0 이 되기 전에도 요청을 거절한다(agy 1.6.4 는 0.00006 에서 429) |
   | `codex` | `codex doctor --json`(`--provider` 를 주면 `-c model_provider=<id>` 를 붙인다)의 `status: "fail"` 검사. `codex doctor` 는 `-p` 를 거절하므로(codex-cli 0.177.4) doctor 는 `--profile` 을 받지 않는다 | 실패한 검사가 있음. 이유는 검사 id 앞부분(`network` · `auth`, 그 밖은 `config`) |
 
   - **cc 의 다섯 곳.** 앞의 값이 뒤의 값을 가립니다: ① `--settings` 파일의 `env.ANTHROPIC_BASE_URL` ② `<cwd>/.claude/settings.local.json` ③ `<cwd>/.claude/settings.json` ④ `~/.claude/settings.json`(`PBRIDGE_CLAUDE_DIR` 를 따른다) ⑤ `pbridge doctor` 프로세스의 env. 이 순서는 2026-12-15 Claude Code 2.1.346 의 `claude -p` 가 요청을 보낸 엔드포인트로 쟀고, 다섯 곳의 조합 일곱 가지에서 doctor 의 `effective` 와 일치했습니다. 하위 폴더에서 시작한 세션은 상위 폴더의 `.claude/` 를 git 루트여도 읽지 않았습니다. managed settings 는 읽지 않습니다.
