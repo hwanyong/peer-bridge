@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { runCli } from '../src/cli/main.mjs';
+import { forgetSshdStdio } from '../src/runtime/session-env.mjs';
+
+forgetSshdStdio();
 
 // 앞서 쓴 출력이 다 나간 뒤에 불리는 빈 쓰기의 콜백을 기다린다. macOS 에서 파이프로 이어진 stdout · stderr 는 쓰기가
 // 비동기라, 바로 process.exit 하면 아직 쓰지 못한 출력이 버려진다(spawnSync 로 받은 --json 출력이 65,536 B 에서 잘렸다).

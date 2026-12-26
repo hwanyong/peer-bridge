@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { startMcpServer } from '../src/mcp/server.mjs';
+import { forgetSshdStdio } from '../src/runtime/session-env.mjs';
+
+forgetSshdStdio();
 
 function parseFlags(argv) {
   const flags = {};

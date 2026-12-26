@@ -23,3 +23,11 @@ export const inheritedEnv = (env = process.env) => {
   for (const key of SESSION_ENV_KEYS) delete copy[key]
   return copy
 }
+
+// Windows 의 sshd 는 자기가 띄운 프로세스에게 stdio 의 종류를 이 이름의 변수로 알린다. 그 프로세스의 자손이 실행한 ssh.exe 도 이 값을 자기 것으로
+// 읽어, 오류를 쓰다가 끝나지 않는다. pbridged 와 카드가 물려받으면 그들이 거는 ssh 가 모두 멈추므로 진입점이 자기 env 에서 지운다
+const SSHD_STDIO_KEY = /_POSIX_FD_STATE$/
+
+export const forgetSshdStdio = () => {
+  for (const key of Object.keys(process.env)) if (SSHD_STDIO_KEY.test(key)) delete process.env[key]
+}
