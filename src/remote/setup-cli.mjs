@@ -1,3 +1,4 @@
+import { showControlChars } from '../protocol.mjs'
 import { createInterface } from 'node:readline/promises'
 import { findComputers } from './find.mjs'
 import { failed } from './outcome.mjs'
@@ -49,12 +50,9 @@ const describeDetails = ({ computers = [], ais = [], ssh_error: sshError, output
   ...(sshError || output ? (sshError || output).split('\n').map((line) => `  | ${line}`) : []),
 ]
 
-// 컴퓨터 이름 · ssh 의 stderr · 상대의 출력에 든 제어 문자가 터미널을 조작하지 못하게 \x1b 같은 글자로 바꾼다
-const visible = (text) => text.replaceAll('\r\n', '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
-
 // rerunLine 은 확인할 것이 있을 때 다시 실행할 명령이다. 그 자리에서 물을 것이면 null 이다
 const textReporter = (rerunLine) => {
-  const write = (lines) => process.stdout.write(`${visible(lines.join('\n'))}\n`)
+  const write = (lines) => process.stdout.write(`${showControlChars(lines.join('\n'))}\n`)
   return {
     running: (step, message) => write([`[${STEP_LABELS[step]}] ${message}`]),
     settled: (step, { state, code, message, changed, details, next }) => {

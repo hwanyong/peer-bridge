@@ -35,6 +35,7 @@ export class RequestExchange {
     this.activeRuns = new Map()
     // 이쪽이 거둔 요청의 request_key. 끊긴 동안 거뒀으면 link.cancel 이 전달되지 않으므로 다음 연결에서 한 번 더 보낸다
     this.cancelledKeys = new Set()
+    this.isStopped = false
   }
 
   attach(link, bootId) {
@@ -75,8 +76,11 @@ export class RequestExchange {
     this.subscriptions.clear()
   }
 
-  // 받은 요청을 모두 멈춘다. activeRuns 에는 지금 연결로 받은 것만 있으므로, 끊긴 동안 승인을 기다리는 요청은 runs 에서 멈춘다
-  stopRuns() {
+  // 이쪽 pbridged 가 멈추거나 등록을 풀었다. 보낸 요청은 실패시키고 받은 요청은 모두 멈춘다. activeRuns 에는 지금 연결로 받은 것만 있으므로,
+  // 끊긴 동안 승인을 기다리는 요청은 runs 에서 멈춘다. 뒤에 온 요청을 받으면 그 제한 시간이 지날 때까지 pbridged 의 프로세스가 끝나지 않는다
+  stop() {
+    this.isStopped = true
+    this.failAll('this pbridged closed the connection')
     for (const run of this.runs.values()) {
       clearTimeout(run.keepTimer)
       run.stop()
@@ -102,6 +106,7 @@ export class RequestExchange {
   // 구독 메서드면 응답 뒤에 구독을 푸는 함수를 onSubscribed 에 넘긴다.
   // 상대에서 승인을 기다리면 그 시간만큼 제한 시간을 늘리고 onWaiting 을 부른다
   request(method, params, { timeoutMs, signal = null, onPush = null, onSubscribed = null, isDurable = false, link = null, caller = null, onWaiting = null }) {
+    if (this.isStopped) return Promise.reject(new RpcError('REMOTE_UNREACHABLE', 'This pbridged closed the connection.'))
     return new Promise((resolve, reject) => {
       const id = this.nextId++
       const finish = (settle, value) => {

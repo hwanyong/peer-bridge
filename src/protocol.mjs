@@ -235,6 +235,15 @@ export const toRpcErrorFields = (err) => {
 // Text from sessions, transcripts and peers is printed to terminals. An ESC or C1 byte in it would run as a
 // terminal control sequence (OSC 52 writes the clipboard, CSI moves the cursor), so it is removed.
 // Whitespace controls become spaces.
+// 줄바꿈 밖의 제어 문자와, 보이지 않거나 글의 방향을 바꾸는 문자(유니코드 분류 Cc · Cf · Zl · Zp)를 \x1b · \u202e 같은 글자로 바꾼다.
+// 다른 컴퓨터나 세션이 정한 글을 사용자가 보고 판단하는 자리에 쓴다. 지우면 화면의 글과 실제 값이 달라진 것을 알 수 없다.
+// U+200D 는 이모지를 잇는 데 쓰이므로 둔다
+export const showControlChars = (text) =>
+  text.replaceAll('\r\n', '\n').replace(/(?![\n\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
+    const code = char.codePointAt(0).toString(16)
+    return code.length > 2 ? `\\u${code.padStart(4, '0')}` : `\\x${code.padStart(2, '0')}`
+  })
+
 export function stripControlChars(text) {
   return String(text ?? '')
     .replace(/[\t\n\v\f\r]/g, ' ')

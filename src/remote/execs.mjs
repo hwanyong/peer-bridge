@@ -112,7 +112,7 @@ export class RemoteExecs {
       try {
         return await computer.exchange.request(method, params, { timeoutMs: ATTEMPT_MS, signal: call.signal })
       } catch (err) {
-        const isGone = err.code == 'EXEC_NOT_FOUND' || computer.isQuiet
+        const isGone = err.code == 'EXEC_NOT_FOUND' || computer.isQuiet || this.hub.isStopping
         if (!isGone && !LOST_CODES.includes(err.code)) throw err
         if (isGone || Date.now() >= deadline) throw new RpcError('REMOTE_RESULT_UNKNOWN', `Lost contact with ${computer.entry.name}: ${computer.lastError ?? err.message}`)
       }

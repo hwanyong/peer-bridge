@@ -1,4 +1,4 @@
-import { stripControlChars } from '../protocol.mjs'
+import { RpcError, showControlChars } from '../protocol.mjs'
 
 // 승인 요청이 무엇을 하려는지 적은 값(request)과, 그것을 화면과 메시지에 내는 줄.
 // request: { action, target, folder, command, prompt, details }. action 은 메서드, command 는 argv, prompt 는 AI 가 받을 글이고,
@@ -30,9 +30,7 @@ const REQUEST_IDS = ['sessionId', 'execId', 'msg_id']
 // 이보다 긴 글은 앞부분만 기록하고 남은 글자 수를 적는다
 const MAX_TEXT = 100_000
 
-// 글의 방향을 바꾸는 문자. 화면에 보이는 차례가 실제 글과 달라진다
-const BIDI_CONTROLS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
-const clean = (text) => stripControlChars(text).replace(BIDI_CONTROLS, '')
+const clean = (text) => showControlChars(text).replaceAll('\n', ' ')
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}\n(${text.length - max} more characters)` : text)
 
@@ -69,8 +67,22 @@ export const describeRequest = (method, params, peerName = null) => {
   }
 }
 
+const isText = (value) => typeof value == 'string'
+const isTextOrNull = (value) => value == null || isText(value)
+
+// 다른 컴퓨터가 보낸 승인 요청의 모양이 그쪽 pbridged 가 만드는 것과 같은지 확인한다. 다르면 목록 전체를 글로 적지 못한다
+export const assertApproval = ({ id, capability, caller, parents, request, created_at: createdAt }) => {
+  const { action, target, folder, command, prompt, details } = request ?? {}
+  const isValid = [id, capability, createdAt, action].every(isText)
+    && Array.isArray(parents) && [caller, ...parents].every((session) => isText(session?.id) && isText(session.name))
+    && [target, folder, prompt].every(isTextOrNull)
+    && (command == null || (Array.isArray(command) && command.every(isTextOrNull)))
+    && Array.isArray(details) && details.every((item) => Array.isArray(item) && item.length == 2 && isText(item[0]) && isTextOrNull(item[1]))
+  if (!isValid) throw new RpcError('INVALID_PARAMS', 'The approval request is not in a form this pbridged can show')
+}
+
 // 셸에 붙여 넣을 명령이 아니라 인자의 경계를 보여 주는 글이다
-const commandText = (argv) => argv.map((arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(' ')
+const commandText = (argv) => argv.map((arg) => (arg != null && /^[\w@%+=:,./-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(' ')
 
 // 여러 줄의 글은 줄마다 앞에 | 를 붙인다. 글 안의 줄이 아래 항목(Approve: …)처럼 보이지 않게 한다
 const blockLines = (text, max) => clip(text, max).split('\n').map((line) => `  | ${clean(line)}`)
@@ -95,7 +107,7 @@ export const requestText = (request) => requestLines(request, Infinity).join('\n
 
 // 승인 요청 하나(daemon/approvals.mjs 의 viewOf)를 여러 줄로. maxChars 는 프롬프트와 인자마다 보여 줄 글자 수다
 export const approvalLines = ({ caller, started_by: startedBy, capability, computer, request, expires_at: expiresAt }, { maxChars = Infinity } = {}) => [
-  `${clean(caller)}${startedBy ? ` (started by ${clean(startedBy)})` : ''} asks for "${capability}": ${request.action}${request.target ? ` ${clean(request.target)}` : ''}`,
+  `${clean(caller)}${startedBy ? ` (started by ${clean(startedBy)})` : ''} asks for "${clean(capability)}": ${clean(request.action)}${request.target ? ` ${clean(request.target)}` : ''}`,
   ...fieldLines('Computer', computer ?? 'this computer', maxChars),
   ...requestLines(request, maxChars),
   `Refused automatically at ${clockText(expiresAt)}`,

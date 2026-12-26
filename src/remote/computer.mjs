@@ -108,8 +108,7 @@ export class RemoteComputer {
     this.abortDial()
     this._cancelRetry()
     if (announce) this.link?.send({ jsonrpc: '2.0', method: 'link.bye', params: { reason: 'daemon_stop' } })
-    this.exchange.failAll('this pbridged closed the connection')
-    this.exchange.stopRuns()
+    this.exchange.stop()
     this.link?.close()
   }
 

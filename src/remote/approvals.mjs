@@ -1,4 +1,5 @@
 import { RpcError } from '../protocol.mjs'
+import { assertApproval } from '../session/approval-request.mjs'
 
 // 승인 요청을 컴퓨터 사이에 알린다. 요청을 기다리는 곳은 확인을 한 컴퓨터 하나이고(daemon/approvals.mjs), 조상 세션이나 사용자가 있는 컴퓨터는
 // 그 사본을 목록에 두었다가 답을 그 컴퓨터에 넘긴다. 답할 수 있는 세션인지는 기다리는 컴퓨터가 확인한다.
@@ -8,6 +9,8 @@ import { RpcError } from '../protocol.mjs'
 // 연결이 끊기면 받은 사본을 버리고, 다시 연결되면 기다리는 쪽이 다시 보낸다(target 'list')
 const NOTIFY_TIMEOUT_MS = 15_000
 const ANSWER_TIMEOUT_MS = 30_000
+// setTimeout 이 받는 가장 긴 시간
+const MAX_REMAINING_MS = 2 ** 31 - 1
 
 export class RemoteApprovals {
   constructor(hub) {
@@ -113,6 +116,8 @@ export class RemoteApprovals {
 
   async _receiveNotice(homeId, { target, session_id: sessionId, approval }) {
     const { id, capability, caller, parents, request, created_at: createdAt, remaining_ms: remainingMs } = approval
+    assertApproval(approval)
+    if (!(remainingMs <= MAX_REMAINING_MS)) throw new RpcError('INVALID_PARAMS', '"remaining_ms" is out of range')
     const known = this.received.get(id)
     if (known && known.homeId != homeId) throw new RpcError('INVALID_PARAMS', `Another computer already sent ${id}`)
     const self = this.hub.registry.selfHomeId()

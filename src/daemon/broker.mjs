@@ -317,6 +317,8 @@ export class PeerBroker extends EventEmitter {
       (params.session_id ? String(params.session_id).slice(0, 8) : makeId(runtime).slice(0, 12));
 
     const regMeta = { ...(params.metadata || {}) };
+    // spawnPeer 만 적는 값. 세션을 여는 명령의 claude --settings 가 되고, 그 파일의 훅은 명령을 실행하므로 등록하는 세션이 정하지 못하게 한다
+    delete regMeta.claude_settings;
     if (params.summary !== undefined) {
       regMeta.summary = cleanSummary(params.summary);
     } else if (regMeta.summary !== undefined) {
