@@ -301,9 +301,12 @@ export class RemoteHub {
     return result
   }
 
-  // 상대가 낸 open_command 는 상대의 터미널에서 실행할 명령이다. 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다
+  // 상대가 낸 open_command 는 상대의 터미널에서 실행할 명령이다. 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다. 배열의 이름을 적지 않고
+  // open_command 가 있는 행을 모두 바꾼다. 빠진 행의 명령은 클라이언트가 이 컴퓨터에서 실행한다.
+  // is_open_command_registered 는 상대가 낸 대로 둔다. 바꾼 명령은 상대에서 실행되고, 바꾸지 못하면 null 이라 실행할 명령이 없다
   _openableHere({ connect, platform }, snapshot) {
-    return { ...snapshot, peers: snapshot.peers.map((peer) => ({ ...peer, open_command: openThroughSsh({ argv: connect?.argv, platform, command: peer.open_command }) })) }
+    const openable = (row) => (row?.open_command == null ? row : { ...row, open_command: openThroughSsh({ argv: connect?.argv, platform, command: row.open_command }) })
+    return Object.fromEntries(Object.entries(snapshot).map(([key, value]) => [key, Array.isArray(value) ? value.map(openable) : value]))
   }
 
   // pbridge remote serve 가 이은 소켓을 받는다
