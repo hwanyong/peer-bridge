@@ -283,7 +283,7 @@ Error: [SESSION_NOT_ALLOWED] codex:worker-2 may not "run" (peer.spawn). This was
 실행하지 않은 것은 네 가지입니다.
 
 - agy 의 셸 명령. agy 1.6.4 는 사용 한도 초과(429)로 턴이 실패했고, 턴 전에 띄운 자식 `node` 프로세스에 전달된 것까지만 확인했습니다.
-- Windows 와 Linux 의 실제 CLI. Linux 에서는 `claude` · `codex` 대역이 실행한 셸 명령에 전달된 것까지 확인했습니다. Windows 10 에서는 대역으로 띄운 카드에서 `--allow none` 의 거절과 `--ask exec` 의 승인 · 거절을 확인했습니다(2026-12-26, macOS 와 연결해 두 방향 모두).
+- Windows 와 Linux 의 실제 CLI. Linux 에서는 `claude` · `codex` 대역이 실행한 셸 명령에 전달된 것까지 확인했습니다. Windows 10 에서는 대역으로 띄운 카드에서 `--allow none` 의 거절과 `--ask exec` 의 승인 · 거절을 확인했습니다(2026-12-26, macOS 와 연결해 두 방향 모두). Windows 10 과 Linux 사이에서도 대역으로 `--allow none` 의 거절과 `--ask exec` · `--ask run` 의 승인 · 거절을 두 방향 모두 확인했습니다.
 - pane 의 대화형 `codex`. 2.2 의 인자는 `codex exec` 로만 확인했습니다.
 - 이름에 공백이나 `.` 이 든 MCP 서버. `codex mcp list` 가 인자를 받는 것까지 확인했고, 시험용 서버가 시작된 기록은 없었습니다.
 

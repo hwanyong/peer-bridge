@@ -293,7 +293,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 ## Desktop OS Compatibility
 
 > [!WARNING]
-> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows, but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. Remote connections between macOS and Linux (Ubuntu 26.04) have been run in both directions: the CLIs on the Linux side were stand-ins, and the real Claude Code and Codex on macOS were used from Linux. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
+> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows, but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. Remote connections between macOS, Linux (Ubuntu 26.04) and Windows 10 have been run in every combination and in both directions. The CLIs on the Linux and Windows computers were stand-ins, and the real Claude Code and Codex on macOS were used from both. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
 
 | Operating System | IPC Transport (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |

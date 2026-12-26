@@ -315,7 +315,7 @@ pbridge card launch --resume <id> --name k12 --json
 2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
 3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
 4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 `pbridge remote exec --home -- <명령>` 으로 실행해야 A 의 보드에 적힙니다(8.8절).
-5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS 와 Windows 10(빌드 19044) 사이에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다. 실제 `codex`(0.180.0)로는 Windows 에서 macOS 로 띄우는 방향을 확인했습니다.
+5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS · Windows 10(빌드 19044) · Linux(Ubuntu 26.04) 의 모든 조합에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다. Windows 와 Linux 사이는 Windows 가 SSH 로 연결한 경우와 Linux 가 연결한 경우를 모두 확인했습니다. 실제 `codex`(0.180.0)로는 Windows 에서 macOS 로 띄우는 방향을 확인했습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
@@ -496,7 +496,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 
 ### 8.5 SSH 로 띄우는 `pbridged` 와 macOS 의 로그인
 
-**Windows.** Windows 의 sshd 는 세션의 프로세스를 Job Object 에 넣고, 연결이 끝나면 그 안의 프로세스를 모두 끝냅니다. 그래서 SSH 세션에서 실행한 `pbridge` 는 `pbridged` 와 카드의 감독 프로세스를 WMI(`Win32_Process.Create`)로 그 세션 밖에 띄웁니다. 연결이 끊겨도 `pbridged` · 워커 · 카드가 계속 실행됩니다. WMI 를 쓸 수 없으면 SSH 세션 안에 띄우고, 이때는 연결이 끝날 때 함께 끝납니다.
+**Windows.** Windows 의 sshd 는 세션의 프로세스를 Job Object 에 넣고, 연결이 끝나면 그 안의 프로세스를 모두 끝냅니다. 그래서 SSH 세션에서 실행한 `pbridge` 는 `pbridged` 와 카드의 감독 프로세스를 WMI(`Win32_Process.Create`)로 그 세션 밖에 띄웁니다. 연결이 끊겨도 `pbridged` · 워커 · 카드가 계속 실행됩니다. WMI 를 쓸 수 없으면 SSH 세션 안에 띄우고, 이때는 연결이 끝날 때 함께 끝납니다. Windows 의 sshd 는 세션의 프로세스에 표준 입출력의 종류를 적은 환경 변수(`…_POSIX_FD_STATE`)를 줍니다. `ssh.exe` 가 이 변수를 물려받으면 오류를 낼 때 끝나지 않으므로, `pbridge` 의 실행 파일은 시작할 때 이 변수를 지웁니다.
 
 **macOS.** SSH 세션의 프로세스는 macOS 의 로그인 Keychain 을 읽지 못합니다. 그래서 SSH 세션에서 실행한 `pbridge`(`pbridge remote serve` 포함)가 `pbridged` 를 띄울 때는 그 사용자의 화면 로그인 세션(launchd 의 `gui/<uid>` 도메인)에 띄웁니다. 화면에서 로그인한 `claude` · `agy` 를 추가 로그인 없이 원격에서 씁니다.
 
@@ -568,7 +568,7 @@ pbridge approvals approve ap_1a2b3c4d                # 거절은 deny
 - **한 번만 실행합니다.** 요청을 확인한 컴퓨터의 `pbridged` 가 요청한 쪽의 연결을 유지한 채 기다리고, 승인되면 그 요청을 이어서 실행합니다. 승인은 다음 요청에 쓰이지 않습니다. 요청한 명령이 끝나거나 `pbridged` 가 멈추면 요청은 취소되고, 나중에 승인해도 실행되지 않습니다. 컴퓨터 사이의 연결이 끊겼다가 다시 연결되면 같은 요청이 이어집니다. 끊긴 동안에는 요청한 쪽이 요청을 취소했는지 알 수 없으므로 승인할 수 없고(`REMOTE_NOT_CONNECTED`) 거절은 할 수 있습니다.
 - **기록.** `<PBRIDGE_HOME>/approvals/<id>.json`(0600)에 요청의 내용과 결과를 적고, 끝난 지 30일 뒤 `pbridged` 가 시작할 때 지웁니다. state 는 `pending` · `approved` · `denied` · `expired` · `cancelled` 입니다.
 - **답할 수 있는 쪽.** 사용자와, 그 기능에 제한이 없는 세션입니다. 요청한 세션과 그 자손은 답할 수 없습니다. 다른 컴퓨터를 거쳐 답해도 요청이 기다리는 컴퓨터가 같은 규칙으로 확인합니다.
-- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상(조상이 없으면 요청한 세션)이 있는 컴퓨터의 목록에 요청을 넣고 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 에서는 Ubuntu 26.04 의 `notify-send` 와 알림 서버 `dunst` 로 확인했습니다. `notify-send` 가 없는 Linux 에서는 알림 없이 `pbridged.log` 에 이유만 적고, 요청은 `pbridge approvals` 에 그대로 있습니다. Windows 의 OS 알림은 실행해 보지 않았습니다.
+- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상(조상이 없으면 요청한 세션)이 있는 컴퓨터의 목록에 요청을 넣고 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 에서는 Ubuntu 26.04 의 `notify-send` 와 알림 서버 `dunst` 로 확인했습니다. `notify-send` 가 없는 Linux 에서는 알림 없이 `pbridged.log` 에 이유만 적고, 요청은 `pbridge approvals` 에 그대로 있습니다. Windows 10 에서는 화면 없는 세션(session 0, SSH 로 띄운 `pbridged` 가 실행되는 곳)에서 알림 스크립트가 오류 없이 끝나는 것까지 확인했고, 알림이 화면에 나오는 것은 확인하지 않았습니다.
 - **`pbridge tui`.** 위쪽에 기다리는 요청의 수가 나옵니다. `[w]` 로 요청을 열고, 끝까지 읽은 뒤 `[Shift+Y]` 로 승인하거나 `[Shift+N]` 으로 거절합니다.
 - **자손.** 기능마다 띄우는 세션의 값과 새 세션에 적은 값 가운데 더 좁은 쪽을 씁니다. 순서는 허용 · 승인 · 거절입니다.
 - **화면에 내는 글.** 제어 문자와 보이지 않거나 글의 방향을 바꾸는 문자를 `\x1b` · `\u202e` 같은 글자로 바꿉니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다. 배열이나 객체 안에 든 것도 같습니다.
@@ -656,7 +656,8 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 - **로그인 키.** 사용자의 `ssh` 설정(`ssh -G`)에 있는 키 가운데 암호가 없는 것이나 `ssh-agent` 에 있는 것을 씁니다. 없으면 `id_ed25519` 를 암호 없이 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
 - **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 실행할 명령도 등록한 연결로 그 `pbridged` 의 `daemon.status`(`cli_argv`)에서 받습니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
 - **상대가 정한 글자.** 컴퓨터 이름과 상대의 출력에 든 제어 문자는 사람용 출력에서 `\x1b` 같은 글자로 바꿉니다. `--json` 은 JSON 의 이스케이프를 따릅니다. 상대의 판은 semver 모양일 때만 안내하는 명령에 넣습니다.
-- **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 명령은 `cmd /c` 로 실행하므로 SSH 로그인 셸이 cmd.exe 여도 PowerShell 이어도 됩니다. PowerShell 의 실행 정책이 `Restricted` 이면 `pbridge.ps1` 이 거절되기 때문입니다. 2026-12-26 에 Windows 10(빌드 19044, 로그인 셸 cmd.exe)을 상대로 `login` · `pbridge` · `register` 단계의 판정을 확인했습니다. PowerShell 은 cmd.exe 안에서 `powershell -c` 로 실행해 연결을 확인했고, 로그인 키를 추가하는 단계와 `--approve install` 의 설치는 실행하지 않았습니다.
+- **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 명령은 `cmd /c` 로 실행하므로 SSH 로그인 셸이 cmd.exe 여도 PowerShell 이어도 됩니다. PowerShell 의 실행 정책이 `Restricted` 이면 `pbridge.ps1` 이 거절되기 때문입니다. 2026-12-26 에 Windows 10(빌드 19044, 로그인 셸 cmd.exe)을 상대로 `login` · `pbridge` · `register` 단계의 판정을 macOS 와 Linux 에서 실행해 확인했습니다. PowerShell 은 cmd.exe 안에서 `powershell -c` 로 실행해 연결을 확인했고, 로그인 키를 추가하는 단계와 `--approve install` 의 설치는 실행하지 않았습니다.
+- **Windows 에서 실행.** 2026-12-26 에 Windows 10(빌드 19044)에서 Linux(Ubuntu 26.04)를 상대로 네 단계의 판정과, 호스트 키 저장 · 로그인 키 만들기 · 등록을 확인했습니다. 상대가 비밀번호 로그인을 받지 않아 공개 키는 안내된 줄을 직접 넣었고, 비밀번호로 로그인해 키를 추가하는 것은 Windows 에서 실행하지 않았습니다.
 
 **`--json`.** 단계의 상태가 바뀔 때마다 JSON 한 줄을 냅니다. 마지막 줄은 `type` 이 `end` 입니다.
 
