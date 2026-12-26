@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readOtherReaders } from '../runtime/file-access.mjs'
-import { readCaller, readTarget, sessionFromEnv } from '../session/caller.mjs'
+import { readCaller, readPreviousSession, readTarget, sessionFromEnv } from '../session/caller.mjs'
 import { assertSessionAllowed, parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
 import { readSessionHandle } from '../storage/db.mjs'
-import { CardUsageError, launchCard, stopCard, usage } from './service.mjs'
+import { CardUsageError, launchCard, readPrevious, stopCard, usage } from './service.mjs'
 import {
   cardsDir,
   contractEntry,
@@ -201,9 +201,13 @@ const ownCaller = (config) => readCaller(config, sessionFromEnv(), (id) => readS
 const launchHere = async (request, config) => {
   const caller = ownCaller(config)
   const waitsFor = assertSessionAllowed(caller, 'card.launch', request)
-  const { assertLimitsSupported, isDaemonRunning, startDaemonDetached } = await import('../client/rpc.mjs')
-  // 카드는 pbridged 없이 띄우지만, 카드가 pbridge 로 보내는 요청은 pbridged 가 제한한다
-  if (await isDaemonRunning({ config })) await assertLimitsSupported(request, config)
+  const { assertLimitsSupported, isDaemonAbsent, startDaemonDetached } = await import('../client/rpc.mjs')
+  // 카드는 pbridged 없이 띄우지만, 카드가 pbridge 로 보내는 요청은 pbridged 가 제한한다. 제한은 이 명령을 실행한 세션과 이어 갈 세션에서도 온다
+  const previous = readPrevious(cardsDir(config), request)
+  const limits = [request, caller, previous && readPreviousSession(config, previous.sessionId)].map((source) => ({ allow: source?.allow, ask: source?.ask }))
+  await assertLimitsSupported(limits, config).catch((err) => {
+    if (!isDaemonAbsent(err)) throw err
+  })
   if (!waitsFor) return launchCard(request, config, { caller })
   // 승인은 pbridged 가 받는다. 감독 프로세스가 요청하고 기다리므로 이 명령은 기다리지 않고 끝난다
   await startDaemonDetached({ config })

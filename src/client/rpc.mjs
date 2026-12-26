@@ -41,7 +41,8 @@ const errorOf = ({ code, message, data }, method) => {
   return new RpcError(code || 'RPC_ERROR', isUnknownHere ? `The running pbridged does not know "${method}", so it is older than this pbridge. ${RESTART_HINT}` : message, data)
 }
 
-const hasLimits = ({ allow, ask }) => allow != undefined || ask?.length > 0
+// workflow.run 은 띄울 세션의 값을 author.spawn · tasks[].spawn 처럼 안쪽 객체로 받는다
+const hasLimits = (value) => value != null && typeof value == 'object' && (value.allow != undefined || value.ask?.length > 0 || Object.values(value).some(hasLimits))
 
 // 0.12.0 보다 낮은 pbridged 는 allow · ask 를 오류 없이 무시해 제한 없는 세션을 띄운다. 그런 pbridged 이면 요청을 보내지 않는다
 export const assertLimitsSupported = async (params, config) => {
@@ -50,6 +51,9 @@ export const assertLimitsSupported = async (params, config) => {
   if (version && isAtLeast(version, LIMITS_SINCE)) return
   throw new RpcError('DAEMON_OUTDATED', `The running pbridged (pid ${pid}) is older than this pbridge and would ignore "allow" and "ask". Nothing ran. ${RESTART_HINT}`)
 }
+
+// pbridged 가 실행 중이 아니어서 난 오류인지. 실행 중인데 답하지 않는 것(RPC_TIMEOUT)은 아니다
+export const isDaemonAbsent = ({ code, data }) => code == 'DAEMON_UNREACHABLE' && ['ENOENT', 'ECONNREFUSED'].includes(data?.errno)
 
 export const callRpc = async (method, params = {}, options = {}) => {
   await assertLimitsSupported(params, options.config)

@@ -585,12 +585,13 @@ const checkOutdatedDaemon = async () => {
     ['spawn', 'codex', '--name', 'rc-old', '--allow', 'none'],
     ['spawn', 'codex', '--name', 'rc-old', '--ask', 'run'],
     ['card', 'launch', '--service', 'codex', '--name', 'rc-old', '--prompt-file', promptFile, '--allow', 'none'],
+    ['workflow', 'fanout', '--spec', JSON.stringify({ tasks: [{ spawn: { runtime: 'codex', name: 'rc-old', allow: [] }, prompt: 'release check' }] })],
   ]
   const results = cases.map((args) => run(args, { env: { ...env, PBRIDGE_HOME: oldHome }, cwd: proj, encoding: 'utf8', timeout: 30_000 }))
   daemon.kill()
   const sent = fs.existsSync(requests) ? fs.readFileSync(requests, 'utf8').split('\n').filter(Boolean) : []
   const isRefused = results.every(({ status, stderr }) => status == 1 && stderr.includes('is older than this pbridge'))
-  const hasNothingStarted = !sent.includes('peer.spawn') && !fs.existsSync(path.join(oldHome, 'cards'))
+  const hasNothingStarted = !sent.includes('peer.spawn') && !sent.includes('workflow.run') && !fs.existsSync(path.join(oldHome, 'cards'))
   report('0.11.11 까지의 pbridged 가 실행 중이면 --allow · --ask 를 거절한다', isRefused && hasNothingStarted, `종료 코드 ${results.map(({ status }) => status).join(' ')} · 보낸 요청 ${[...new Set(sent)].join(', ')}`)
 }
 
