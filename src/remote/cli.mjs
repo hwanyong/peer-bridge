@@ -2,13 +2,14 @@ import { callRpc, startDaemonDetached } from '../client/rpc.mjs'
 import { getConfig } from '../config.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { RpcError } from '../protocol.mjs'
+import { DIAL_TIMEOUT_MS } from './computer.mjs'
 import { ADD_TIMEOUT_MS } from './hub.mjs'
 
 // pbridge remote … 와, 다른 명령의 --on <컴퓨터>
-const USAGE = `Usage: pbridge remote find | setup <name> <ssh-destination> | add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
+const USAGE = `Usage: pbridge remote find | setup <name> <ssh-destination> | add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] | list | remove <name> | connect <name> | disconnect <name> | map <name> [<local-dir> <remote-dir> | --clear] | exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]`
 
-// 연결을 거는 시간(computer.mjs 의 DIAL_TIMEOUT_MS)과 응답이 돌아오는 시간의 여유
-const CALL_MARGIN_MS = 20_000
+// 연결을 거는 시간과 응답이 돌아오는 시간의 여유
+const CALL_MARGIN_MS = DIAL_TIMEOUT_MS + 5000
 
 const parseCommandFlag = (value) => {
   try {
@@ -48,6 +49,16 @@ const COMMANDS = {
     const result = await call('remote.remove', { name })
     const there = result.removed_there ? 'It no longer has this computer registered either.' : 'It was not connected, so it still has this computer registered. Its requests are refused here.'
     return { result, text: `Removed ${name}. ${there}` }
+  },
+  connect: async ({ args: [name], call }) => {
+    if (!name) throw new Error(USAGE)
+    const result = await call('remote.connect', { name }, CALL_MARGIN_MS)
+    return { result, text: result.remote.state == 'connected' ? `Connected to ${name}.` : `${name} may connect again. It connects to this computer by itself within about a minute.` }
+  },
+  disconnect: async ({ args: [name], call }) => {
+    if (!name) throw new Error(USAGE)
+    const result = await call('remote.disconnect', { name })
+    return { result, text: `Disconnected ${name}. It stays registered, and neither computer connects until you run "pbridge remote connect ${name}" here.` }
   },
   map: async ({ args: [name, local, remote], flags, call }) => {
     if (!name || Boolean(local) != Boolean(remote)) throw new Error(USAGE)

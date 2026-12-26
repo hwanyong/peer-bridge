@@ -38,6 +38,15 @@ export const assertDestination = (destination) => {
 
 export const sshArgv = (destination, command) => ['ssh', ...SSH_ARGS, destination, command]
 
+// 상대에서 실행할 셸 명령 한 줄을 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다. 화면(TTY)이 필요한 명령이라 -t 를 준다. argv 는 그 컴퓨터와의
+// 연결에 쓰는 것이다. 연결을 받기만 하거나(argv 없음) ssh 가 아닌 명령으로 연결하면 주소를 알 수 없어 null 이다.
+// ssh 가 실행하는 셸은 대화형이 아니라서 PATH 에 nvm 등의 폴더가 없을 수 있다. userShellCommand 와 달리 사용자가 쓰는 화면이므로 대화형으로 실행한다
+export const openThroughSsh = ({ argv, platform, command }) => {
+  if (!command || argv?.[0] != 'ssh') return null
+  const line = platform == 'win32' ? command : `exec "$SHELL" -ilc ${singleQuoted(command)}`
+  return `ssh -t ${singleQuoted(argv.at(-2))} ${singleQuoted(line)}`
+}
+
 // 명령 하나를 끝까지 실행하고 { code, stdout, stderr } 를 낸다. 실행하지 못했으면 code 는 null 이고 spawnError 가 이유다.
 // onStderr 를 주면 stderr 를 받는 대로 넘긴다
 export const runCommand = ([command, ...args], { input = '', env = process.env, timeoutMs = 0, onStderr = null } = {}) =>

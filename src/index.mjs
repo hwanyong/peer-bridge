@@ -57,8 +57,8 @@ export {
   scanAntigravityHostPeers,
 } from './runtime/host-discovery.mjs';
 export { renderFrame } from './tui/render.mjs';
+export { buildOpenSessionCommand } from './runtime/open-command.mjs'
 export {
-  buildOpenSessionCommand,
   copyTextToClipboard,
   deletePeerFromTui,
   runTuiViewer,

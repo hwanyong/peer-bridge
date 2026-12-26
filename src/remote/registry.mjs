@@ -7,7 +7,7 @@ import { writePrivateJson } from '../storage/private-file.mjs'
 
 // 등록한 컴퓨터의 목록 파일 <PBRIDGE_HOME>/remotes.json 을 읽고 쓴다. 쓰는 프로세스는 pbridged 하나다.
 // 항목: name(이쪽이 부르는 이름) · self_name(상대가 이쪽을 부르는 이름) · home_id(상대 PBRIDGE_HOME 의 UUID) · host_id · platform ·
-//   key 또는 key_sha256 · connect({ argv } 또는 null) · paths([{ local, remote }]) · added_at
+//   key 또는 key_sha256 · connect({ argv } 또는 null) · paths([{ local, remote }]) · added_at · is_paused(사용자가 연결을 끊었으면 true)
 // 등록 명령을 실행한 쪽은 연결 키(key)와 connect 를 갖고, 연결을 받기만 하는 쪽은 key_sha256 만 갖는다.
 // 같은 상대인지는 home_id 로 판정한다. 기계 id(host_id)는 한 컴퓨터의 두 PBRIDGE_HOME 에서 같다
 const SCHEMA_VERSION = 1
@@ -106,9 +106,9 @@ export class RemoteRegistry {
     this._save()
   }
 
-  // paths 를 고친 항목을 낸다
-  setPaths(homeId, paths) {
-    this.entries = this.entries.map((entry) => (entry.home_id == homeId ? { ...entry, paths } : entry))
+  // changes({ paths } 또는 { is_paused })를 적은 항목을 낸다
+  change(homeId, changes) {
+    this.entries = this.entries.map((entry) => (entry.home_id == homeId ? { ...entry, ...changes } : entry))
     this._save()
     return this.byHome(homeId)
   }

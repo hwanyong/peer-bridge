@@ -5,9 +5,11 @@ import { toRemoteMessage } from './outbound.mjs'
 
 // 등록한 컴퓨터 하나의 연결 상태. 연결을 거는 쪽(entry.connect 가 있다)이면 끊길 때마다 다시 연결하고,
 // 보내지 못한 답장을 보관했다가 다시 연결되면 보낸다.
-// state: connected · connecting · disconnected · stopped(상대 사용자가 데몬을 멈췄다) · rejected(상대가 등록을 풀었다).
-// stopped · rejected 에서는 자동으로 다시 연결하지 않고, 새 요청이 있을 때 한 번 시도한다
-const DIAL_TIMEOUT_MS = 15_000
+// state: connected · connecting · disconnected · stopped(상대 사용자가 데몬을 멈췄다) · rejected(상대가 등록을 풀었다) ·
+//   paused(이쪽 사용자가 remote.disconnect 로 연결을 끊었다. 등록 파일의 is_paused).
+// stopped · rejected 에서는 자동으로 다시 연결하지 않고, 새 요청이 있을 때 한 번 시도한다.
+// paused 에서는 remote.connect 를 받을 때까지 새 요청도 상대가 건 연결도 거절한다
+export const DIAL_TIMEOUT_MS = 15_000
 const RETRY_FIRST_MS = 1000
 const RETRY_MAX_MS = 60_000
 // 연결이 이보다 오래 이어졌으면 다음 재시도 간격을 처음부터 센다
@@ -19,31 +21,39 @@ const TURN_DEFAULT_TIMEOUT_MS = 180_000
 const TURN_MARGIN_MS = 5000
 const REPLY_KEEP_MS = 24 * 60 * 60_000
 
-const isQuietState = (state) => state == 'stopped' || state == 'rejected'
+// 상대 사용자가 remote.disconnect 로 이 컴퓨터와의 연결을 끊었을 때의 이유. 시작 줄의 거절(hub.mjs)도 같은 글을 쓴다
+export const PAUSED_THERE = 'the user of that computer disconnected this one'
+
+const isQuietState = (state) => ['stopped', 'rejected', 'paused'].includes(state)
 
 export class RemoteComputer {
   // identity() 는 시작 줄에 넣을 이쪽의 home_id · boot_id 등이다
   // onLinked · onUnlinked 는 쓸 수 있는 연결이 생겼을 때와 없어졌을 때 불린다
+  // onChanged 는 describe() 의 state · last_error · next_retry_at 이 바뀔 때마다 불린다
   // callerOf(id) 는 세션 id 로 상대에 보낼 caller 를 만든다
-  constructor({ entry, broker, identity, callerOf, onRequest, onLinked, onUnlinked }) {
+  constructor({ entry, broker, identity, callerOf, onRequest, onLinked, onUnlinked, onChanged }) {
     this.entry = entry
     this.onLinked = onLinked
     this.onUnlinked = onUnlinked
+    this.onChanged = onChanged
     this.broker = broker
     this.db = broker.db
     this.identity = identity
     this.callerOf = callerOf
-    this.exchange = new RequestExchange({ onRequest, onBye: () => this._handleBye() })
+    this.exchange = new RequestExchange({ onRequest, onBye: (reason) => this._handleBye(reason) })
     this.link = null
-    this.state = 'disconnected'
+    this.state = entry.is_paused ? 'paused' : 'disconnected'
     this.lastError = null
     this.lastConnectedAt = null
     this.linkedAt = 0
     this.dialing = null
     this.retryTimer = null
     this.retryMs = RETRY_FIRST_MS
+    // 다음 자동 재연결 시각(ms). 예약한 것이 없으면 null
+    this.nextRetryAt = null
     this.isStopped = false
-    this.stopping = new AbortController()
+    // 진행 중인 연결 시도를 거두는 함수
+    this.abortDial = () => {}
     this.isFlushing = false
     // 앞의 pbridged 가 보내는 중에 끝난 메시지. 상대가 받았는지 알 수 없다
     for (const row of this.db.listRemoteMessages(entry.name, 'sending')) this.db.updateMessageStatus(row.msg_id, 'unknown', 'REMOTE_RESULT_UNKNOWN')
@@ -59,13 +69,44 @@ export class RemoteComputer {
   }
 
   start() {
-    if (this.entry.connect) this._dialInBackground()
+    if (this.entry.connect && !this.isPaused) this._dialInBackground()
+  }
+
+  get isPaused() {
+    return this.state == 'paused'
+  }
+
+  _setState(state, lastError) {
+    this.state = state
+    this.lastError = lastError
+    this.onChanged()
+  }
+
+  _cancelRetry() {
+    clearTimeout(this.retryTimer)
+    this.nextRetryAt = null
+  }
+
+  // 이쪽 사용자가 연결을 끊는다. 상대에는 이유를 알려, 기다리던 요청이 바로 끝나게 한다
+  pause() {
+    this._setState('paused', null)
+    this._cancelRetry()
+    this.abortDial()
+    this.link?.send({ jsonrpc: '2.0', method: 'link.bye', params: { reason: 'paused' } })
+    this.exchange.failAll('the user of this computer disconnected it')
+    this.link?.close()
+  }
+
+  // pause 를 푼다. 연결을 거는 쪽이면 부르는 쪽이 이어서 ensureConnected 를 부르고, 받는 쪽이면 상대가 다음 재시도에 연결한다
+  resume() {
+    this.retryMs = RETRY_FIRST_MS
+    if (this.isPaused) this._setState('disconnected', null)
   }
 
   stop({ announce }) {
     this.isStopped = true
-    this.stopping.abort()
-    clearTimeout(this.retryTimer)
+    this.abortDial()
+    this._cancelRetry()
     if (announce) this.link?.send({ jsonrpc: '2.0', method: 'link.bye', params: { reason: 'daemon_stop' } })
     this.exchange.failAll('this pbridged closed the connection')
     this.exchange.stopRuns()
@@ -74,12 +115,14 @@ export class RemoteComputer {
 
   describe() {
     this._expireReplies()
-    const { name, self_name, platform, paths, connect } = this.entry
+    const { name, home_id, self_name, platform, paths, connect } = this.entry
     return {
       name,
+      home_id,
       state: this.state,
       last_connected_at: this.lastConnectedAt,
       last_error: this.lastError,
+      next_retry_at: this.nextRetryAt && new Date(this.nextRetryAt).toISOString(),
       queued_replies: this._queuedReplies().length,
       can_dial: Boolean(connect),
       self_name,
@@ -92,11 +135,10 @@ export class RemoteComputer {
   attach(link, bootId) {
     link.onClose = () => this._handleClose(link)
     const previous = this.link
-    clearTimeout(this.retryTimer)
+    this._cancelRetry()
     this.link = link
-    this.state = 'connected'
-    this.lastError = null
     this.lastConnectedAt = nowIso()
+    this._setState('connected', null)
     this.linkedAt = Date.now()
     previous?.close()
     this.exchange.attach(link, bootId)
@@ -112,16 +154,18 @@ export class RemoteComputer {
     this.onUnlinked()
     if (Date.now() - this.linkedAt > STABLE_LINK_MS) this.retryMs = RETRY_FIRST_MS
     if (isQuietState(this.state)) return
-    this.state = 'disconnected'
-    this.lastError = 'The connection closed.'
     this._scheduleRetry()
+    // 상대가 연결을 끊었으면(_handleBye) 그 이유를 둔다
+    this._setState('disconnected', this.state == 'disconnected' ? this.lastError : 'The connection closed.')
   }
 
   // 상대가 pbridge daemon stop 으로 멈춘다. 다시 연결하면 그 데몬이 다시 뜨므로 새 요청이 있을 때까지 연결하지 않는다
-  _handleBye() {
-    this.state = 'stopped'
-    this.lastError = 'pbridged on that computer was stopped.'
-    this.exchange.failAll('pbridged on that computer was stopped')
+  // reason 이 paused 이면 상대 사용자가 연결만 끊은 것이다. 언제 다시 받을지 알려 주지 않으므로 평소의 간격으로 다시 시도한다
+  _handleBye(reason) {
+    const isPausedThere = reason == 'paused'
+    const why = isPausedThere ? PAUSED_THERE : 'pbridged on that computer was stopped'
+    this._setState(isPausedThere ? 'disconnected' : 'stopped', `${why}.`)
+    this.exchange.failAll(why)
     this.link?.close()
   }
 
@@ -132,6 +176,7 @@ export class RemoteComputer {
   _scheduleRetry() {
     if (this.isStopped || !this.entry.connect) return
     clearTimeout(this.retryTimer)
+    this.nextRetryAt = Date.now() + this.retryMs
     this.retryTimer = setTimeout(() => this._dialInBackground(), this.retryMs)
     this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS)
   }
@@ -142,45 +187,60 @@ export class RemoteComputer {
     try {
       await this.ensureConnected()
     } catch (err) {
-      if (!(err instanceof RpcError)) this.lastError = err.message
+      if (!(err instanceof RpcError)) this._setState(this.state, err.message)
     }
   }
 
   // 연결이 없으면 한 번 시도한다. 이미 시도하는 중이면 그 결과를 함께 기다린다
   async ensureConnected() {
     if (this.link) return
+    if (this.isPaused) throw this._pausedError()
     if (!this.entry.connect) throw this._connectionError('REMOTE_NOT_CONNECTED', `${this.entry.name} is not connected. It connects to this computer by itself`)
     this.dialing ??= this._dial()
     await this.dialing
   }
 
   async _dial() {
-    clearTimeout(this.retryTimer)
+    this._cancelRetry()
     const stateBefore = this.state
-    this.state = 'connecting'
+    const dialing = new AbortController()
+    this.abortDial = () => dialing.abort()
+    if (this.isStopped) this.abortDial()
+    this._setState('connecting', this.lastError)
     const identity = this.identity()
     try {
       const { link, hello } = await dialLink({
         argv: this.entry.connect.argv,
         identity,
         timeoutMs: DIAL_TIMEOUT_MS,
-        signal: this.stopping.signal,
+        signal: dialing.signal,
         opening: (hello) => {
           if (hello.home_id != this.entry.home_id) throw new RpcError('REMOTE_NOT_REGISTERED', 'That destination is now a different PBRIDGE_HOME. Register it again with "pbridge remote add".')
           return { op: 'attach', home_id: identity.home_id, key: this.entry.key, boot_id: identity.boot_id }
         },
       })
-      if (this.isStopped) return link.close()
+      if (this.isStopped || this.isPaused) return link.close()
       this.attach(link, hello.boot_id)
     } catch (err) {
-      this.lastError = err.message
-      if (err.code == 'REMOTE_NOT_REGISTERED') this.state = 'rejected'
-      else this.state = isQuietState(stateBefore) ? stateBefore : 'disconnected'
-      if (!isQuietState(this.state)) this._scheduleRetry()
+      if (this.isPaused) throw this._pausedError()
+      const next = this._stateAfterFailure(stateBefore, err)
+      if (!isQuietState(next)) this._scheduleRetry()
+      this._setState(next, err.message)
       throw this._connectionError(err.code || 'REMOTE_UNREACHABLE', `Cannot connect to ${this.entry.name}: ${err.message}`)
     } finally {
       this.dialing = null
     }
+  }
+
+  _stateAfterFailure(stateBefore, { code }) {
+    if (code == 'REMOTE_NOT_REGISTERED') return 'rejected'
+    // 상대 사용자가 연결을 다시 허용하면 이쪽의 재시도로 연결된다
+    if (code == 'REMOTE_PAUSED') return 'disconnected'
+    return isQuietState(stateBefore) ? stateBefore : 'disconnected'
+  }
+
+  _pausedError() {
+    return this._connectionError('REMOTE_PAUSED', `${this.entry.name} was disconnected on this computer. Connect it again with "pbridge remote connect ${this.entry.name}"`)
   }
 
   _connectionError(code, message) {

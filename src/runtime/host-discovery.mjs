@@ -948,12 +948,14 @@ const cardSummary = (card) => {
 
 // 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다.
 // executor 는 그 카드를 띄운 실행기(실행기 상태 계약 v1 의 executor 값)다. TUI 의 [x] 는 pbridge 카드만 숨길 수 있다(tui/host-delete.mjs)
+// 등록한 컴퓨터에 띄운 카드면 remote 가 그 컴퓨터의 이름과, 마지막으로 확인한 state 와 시각(ms)이다. 연결이 끊긴 동안 state 는 unknown 이다
 const cardFields = (card) => ({
   executor: card.executor,
   short_id: card.shortId,
   session_id: card.sessionId,
   state: card.state,
   exit_reason: card.exitReason,
+  remote: card.remote ? { name: card.remote.name, last_state: card.remote.lastState ?? null, confirmed_at: card.remote.confirmedAt ?? null } : null,
 })
 
 // 카드 행을 열 명령. claude-peer 카드는 도는 세션에만 `claude-peer attach` 로 붙을 수 있다(끝난 세션은 null 이라 TUI 가 cd 명령을 만든다).
@@ -1025,6 +1027,27 @@ export const attachCardSessions = (hostPeers, cards, { includeStopped = true } =
     return !card.serviceSessionId || newest.get(`${card.service}:${card.serviceSessionId}`) === card
   })
   return [...rows, ...unmatched.map(cardRow)]
+}
+
+// 실패한 뒤 이 시간이 지난 카드는 사용자가 볼 목록에 내지 않는다
+const FAILED_CARD_KEEP_MS = 24 * 60 * 60 * 1000
+
+// 사용자가 볼 실패한 카드 세션(monitor.snapshot 의 failed_cards). cards 는 listCardStates 의 결과(startedAt 내림차순)다. 내지 않는 것:
+//   숨긴 카드(archivedAt)
+//   같은 이름 · 같은 폴더로 더 늦게 띄운 카드가 있는 것. 다시 띄웠거나 이어 간 것이다
+//   다른 컴퓨터가 띄운 카드(launchedBy). 그 컴퓨터가 낸다
+// can_resume 은 pbridge card launch --resume 만으로 이어 갈 수 있는지다. between-turns 명령이 있는 카드는 그 명령을 준 도구가 이어 가야 한다
+export const failedCardRows = (cards, now = Date.now()) => {
+  const isLatest = (card, index) => cards.findIndex(({ name, cwd }) => name == card.name && cwd == card.cwd) == index
+  const failed = cards.filter((card, index) => {
+    if (card.state != 'failed' || card.archivedAt || card.launchedBy) return false
+    return now - (card.endedAt ?? card.startedAt) < FAILED_CARD_KEEP_MS && isLatest(card, index)
+  })
+  return failed.map((card) => ({
+    ...cardRow(card),
+    can_resume: Boolean(card.serviceSessionId) && !card.betweenTurns,
+    detail: card.detail,
+  }))
 }
 
 const execFileAsync = promisify(execFile)
@@ -1177,6 +1200,8 @@ export function normalizeBrokerPeer(peer) {
     parents: peer.parents ?? [],
     allow: peer.allow ?? null,
     ask: peer.ask ?? [],
+    // 이 pbridged 가 실행하는 헤드리스 세션. pbridged 가 멈추면 끝난다
+    has_worker: peer.has_worker ?? false,
     summary,
     updated_ms: toEpochMs(peer.updated_at || peer.created_at, Date.now()),
     source: 'broker',

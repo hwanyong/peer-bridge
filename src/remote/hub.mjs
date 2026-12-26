@@ -8,13 +8,13 @@ import { assertSessionAllowed } from '../session/permission.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
 import { RemoteApprovals } from './approvals.mjs'
 import { RemoteCards } from './cards.mjs'
-import { RemoteComputer } from './computer.mjs'
+import { PAUSED_THERE, RemoteComputer } from './computer.mjs'
 import { RemoteExecs } from './execs.mjs'
 import { acceptLink, dialLink } from './link.mjs'
 import { applyOrigin, assertFolders } from './origin.mjs'
 import { toRemoteParams } from './outbound.mjs'
 import { RemoteRegistry, assertRemoteName, createKey, defaultSelfName, hashKey, isKeyOf, mapPath, withPath } from './registry.mjs'
-import { assertDestination, remoteCommands, sshArgv } from './ssh.mjs'
+import { assertDestination, openThroughSsh, remoteCommands, sshArgv } from './ssh.mjs'
 
 // 등록한 컴퓨터들과의 연결을 pbridged 안에서 유지하고 remote.* 메서드를 처리한다. BrokerServer 가 등록한 컴퓨터가 있거나
 // remote.* 요청이 왔을 때만 읽어 들인다. 등록한 컴퓨터는 로컬 소켓과 같은 메서드를 쓴다. 요청한 세션이 제한된 세션이면
@@ -109,7 +109,13 @@ export class RemoteHub {
         this.execs.handleUnlinked(entry.home_id)
         this.approvals.handleUnlinked(entry.home_id)
       },
+      onChanged: () => this._notifyChanged(entry.name),
     })
+  }
+
+  // remote.list 의 값이 바뀌었다고 monitor.subscribe 로 알린다
+  _notifyChanged(name) {
+    if (!this.isStopping) this.broker._emitMonitorEvent('remote.updated', { remote: name })
   }
 
   _identity() {
@@ -167,6 +173,7 @@ export class RemoteHub {
     this.computers.delete(homeId)
     computer?.dropReplies()
     computer?.stop({ announce: false })
+    if (computer) this._notifyChanged(computer.entry.name)
   }
 
   // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
@@ -180,6 +187,10 @@ export class RemoteHub {
         return { self: { home_id: this.registry.homeId }, remotes: [...this.computers.values()].map((computer) => computer.describe()) }
       case 'remote.remove':
         return this.remove(params)
+      case 'remote.connect':
+        return this.connect(params)
+      case 'remote.disconnect':
+        return this.disconnect(params)
       case 'remote.map':
         return this.map(params)
       case 'remote.call':
@@ -241,6 +252,23 @@ export class RemoteHub {
     return { removed: name, removed_there: isRemovedThere }
   }
 
+  // 끊은 연결을 다시 잇는다. 연결을 거는 쪽이면 지금 시도하고 그 결과를 낸다. 실패해도 끊은 상태는 풀려 자동 재시도가 이어진다
+  async connect({ name }) {
+    const computer = this.computerNamed(name)
+    if (computer.isPaused) computer.entry = this.registry.change(computer.entry.home_id, { is_paused: false })
+    computer.resume()
+    if (computer.entry.connect) await computer.ensureConnected()
+    return { remote: computer.describe() }
+  }
+
+  // 등록은 두고 연결만 끊는다. remotes.json 에 적으므로 pbridged 를 다시 시작해도 유지된다
+  disconnect({ name }) {
+    const computer = this.computerNamed(name)
+    computer.entry = this.registry.change(computer.entry.home_id, { is_paused: true })
+    computer.pause()
+    return { remote: computer.describe() }
+  }
+
   map({ name, local, remote, clear }) {
     const computer = this.computerNamed(name)
     const { home_id: homeId, paths } = computer.entry
@@ -253,7 +281,7 @@ export class RemoteHub {
   }
 
   _setPaths(computer, homeId, paths) {
-    computer.entry = this.registry.setPaths(homeId, paths)
+    computer.entry = this.registry.change(homeId, { paths })
     return computer.entry.paths
   }
 
@@ -268,7 +296,15 @@ export class RemoteHub {
     const params = this.broker.withLimitedSender(ctx.caller, method, given)
     if (params.from) this.assertNotRelayed(this.broker._resolveSender(params.from, params.cwd || null), { handle: remote })
     const sent = toRemoteParams(params, { broker: this.broker, mapCwd: (cwd) => mapPath(computer.entry.paths, cwd) })
-    return computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx, caller: this.outgoingCaller(ctx.caller) })
+    const result = await computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx, caller: this.outgoingCaller(ctx.caller) })
+    if (method == 'monitor.snapshot') return this._openableHere(computer.entry, result)
+    if (method == 'monitor.subscribe') return { ...result, snapshot: this._openableHere(computer.entry, result.snapshot) }
+    return result
+  }
+
+  // 상대가 낸 open_command 는 상대의 터미널에서 실행할 명령이다. 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다
+  _openableHere({ connect, platform }, snapshot) {
+    return { ...snapshot, peers: snapshot.peers.map((peer) => ({ ...peer, open_command: openThroughSsh({ argv: connect?.argv, platform, command: peer.open_command }) })) }
   }
 
   // pbridge remote serve 가 이은 소켓을 받는다
@@ -296,6 +332,7 @@ export class RemoteHub {
     if (taken && taken.home_id != homeId) {
       throw new RpcError('REMOTE_NAME_TAKEN', `That computer already knows another computer as "${name}". Choose another name for this one with --as.`)
     }
+    if (this.computers.get(homeId)?.isPaused) throw new RpcError('REMOTE_PAUSED', `${PAUSED_THERE}.`)
     const computer = this._register({
       name,
       self_name: peerName,
@@ -314,6 +351,7 @@ export class RemoteHub {
       throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there. Register it again with "pbridge remote add".')
     }
     const computer = this.computers.get(homeId)
+    if (computer.isPaused) throw new RpcError('REMOTE_PAUSED', `${PAUSED_THERE}.`)
     if (computer.isConnected && !(await computer.closeIfDead())) {
       throw new RpcError('REMOTE_ALREADY_CONNECTED', 'Another connection from this computer is already open there.')
     }

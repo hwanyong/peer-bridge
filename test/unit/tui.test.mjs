@@ -24,8 +24,8 @@ import {
   scanCodexHostPeers,
 } from '../../src/runtime/host-discovery.mjs';
 import { formatRelativeAge, renderFrame, stripAnsi, visualWidth } from '../../src/tui/render.mjs';
+import { buildOpenSessionCommand } from '../../src/runtime/open-command.mjs'
 import {
-  buildOpenSessionCommand,
   collectMonitorSnapshot,
   copyTextToClipboard,
   deletePeerFromTui,

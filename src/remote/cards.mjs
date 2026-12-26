@@ -49,7 +49,7 @@ const DETAIL_MAX = 500
 const MAX_TIMER_MS = 2_147_483_647
 
 // 요청을 보내지 못한 오류(computer.mjs)
-const UNSENT_CODES = ['REMOTE_UNREACHABLE', 'REMOTE_NOT_CONNECTED']
+const UNSENT_CODES = ['REMOTE_UNREACHABLE', 'REMOTE_NOT_CONNECTED', 'REMOTE_PAUSED']
 
 // 상대의 상태 파일에서 home 의 기록에 그대로 옮기는 필드. 나머지(name · cwd · startedAt · transcriptPath · resumedFrom …)는 home 의 값이다
 const MIRRORED_FIELDS = ['host', 'pid', 'state', 'status', 'endedAt', 'exitReason', 'detail', 'model', 'effort', 'serviceSessionId', 'costUsd']

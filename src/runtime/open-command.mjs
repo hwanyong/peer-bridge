@@ -1,0 +1,78 @@
+import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs'
+import { isWindowsTerminalPane } from './panes.mjs'
+
+// 세션 하나를 사용자의 터미널에서 여는 셸 명령 한 줄. pbridge tui 의 [c] 와 monitor.snapshot 의 open_command 가 쓴다.
+// 다른 컴퓨터의 세션을 여는 ssh 명령은 remote/ssh.mjs 의 openThroughSsh 가 이 명령을 감싸 만든다
+
+const quoteShellArg = (val, platform) => {
+  const s = String(val)
+  if (platform == 'win32') {
+    return /^[A-Za-z0-9_./:\\@=-]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`
+  }
+  return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+const withCwdPrefix = (cwd, cmd, platform) => {
+  if (!cwd) return cmd
+  const quoted = quoteShellArg(cwd, platform)
+  return platform == 'win32' ? `cd /d ${quoted} && ${cmd}` : `cd ${quoted} && ${cmd}`
+}
+
+export const buildOpenSessionCommand = (peer, { platform = process.platform } = {}) => {
+  if (!peer) return null
+  // A Windows Terminal tab has no command that focuses it (wt.exe focuses tabs by index only). It is the tab
+  // titled <runtime>-<name> in the Windows Terminal window named pbridge.
+  if (peer.exec_mode == 'pane' && isWindowsTerminalPane(peer.pane_id)) return null
+
+  if (peer.exec_mode == 'pane' && peer.display_state != 'stopped' && (peer.tmux_session || peer.pane_id)) {
+    const target = peer.tmux_session
+      ? `${peer.tmux_session}:${peer.runtime}-${peer.name}`
+      : peer.pane_id
+    const sock = peer.tmux_socket ? `-L ${quoteShellArg(peer.tmux_socket, platform)} ` : ''
+    return `tmux ${sock}attach -t ${quoteShellArg(target, platform)}`
+  }
+
+  if (peer.runtime == 'cc') {
+    if ((peer.source == 'claude-job' || peer.exec_mode == 'background') && peer.job_id) {
+      return withCwdPrefix(peer.cwd, `claude attach ${quoteShellArg(peer.job_id, platform)}`, platform)
+    }
+    const rawSid = peer.resume_session_id || peer.session_id || ''
+    const sid = rawSid && !rawSid.includes('@') && !rawSid.includes('/') ? rawSid : ''
+    const settings = peer.claude_settings ? ` --settings ${quoteShellArg(peer.claude_settings, platform)}` : ''
+    const cmd = sid ? `claude${settings} --resume ${quoteShellArg(sid, platform)}` : `claude${settings} --continue`
+    return withCwdPrefix(peer.cwd, cmd, platform)
+  }
+
+  if (peer.runtime == 'agy') {
+    if (peer.source == 'agy-ide') {
+      if (platform == 'darwin') {
+        return peer.cwd ? `open -a Antigravity ${quoteShellArg(peer.cwd, platform)}` : 'open -a Antigravity'
+      }
+      return peer.cwd ? `antigravity ${quoteShellArg(peer.cwd, platform)}` : 'antigravity'
+    }
+    const cmd = peer.session_id
+      ? `agy --resume ${quoteShellArg(peer.session_id, platform)}`
+      : 'agy --continue'
+    return withCwdPrefix(peer.cwd, cmd, platform)
+  }
+
+  if (peer.runtime == 'codex') {
+    // Resume with the provider the session recorded; without -c Codex uses the config default.
+    const provider = CODEX_PROVIDER_ID.test(peer.provider || '') ? ` -c model_provider=${peer.provider}` : ''
+    // 프로필로 띄운 세션은 그 프로필도 넘긴다. provider 표가 프로필 파일에만 있으면 -c 만으로는 이어 갈 수 없다
+    const profile = CODEX_PROFILE_NAME.test(peer.codex_profile || '') ? ` -p ${peer.codex_profile}` : ''
+    const cmd = peer.session_id
+      ? `codex${profile} resume${provider} ${quoteShellArg(peer.session_id, platform)}`
+      : `codex${profile} resume${provider} --last`
+    return withCwdPrefix(peer.cwd, cmd, platform)
+  }
+
+  if (peer.cwd) {
+    const quoted = quoteShellArg(peer.cwd, platform)
+    return platform == 'win32' ? `cd /d ${quoted}` : `cd ${quoted}`
+  }
+  return null
+}
+
+// 외부 도구가 등록한 명령(metadata.open_command)과 카드의 명령이 있으면 그것을 쓴다
+export const attachOpenCommands = (peers) => peers.map((peer) => ({ ...peer, open_command: peer.open_command || buildOpenSessionCommand(peer) }))

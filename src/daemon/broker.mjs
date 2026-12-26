@@ -28,12 +28,14 @@ import {
   verifyArtifacts,
 } from '../protocol.mjs';
 import { stopCard } from '../card/service.mjs'
-import { cardsDir, findCard, readState } from '../card/store.mjs'
+import { cardsDir, findCard, listCardStates, readState } from '../card/store.mjs'
+import { CardWatcher } from '../card/watcher.mjs'
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { ConversationApi } from '../runtime/conv-api.mjs';
 import { scanNativeClaudePeers } from '../runtime/native-claude.mjs';
-import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
+import { attachCardSessions, discoverHostPeers, failedCardRows, mergeAllPeers } from '../runtime/host-discovery.mjs';
 import { MockStreamWorker, createHeadlessWorker } from '../runtime/workers.mjs';
+import { attachOpenCommands } from '../runtime/open-command.mjs'
 import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { codexSessionArgs } from '../adapters/codex/session-args.mjs'
@@ -200,6 +202,8 @@ export class PeerBroker extends EventEmitter {
     this.replyWaiters = new Map()
     /** @type {Set<(event: any) => void>} */
     this.monitorSubscribers = new Set();
+    // 구독이 있는 동안에만 지켜본다
+    this.cardWatcher = new CardWatcher({ config: this.config, onChanged: (sessionId) => this._emitMonitorEvent('card.updated', { session_id: sessionId }) })
     /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
     this.taskWaiters = new Map();
     /** @type {Map<string, Set<{ resolve: Function, reject: Function, timer: any }>>} */
@@ -2073,16 +2077,19 @@ export class PeerBroker extends EventEmitter {
     return updated;
   }
 
+  // 카드 세션은 파일만 읽어 빠르고, 사용자가 직접 연 세션을 찾는 것(include_host)은 몇 초가 걸릴 수 있다. include_cards 는 include_host 가
+  // false 여도 카드 세션의 행을 내고, 사용자가 볼 실패한 카드(failed_cards)를 더한다
   async getMonitorSnapshot(params = {}) {
     const includeOffline = params.include_offline !== false;
     const includeHost = params.include_host !== false;
     const brokerPeers = this.listPeers({ include_offline: includeOffline }).peers;
+    const cards = params.include_cards ? listCardStates(cardsDir(this.config), { all: true }) : []
     const hostPeers = includeHost
       ? await discoverHostPeers(this.config, {
           includeStopped: includeOffline,
           skipPidCheck: this.skipNativePidCheck,
         })
-      : [];
+      : attachCardSessions([], cards, { includeStopped: includeOffline })
 
     const { peers, counts } = mergeAllPeers(brokerPeers, hostPeers, {
       runtime: params.runtime || null,
@@ -2100,22 +2107,30 @@ export class PeerBroker extends EventEmitter {
       daemon: this.getStatus(),
       active_workflows: activeWorkflows,
       counts,
-      // broker 의 행은 listPeers 가 이미 냈다. 카드 세션의 기록은 그 카드의 sessionId 로 찾는다
       approvals: this.approvals.list(),
-      peers: peers.map((peer) => (peer.source == 'broker' ? peer : { ...peer, ...this._relationsOf(peer.card?.sessionId) })),
+      peers: this._monitorRows(peers),
+      ...(params.include_cards ? { failed_cards: this._monitorRows(failedCardRows(cards)) } : {}),
     };
+  }
+
+  // broker 의 행은 listPeers 가 조상과 제한을 이미 냈다. 카드 세션의 기록은 그 카드의 sessionId 로 찾는다
+  _monitorRows(rows) {
+    return attachOpenCommands(rows).map((row) => (row.source == 'broker' ? row : { ...row, ...this._relationsOf(row.card?.session_id) }))
   }
 
   async subscribeMonitor(params = {}, pushFn) {
     this.monitorSubscribers.add(pushFn);
-    const snapshot = await this.getMonitorSnapshot(params);
-    return {
-      subscribed: true,
-      snapshot,
-      unsubscribe: () => {
-        this.monitorSubscribers.delete(pushFn);
-      },
-    };
+    this.cardWatcher.start()
+    const unsubscribe = () => {
+      this.monitorSubscribers.delete(pushFn)
+      if (this.monitorSubscribers.size == 0) this.cardWatcher.stop()
+    }
+    try {
+      return { subscribed: true, snapshot: await this.getMonitorSnapshot(params), unsubscribe }
+    } catch (err) {
+      unsubscribe()
+      throw err
+    }
   }
 
   tailLogs(params = {}) {
@@ -2161,6 +2176,7 @@ export class PeerBroker extends EventEmitter {
     this.workflowWaiters.clear();
     this.channelSubscribers.clear();
     this.monitorSubscribers.clear();
+    this.cardWatcher.stop()
 
     // Each worker's 'exit' handler removes its entry from this.workers and then returns early because
     // this.closed is set, so take the peer ids before stopping and record here that those processes ended.

@@ -4,11 +4,11 @@ import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getConfig } from '../config.mjs';
-import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs';
 import { detectDefaultProjectCwd, getProjectLabel, normalizeProjectPath } from '../project.mjs';
 import { callRpc, isDaemonRunning, subscribeMonitor } from '../client/rpc.mjs';
 import { discoverHostPeers, mergeAllPeers } from '../runtime/host-discovery.mjs';
-import { isWindowsTerminalPane, startInWindowsTerminal } from '../runtime/panes.mjs';
+import { attachOpenCommands, buildOpenSessionCommand } from '../runtime/open-command.mjs'
+import { startInWindowsTerminal } from '../runtime/panes.mjs';
 import { systemExe } from '../runtime/windows-tools.mjs';
 import { StateDB, sanitizePeerForClient } from '../storage/db.mjs';
 import { describeStep, executeDeletionPlan, planPeerDeletion } from './host-delete.mjs';
@@ -18,76 +18,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PBRIDGE_BIN = path.resolve(__dirname, '../../bin/pbridge.mjs');
 // [f] 가 차례로 고르는 runtime 값. claude-peer 는 claude-peer 카드 세션의 행이다(runtime/host-discovery.mjs 의 listClaudePeerCards)
 const RUNTIME_CYCLE = ['all', 'cc', 'agy', 'codex', 'custom', 'claude-peer'];
-
-function quoteShellArg(val, platform = process.platform) {
-  const s = String(val);
-  if (platform === 'win32') {
-    return /^[A-Za-z0-9_./:\\@=-]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`;
-  }
-  return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
-function withCwdPrefix(cwd, cmd, platform = process.platform) {
-  if (!cwd) return cmd;
-  const quoted = quoteShellArg(cwd, platform);
-  return platform === 'win32' ? `cd /d ${quoted} && ${cmd}` : `cd ${quoted} && ${cmd}`;
-}
-
-export function buildOpenSessionCommand(peer, { platform = process.platform } = {}) {
-  if (!peer) return null;
-  // A Windows Terminal tab has no command that focuses it (wt.exe focuses tabs by index only). It is the tab
-  // titled <runtime>-<name> in the Windows Terminal window named pbridge.
-  if (peer.exec_mode === 'pane' && isWindowsTerminalPane(peer.pane_id)) return null;
-
-  if (peer.exec_mode === 'pane' && peer.display_state !== 'stopped' && (peer.tmux_session || peer.pane_id)) {
-    const target = peer.tmux_session
-      ? `${peer.tmux_session}:${peer.runtime}-${peer.name}`
-      : peer.pane_id;
-    const sock = peer.tmux_socket ? `-L ${quoteShellArg(peer.tmux_socket, platform)} ` : '';
-    return `tmux ${sock}attach -t ${quoteShellArg(target, platform)}`;
-  }
-
-  if (peer.runtime === 'cc') {
-    if ((peer.source === 'claude-job' || peer.exec_mode === 'background') && peer.job_id) {
-      return withCwdPrefix(peer.cwd, `claude attach ${quoteShellArg(peer.job_id, platform)}`, platform);
-    }
-    const rawSid = peer.resume_session_id || peer.session_id || '';
-    const sid = rawSid && !rawSid.includes('@') && !rawSid.includes('/') ? rawSid : '';
-    const settings = peer.claude_settings ? ` --settings ${quoteShellArg(peer.claude_settings, platform)}` : '';
-    const cmd = sid ? `claude${settings} --resume ${quoteShellArg(sid, platform)}` : `claude${settings} --continue`;
-    return withCwdPrefix(peer.cwd, cmd, platform);
-  }
-
-  if (peer.runtime === 'agy') {
-    if (peer.source === 'agy-ide') {
-      if (platform === 'darwin') {
-        return peer.cwd ? `open -a Antigravity ${quoteShellArg(peer.cwd, platform)}` : 'open -a Antigravity';
-      }
-      return peer.cwd ? `antigravity ${quoteShellArg(peer.cwd, platform)}` : 'antigravity';
-    }
-    const cmd = peer.session_id
-      ? `agy --resume ${quoteShellArg(peer.session_id, platform)}`
-      : 'agy --continue';
-    return withCwdPrefix(peer.cwd, cmd, platform);
-  }
-
-  if (peer.runtime === 'codex') {
-    // Resume with the provider the session recorded; without -c Codex uses the config default.
-    const provider = CODEX_PROVIDER_ID.test(peer.provider || '') ? ` -c model_provider=${peer.provider}` : '';
-    // 프로필로 띄운 세션은 그 프로필도 넘긴다. provider 표가 프로필 파일에만 있으면 -c 만으로는 이어 갈 수 없다
-    const profile = CODEX_PROFILE_NAME.test(peer.codex_profile || '') ? ` -p ${peer.codex_profile}` : ''
-    const cmd = peer.session_id
-      ? `codex${profile} resume${provider} ${quoteShellArg(peer.session_id, platform)}`
-      : `codex${profile} resume${provider} --last`;
-    return withCwdPrefix(peer.cwd, cmd, platform);
-  }
-
-  if (peer.cwd) {
-    const quoted = quoteShellArg(peer.cwd, platform);
-    return platform === 'win32' ? `cd /d ${quoted}` : `cd ${quoted}`;
-  }
-  return null;
-}
 
 export function copyTextToClipboard(
   text,
@@ -151,13 +81,6 @@ export function copyTextToClipboard(
   return { ok: false, method: null };
 }
 
-function attachOpenCommands(peers = []) {
-  return peers.map((p) => ({
-    ...p,
-    open_command: p.open_command || buildOpenSessionCommand(p),
-  }));
-}
-
 export async function collectMonitorSnapshot(config, opts = {}) {
   const includeHost = !opts.brokerOnly;
   const includeStopped = !opts.hideStopped;
@@ -175,9 +98,6 @@ export async function collectMonitorSnapshot(config, opts = {}) {
       },
       { config, timeoutMs: 3000 },
     );
-    if (Array.isArray(snap?.peers)) {
-      snap.peers = attachOpenCommands(snap.peers);
-    }
     return snap;
   }
 
@@ -624,6 +544,7 @@ export async function runTuiViewer(opts = {}) {
       if (str === 'c' || str === 'y' || key.name === 'return') {
         const peer = state.flatRows[state.selectedIndex];
         if (!peer) return;
+        // 0.11.11 까지의 pbridged 가 아직 실행 중이면 그 스냅숏에는 외부 도구가 등록한 명령만 있다
         const cmd = peer.open_command || buildOpenSessionCommand(peer);
         if (!cmd) {
           setStatus('warn', `No open command available for ${peer.handle}.`, 3000);
