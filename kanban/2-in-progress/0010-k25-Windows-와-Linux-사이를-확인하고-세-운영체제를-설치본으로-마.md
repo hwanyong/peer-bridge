@@ -7,8 +7,11 @@ tags: [model:deep, effort:high]
 depends_on: [23, 24]
 collection: [22]
 created_at: 2026-12-26T15:39:21Z
-updated_at: 2026-12-26T16:10:42Z
-status_history: [2026-12-26T15:39:21Z to-do]
+updated_at: 2026-12-26T16:55:55Z
+status_history: [2026-12-26T15:39:21Z to-do, 2026-12-26T16:55:55Z in-progress]
+session: 78dba1e6-8e22-4616-8a31-3790fb2e9b86
+session_started_at: 2026-12-26T16:55:54Z
+session_host: cbb0ceddf539
 ---
 
 ## 목표
@@ -63,3 +66,15 @@ Windows 와 Linux 사이의 원격 연결을 확인하고 고친다. 이어서 �
 ### c1 [handoff] from=main to=k25 at=2026-12-26T16:10:42Z
 
 k23 에서 넘어온 일: Mac 에서 Linux 의 실제 claude · codex 로 보내는 메시지와 codex 카드(1~3)를 확인한다. 사용자에게 VM 의 로그인을 부탁해 두었다. 시작할 때 VM 안에서 claude 와 codex 의 로그인 상태를 먼저 본다. VM 과 접속 방법은 k23 의 [result] 끝에 있다.
+
+### c2 [handoff] from=main to=k25 at=2026-12-26T16:38:31Z
+
+k24 에서 넘어온 일: Mac 에서 Windows 의 실제 codex 로 spawn · send · 카드(launch · tail · wait · stop · --resume)를 확인한다. 로그인 폴더는 D:\dev\pbridge-k24\codex-home 이고 사용자에게 로그인을 부탁해 두었다. 차례를 받은 뒤 codex login status 를 먼저 본다. real.mjs 와 실행 방법은 k24 의 [result] 에 있다. 로그인이 아직이면 대역 확인과 Windows · Linux 사이를 먼저 한다. 끝나면 D:\dev\pbridge-k24 를 지운다.
+
+### c3 [handoff] from=main to=k25 at=2026-12-26T16:55:54Z
+
+k23 · k24 를 main 에 합쳤다. 더 할 일 두 가지. (1) 별도 커밋으로 고친다: pbridge send --wait-reply 가 상대의 턴이 실패하면 status=failed 만 내고 이유 없이 종료 코드 0 으로 끝난다. 이유를 stderr 에 내고 0 이 아닌 종료 코드로 끝낸다. --json 의 기존 필드는 그대로 두고, 문서에 적힌 종료 코드와 어긋나지 않는지 먼저 본다. (2) k24 가 명령줄 읽기를 비동기로 바꿨다. 같은 카드를 동시에 두 번 --resume 하거나 카드 띄우기와 목록 갱신이 겹칠 때 두 번 실행되지 않는지 macOS 에서 한 번 확인한다. Windows 의 로그인은 아직일 수 있다.
+
+### c4 [assign] from=main to=k25 at=2026-12-26T16:55:55Z
+
+claude --bg 로 시작했다. session=78dba1e6-8e22-4616-8a31-3790fb2e9b86 model=opus(model:deep) effort=high
