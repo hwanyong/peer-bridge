@@ -314,10 +314,11 @@ const AI = {
   codex: { label: 'Codex', login: 'codex login' },
 }
 
-// agy 는 로그인되지 않은 것을 원인 코드 없이 오류 문장으로 낸다(runtime/doctor.mjs)
+// agy 는 로그인되지 않은 것을 원인 코드 없이 오류 문장으로 낸다(runtime/doctor.mjs). agy 1.6.4 의 문장은 화면에서 로그인한 적이
+// 없으면 「Please sign in to view account usage. …」 이다
 const aiState = ({ status, reason, summary }) => {
   if (status == 'missing') return 'not_installed'
-  if (reason == 'auth' || (status == 'error' && /authenticat|log(ged)? ?in/i.test(summary))) return 'login_required'
+  if (reason == 'auth' || (status == 'error' && /authenticat|(log(ged)?|sign(ed)?) ?in/i.test(summary))) return 'login_required'
   if (['ok', 'warn'].includes(status)) return 'ready'
   return reason == 'quota' ? 'limited' : 'problem'
 }
