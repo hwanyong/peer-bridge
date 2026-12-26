@@ -21,10 +21,16 @@ pbridge skills install
 peer-bridge 써서 Codex CLI 에게 src/auth.mjs 리뷰를 맡기고, 지적한 것을 고쳐 줘.
 ```
 
+**다른 컴퓨터의 Codex 에도 맡길 수 있습니다.** `pbridge remote setup mini <계정>@<주소>` 로 SSH 연결을 한 번 해 두고 똑같이 말로 지시합니다([자세한 방법](#다른-컴퓨터의-codex-에-작업을-맡기려면-어떻게-하나요)).
+
+```text
+peer-bridge 써서 mini 의 Codex CLI 에게 src/auth.mjs 리뷰를 맡겨 줘.
+```
+
 편집할 설정 파일은 없습니다. 다른 프롬프트 예시와 설치 참고 사항: [빠른 시작](#빠른-시작-2단계--설정-0개).
 
 - **만든 예:** [터미널에서 실행하는 탑뷰 슈팅 게임](examples/topdown-shooter/). claude-peer 세션들이 `peer-bridge` 로 메시지를 주고받으며 만들었습니다.
-- **지원 OS:** 실사용 확인은 macOS 에서만 했습니다. Linux · Windows 는 [데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)을 보세요.
+- **지원 OS:** 실사용 확인은 macOS 에서만 했습니다. 컴퓨터 사이의 연결도 실제 AI CLI 로는 그 CLI 가 Mac 에서 실행되는 경우만 시험했습니다. Linux · Windows 는 [데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)을 보세요.
 
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
@@ -36,7 +42,7 @@ peer-bridge 써서 Codex CLI 에게 src/auth.mjs 리뷰를 맡기고, 지적한 
 
 ## 접근 방식: 공식 도구를 조합한다
 
-peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. 그러나 이 가운데 어느 것도 한 회사의 에이전트가 다른 회사의 에이전트에게 작업을 넘기게 하지는 않습니다. peer-bridge 는 한 컴퓨터 안과 내 컴퓨터들 사이에서 그 한 가지만 더하고 나머지는 공식 도구에 맡깁니다.
+peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. OpenAI 의 [Claude Code 용 Codex 플러그인](https://github.com/openai/codex-plugin-cc)은 같은 컴퓨터에서 Claude Code 가 Codex 에 리뷰와 작업을 맡기게 합니다. peer-bridge 는 Claude Code · Codex · Antigravity 가 어느 방향으로든 서로 작업을 맡기게 하고, 이것은 한 컴퓨터 안에서도 내 컴퓨터들 사이에서도 됩니다. 나머지는 공식 도구에 맡깁니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.ko.dark.svg">
@@ -51,11 +57,12 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 노트북을 닫아도 계속 도는 작업 | Claude Code [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web), Codex cloud tasks, Antigravity [Remote Agents](https://antigravity.google/docs/remote-agents) |
 | 세션마다 git worktree | `claude --worktree`, `claude remote-control --spawn worktree` |
 | 데스크톱 GUI 앱 조작 | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` 또는 CLI), 어느 에이전트에서나 |
-| 한 에이전트가 다른 회사의 에이전트에게 작업을 넘김: 교차 리뷰, `fanout` | **peer-bridge** |
+| 같은 컴퓨터에서 Claude Code 가 Codex 에 변경 사항의 리뷰나 작업을 맡김 | OpenAI 의 [Claude Code 용 Codex 플러그인](https://github.com/openai/codex-plugin-cc) (`/codex:review`, `/codex:rescue`), 또는 **peer-bridge** ([차이](#openai-의-공식-codex-플러그인과-무엇이-다른가요)) |
+| Claude Code · Codex · Antigravity 가 어느 방향으로든 서로 작업을 맡김: 교차 리뷰, `fanout` | **peer-bridge** |
 | 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), SSH 로 연결 |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
-**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 284 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
+**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 286 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -260,6 +267,7 @@ npm start            # node src/main.mjs 와 같습니다
 
 - **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 예상한 산출물 파일이 디스크에 있는지 확인하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
+- **OpenAI 의 [Claude Code 용 Codex 플러그인](https://github.com/openai/codex-plugin-cc)이 적합할 때**: 컴퓨터 한 대의 Claude Code 에서 작업하고, 함께 쓸 다른 에이전트가 Codex 뿐일 때 ([차이](#openai-의-공식-codex-플러그인과-무엇이-다른가요)).
 - **내 컴퓨터들의 AI 세션을 서로 연결할 때는 `peer-bridge` 를 씁니다.** `pbridge remote setup mini <계정>@<주소>` 를 한 번 실행하면 단계마다(SSH 로그인, 상대의 peer-bridge, 등록, AI 로그인) 확인하고, 바꾸기 전에 묻습니다. 그 뒤로 한 컴퓨터의 세션이 다른 컴퓨터의 세션에 메시지를 보내고 답장을 받으며, `pbridge card launch --on mini` 로 그 컴퓨터에서 작업을 실행합니다([인터페이스 명세 5.7절 · 8절](docs/03-interface-spec.md)).
 - **사람이 폰 · 브라우저로 세션을 조작하거나, 클라우드 실행 · worktree 가 필요할 때는 각 회사의 도구를 씁니다** ([접근 방식](#접근-방식-공식-도구를-조합한다) 참고): Claude Code Remote Control 과 Claude 앱, ChatGPT 앱의 Codex, Antigravity Remote Control 입니다. peer-bridge 는 같은 터미널 세션에서 이 도구들과 함께 동작합니다.
 - **풀스택 ADE(예: Paseo)도 연결할 수 있습니다**: 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
@@ -290,6 +298,53 @@ npm start            # node src/main.mjs 와 같습니다
 ---
 
 ## 자주 묻는 질문 (FAQ)
+
+### Claude Code 가 쓴 코드를 Codex 가 리뷰하게 하려면 어떻게 하나요?
+그 Claude Code 세션에 *"peer-bridge 써서 Codex CLI 에게 src/auth.mjs 리뷰를 맡기고, 지적한 것을 고쳐 줘."* 라고 지시하세요. Claude Code 가 그 프로젝트에 Codex worker 를 띄워 요청을 보내고, 리뷰를 답장으로 받습니다. 같은 일을 명령으로 직접 할 수도 있습니다.
+
+```bash
+pbridge daemon start
+pbridge spawn codex --name reviewer
+pbridge send codex:reviewer "src/auth.mjs 를 리뷰해 줘" --wait-reply
+```
+
+한 AI 가 작성하고 다른 AI 가 승인할 때까지 최대 2 라운드 리뷰하게 하려면:
+
+```bash
+pbridge spawn cc --name author
+pbridge workflow cross-review --author cc:author --reviewer codex:reviewer --prompt "src/auth.mjs 에서 빈 비밀번호를 거절하게 고쳐 줘" --rounds 2
+```
+
+### 다른 컴퓨터의 Codex 에 작업을 맡기려면 어떻게 하나요?
+`pbridge remote setup mini <계정>@<주소>` 로 그 컴퓨터를 한 번 연결한 뒤 프롬프트에 그 이름을 적으세요: *"peer-bridge 써서 mini 의 Codex CLI 에게 이 프로젝트의 테스트를 실행하고 실패한 것을 고치게 해 줘."* `remote setup` 은 그 컴퓨터의 SSH 로그인 · Node.js · peer-bridge · AI 로그인을 확인하고, 바꾸기 전에 묻습니다. 명령으로 직접 하려면:
+
+```bash
+# 그 컴퓨터의 Codex worker 에 메시지를 보내고 답장 받기
+pbridge spawn codex --name reviewer --on mini
+pbridge send codex:reviewer@mini "src/auth.mjs 를 리뷰해 줘" --wait-reply
+
+# 연결이 끊겨도 그 컴퓨터에서 계속 실행되는 긴 작업
+pbridge card launch --on mini --service codex --name fix-tests --prompt-file task.md
+```
+
+- peer-bridge 는 파일을 복사하지 않습니다. git 이나 공유 폴더로 두 컴퓨터에 같은 프로젝트가 있어야 합니다. 폴더 경로가 다르면 `pbridge remote map` 으로 짝을 정합니다.
+- 믿을 수 있는 컴퓨터만 등록하세요. 등록한 두 컴퓨터는 서로 상대 컴퓨터에서 AI 세션을 띄우고 명령을 실행할 수 있습니다.
+- 실제 Codex CLI 로는 Mac 두 대 사이에서 시험했습니다. Linux 나 Windows 에서 실행되는 Codex 는 원격 연결로 시험하지 않았습니다. 그쪽에서는 AI CLI 자리에 시험용 스크립트(대역)를 썼습니다([데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)).
+
+### OpenAI 의 공식 Codex 플러그인과 무엇이 다른가요?
+OpenAI 의 [Claude Code 용 Codex 플러그인](https://github.com/openai/codex-plugin-cc)은 같은 컴퓨터에서 Claude Code 가 Codex 를 쓰게 합니다. `peer-bridge` 는 Claude Code · Codex CLI · Antigravity 가 어느 방향으로든, 다른 내 컴퓨터와도 서로 작업을 맡기게 합니다. 아래 표는 2026-12-26 에 플러그인 1.0.6 의 README 와 코드를 읽고 적었습니다.
+
+| | Claude Code 용 Codex 플러그인 | `peer-bridge` |
+| :--- | :--- | :--- |
+| 맡기는 쪽 | Claude Code | Claude Code · Codex CLI · Antigravity |
+| 작업하는 쪽 | Codex | Claude Code · Codex CLI · Antigravity |
+| 실행하는 곳 | 같은 컴퓨터 | 같은 컴퓨터, 또는 SSH 로 연결한 다른 내 컴퓨터 |
+| 지시하는 방법 | `/codex:review`, `/codex:adversarial-review`, `/codex:rescue`. 작업은 자연어로도 맡김 | `peer-bridge` 를 언급한 자연어, 또는 `pbridge` 명령 |
+| 리뷰 대상 | 커밋하지 않은 변경, 또는 `--base <ref>` 와 비교한 브랜치를 명령이 고름 | 프롬프트에 적은 것 |
+| 리뷰 반복 | 선택 기능인 review gate: Codex 리뷰가 문제를 찾으면 Claude Code 가 턴을 끝내지 못함 | `cross-review`: 리뷰어가 지적한 것을 작성자가 고침. `--rounds` 횟수까지 |
+| Claude Code 대화를 Codex 로 옮기기 | `/codex:transfer` | 없음 |
+
+컴퓨터 한 대의 Claude Code 에서 Codex 리뷰를 받으려는 것이면 **플러그인을 고르세요.** 리뷰 명령에 프롬프트를 적을 필요가 없고, OpenAI 가 직접 만든 플러그인입니다. Codex 나 Antigravity 도 작업을 맡겨야 하거나, Antigravity 나 Claude Code 가 작업해야 하거나, 다른 컴퓨터에서 실행해야 하면 **`peer-bridge` 를 고르세요.**
 
 ### 사용하기 전에 `.mcp.json`이나 훅(hooks)을 따로 설정해야 하나요?
 아니요. `npm install -g peer-bridge` 다음에 `pbridge skills install` 을 실행하면 전역 AI 스킬 경로(`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge` 등)에 CLI 직결형 `SKILL.md`가 설치됩니다. 별도 설정 없이 프롬프트에 `peer-bridge`만 언급하면 바로 동작합니다.

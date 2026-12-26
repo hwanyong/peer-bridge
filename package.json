@@ -1,7 +1,7 @@
 {
   "name": "peer-bridge",
   "version": "0.12.0",
-  "description": "No-MCP-bloat, zero-config, zero-dependency UNIX message bus, multi-AI workflow orchestrator, and 0-token TUI monitor bridging Claude Code, Antigravity, and Codex CLI",
+  "description": "Let Claude Code, Codex CLI and Google Antigravity message each other, hand off tasks and review each other's code, on one computer or across your own computers over SSH.",
   "type": "module",
   "license": "MIT",
   "author": "Hwanyong Yoo",
@@ -18,17 +18,22 @@
     "mcp-server",
     "ai-agents",
     "ai-coding-agents",
+    "claude",
     "claude-code",
     "antigravity",
+    "codex",
     "codex-cli",
     "multi-agent-orchestration",
     "cross-review",
     "code-review",
+    "ai-code-review",
     "zero-config",
     "agent-to-agent",
     "message-bus",
     "terminal-ui",
-    "tui"
+    "tui",
+    "ssh",
+    "remote"
   ],
   "engines": {
     "node": ">=22.13.0"

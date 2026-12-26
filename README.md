@@ -21,10 +21,16 @@ pbridge skills install
 Use peer-bridge: have Codex CLI review src/auth.mjs, then fix what it finds.
 ```
 
+**Codex on another of your computers?** Connect it once over SSH with `pbridge remote setup mini <user>@<address>`, then ask the same way ([how it works](#how-do-i-give-a-task-to-codex-on-another-computer)):
+
+```text
+Use peer-bridge: have Codex CLI on mini review src/auth.mjs.
+```
+
 There is no config file to edit. More prompts and install notes: [Quickstart](#quickstart-2-steps-zero-configuration).
 
 - **Built with it:** [a top-down shooter that runs in the terminal](examples/topdown-shooter/), made by claude-peer sessions that exchanged messages over `peer-bridge`.
-- **Platforms:** daily use has been confirmed on macOS only. For Linux and Windows, see [Desktop OS Compatibility](#desktop-os-compatibility).
+- **Platforms:** daily use has been confirmed on macOS only, and connections between computers have been tested with the real AI CLIs only where those CLIs run on a Mac. For Linux and Windows, see [Desktop OS Compatibility](#desktop-os-compatibility).
 
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
@@ -36,7 +42,7 @@ There is no config file to edit. More prompts and install notes: [Quickstart](#q
 
 ## Approach: Compose the Official Tools
 
-peer-bridge is not an all-in-one agent app. The three vendors already ship remote access, mobile clients, worktrees and cloud runs for their own agents, and Cua Driver lets any agent operate desktop GUI apps. None of them hands a task from one vendor's agent to another vendor's agent. peer-bridge adds that one piece, on one computer or between your own computers, and leaves the rest to the official tools:
+peer-bridge is not an all-in-one agent app. The three vendors already ship remote access, mobile clients, worktrees and cloud runs for their own agents, and Cua Driver lets any agent operate desktop GUI apps. OpenAI's [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) hands reviews and tasks from Claude Code to Codex on the same computer. peer-bridge lets Claude Code, Codex and Antigravity hand work to each other in any direction, on one computer or between your own computers, and leaves the rest to the official tools:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.en.dark.svg">
@@ -51,11 +57,12 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | Keep a task running while the laptop is closed | Claude Code [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web), Codex cloud tasks, Antigravity [Remote Agents](https://antigravity.google/docs/remote-agents) |
 | A git worktree per session | `claude --worktree`, `claude remote-control --spawn worktree` |
 | Operate desktop GUI apps | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` or its CLI), from any agent |
-| One agent hands work to another vendor's agent: cross-review, fan-out | **peer-bridge** |
+| From Claude Code, have Codex review your changes or take over a task on the same computer | OpenAI's [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) (`/codex:review`, `/codex:rescue`), or **peer-bridge** ([differences](#how-is-peer-bridge-different-from-openais-official-codex-plugin-for-claude-code)) |
+| Claude Code, Codex and Antigravity hand work to each other in any direction: cross-review, fan-out | **peer-bridge** |
 | Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), over SSH |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 284 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 286 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -284,6 +291,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 - **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code and check that the expected files exist on disk, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
+- **Use OpenAI's [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) when** you work in Claude Code on one computer and Codex is the only other agent you need ([differences](#how-is-peer-bridge-different-from-openais-official-codex-plugin-for-claude-code)).
 - **To connect AI sessions on your own computers to each other, use `peer-bridge`.** Run `pbridge remote setup mini <user>@<address>` once: it checks each step (SSH login, peer-bridge there, registration, AI logins) and asks before it changes anything. After that, a session on one computer can message a session on the other and get its reply, and `pbridge card launch --on mini` runs a task there ([interface spec §5.7 and §8](docs/03-interface-spec.md)).
 - **To drive a session yourself from a phone or browser, and for cloud runs and worktrees, use the vendors' own tools** (see [Approach](#approach-compose-the-official-tools)): Claude Code Remote Control and the Claude app, Codex in the ChatGPT app, Antigravity Remote Control. peer-bridge works alongside them in the same terminal sessions.
 - **A full-stack ADE (like Paseo) can still join.** Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
@@ -314,6 +322,53 @@ The runners are GitHub's `macos-latest`, `ubuntu-latest` and `windows-latest` im
 ---
 
 ## Frequently Asked Questions (FAQ)
+
+### How do I have Codex review the code that Claude Code wrote?
+Ask Claude Code in the same session: *"Use peer-bridge: have Codex CLI review src/auth.mjs, then fix what it finds."* Claude Code starts a Codex worker in your project, sends it the request and gets the review back as the reply. You can also run the same steps yourself:
+
+```bash
+pbridge daemon start
+pbridge spawn codex --name reviewer
+pbridge send codex:reviewer "Review src/auth.mjs" --wait-reply
+```
+
+To have one AI write and the other review until it approves, for at most 2 rounds:
+
+```bash
+pbridge spawn cc --name author
+pbridge workflow cross-review --author cc:author --reviewer codex:reviewer --prompt "Reject empty passwords in src/auth.mjs" --rounds 2
+```
+
+### How do I give a task to Codex on another computer?
+Connect that computer once with `pbridge remote setup mini <user>@<address>`, then name it in your prompt: *"Use peer-bridge: have Codex CLI on mini run the tests of this project and fix what fails."* `remote setup` checks the SSH login, Node.js, peer-bridge and the AI logins there, and asks before it changes anything. To run the steps yourself:
+
+```bash
+# a message to a Codex worker there, and its reply
+pbridge spawn codex --name reviewer --on mini
+pbridge send codex:reviewer@mini "Review src/auth.mjs" --wait-reply
+
+# a longer task that keeps running there if the connection drops
+pbridge card launch --on mini --service codex --name fix-tests --prompt-file task.md
+```
+
+- peer-bridge copies no files. The project must be on both computers, for example through git or a shared folder. If its folder differs there, set the pair with `pbridge remote map`.
+- Register only computers you trust. Each registered computer can start AI sessions and run commands on the other.
+- The real Codex CLI has been tested this way between two Macs. Codex running on Linux or Windows has not been tested over a remote connection: there, test scripts took the place of the AI CLIs ([Desktop OS Compatibility](#desktop-os-compatibility)).
+
+### How is `peer-bridge` different from OpenAI's official Codex plugin for Claude Code?
+The [Codex plugin](https://github.com/openai/codex-plugin-cc) lets Claude Code use Codex on the same computer. `peer-bridge` lets Claude Code, Codex CLI and Antigravity hand work to each other in any direction, also between your own computers. This table is based on the README and code of plugin version 1.0.6, read on 2026-12-26:
+
+| | Codex plugin for Claude Code | `peer-bridge` |
+| :--- | :--- | :--- |
+| Who asks | Claude Code | Claude Code, Codex CLI or Antigravity |
+| Who does the work | Codex | Claude Code, Codex CLI or Antigravity |
+| Where it runs | The same computer | The same computer, or another of yours over SSH |
+| How you ask | `/codex:review`, `/codex:adversarial-review`, `/codex:rescue`. Tasks also in plain language | Plain language that mentions `peer-bridge`, or the `pbridge` commands |
+| What is reviewed | The command picks your uncommitted changes, or your branch against `--base <ref>` | What you name in the prompt |
+| Review loop | Optional review gate: Claude Code cannot stop while the Codex review finds issues | `cross-review`: the author fixes what the reviewer finds, up to `--rounds` |
+| Move a Claude Code conversation into Codex | `/codex:transfer` | Not available |
+
+**Choose the plugin** if you work in Claude Code on one computer and want Codex reviews. Its review commands need no prompt, and it is OpenAI's own plugin. **Choose `peer-bridge`** if Codex or Antigravity should also ask for work, if Antigravity or Claude Code should do it, or if the work should run on another computer.
 
 ### Do I need to configure `.mcp.json` or hooks before using `peer-bridge`?
 No. Run `npm install -g peer-bridge`, then `pbridge skills install`. The second command installs a CLI-first `SKILL.md` into your global AI skill folders (`~/.agents/skills/peer-bridge`, `~/.claude/skills/peer-bridge`, plus `~/.codex/skills` if present). Just mention `peer-bridge` in your AI prompt. No config files, hooks, or MCP setup are required.
