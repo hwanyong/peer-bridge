@@ -294,7 +294,7 @@ const setUpRegistration = async (ctx) => {
       args: ['--approve', 'register'],
       changes: [
         change('here', `Register that computer as "${name}"`),
-        change('there', `Register this computer${selfName ? ` as "${selfName}"` : ''}. Through pbridge, each computer can then run anything on the other, except where "pbridge remote mode" limits it`),
+        change('there', `Register this computer${selfName ? ` as "${selfName}"` : ''}. Through pbridge, each computer can then run anything on the other`),
       ],
     })
   }

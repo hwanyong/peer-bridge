@@ -598,7 +598,7 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 | `login` | `HOST_KEY_UNKNOWN` · `LOGIN_REQUIRED` | `HOST_KEY_CHANGED` · `HOST_KEY_MISMATCH`(적은 지문과 다름) · `KEY_LOCKED`(키에 암호가 있음) · `LOGIN_DENIED`(비밀번호나 계정이 틀림) · `PASSWORD_PROMPT_UNAVAILABLE` · `KEY_NEEDS_MANUAL_SETUP`(상대가 비밀번호 로그인을 받지 않거나 Windows) · `KEY_NOT_CREATED` · `KEY_NOT_ADDED` · `KEY_NOT_ACCEPTED` |
 | `pbridge` | `PBRIDGE_MISSING` · `VERSION_MISMATCH`(상대가 낮음) · `DAEMON_OUTDATED` | `NODE_MISSING` · `NODE_TOO_OLD` · `INSTALL_FAILED` · `VERSION_MISMATCH`(이쪽이 낮음). 설치한 뒤에도 맞지 않으면 왼쪽의 코드 |
 | `register` | `NOT_REGISTERED` · `CONNECTION_FAILED`(등록했지만 연결되지 않음) | `REMOTE_NAME_TAKEN` · `REGISTERED_AS_OTHER_NAME` · `SAME_COMPUTER` · `PBRIDGE_NOT_READY` · `LOCAL_DAEMON_OUTDATED`, 8.4절의 코드 |
-| `ai` | - | `AI_LOGIN_REQUIRED` · `AI_NOT_INSTALLED` · `AI_NOT_READY` · `AI_CHECK_FAILED` · `PBRIDGE_NOT_READY` · `REMOTE_NOT_REGISTERED` · `REMOTE_NAME_TAKEN`(적은 주소가 그 이름으로 등록한 컴퓨터가 아님) · `REMOTE_NOT_ALLOWED` |
+| `ai` | - | `AI_LOGIN_REQUIRED` · `AI_NOT_INSTALLED` · `AI_NOT_READY` · `AI_CHECK_FAILED` · `PBRIDGE_NOT_READY` · `REMOTE_NOT_REGISTERED` · `REMOTE_NAME_TAKEN`(적은 주소가 그 이름으로 등록한 컴퓨터가 아님) · `SESSION_NOT_ALLOWED` |
 | `login` 부터 모두 | - | `ADDRESS_NOT_FOUND` · `SSH_OFF`(연결을 거절함. 원격 로그인을 켜는 위치를 안내) · `UNREACHABLE` · `SSH_NOT_INSTALLED` · `SSH_FAILED`(그 밖. `details.ssh_error` 에 `ssh` 의 stderr) |
 
 `pbridge remote info` 는 `setup` 이 상대 컴퓨터에서 실행하는 내부 명령입니다. 연결 형식 · 판 · `home_id` 를 JSON 한 줄로 내고, `pbridged` 를 띄우거나 파일을 쓰지 않습니다. 이 명령이 없는 판(0.11.11 까지)은 원격 연결을 하지 못하는 판입니다. 상대의 명령은 로그인 셸에서 실행하고, 거기에 `pbridge` 가 없으면 대화형 셸의 `PATH` 를 씁니다. nvm 처럼 `.zshrc` · `.bashrc` 에서 `PATH` 를 정하는 도구로 설치한 `pbridge` 도 찾습니다. `remote add` 와 다시 연결할 때도 같습니다.
