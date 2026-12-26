@@ -331,7 +331,9 @@ export class RemoteHub {
     if (capability) {
       // exec.start 는 --cwd 가 상대 경로이거나 카드의 폴더일 수 있어 실제로 실행할 폴더를 보여 준다
       const shown = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : labeled.params
-      const isCallerConnected = () => this.computers.get(homeId)?.isConnected == true
+      // 다시 등록하면 연결 상태가 새로 만들어진다. 이 요청을 받은 등록의 연결만 본다
+      const computer = this.computers.get(homeId)
+      const isCallerConnected = () => computer?.isConnected == true
       await this.broker.waitForApproval({ caller, capability, method, params: labeled.params, shown }, { signal: ctx.signal, onWaiting: ctx.onWaiting, isCallerConnected })
     }
     if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)

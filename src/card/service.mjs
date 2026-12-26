@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureHomeDir } from '../config.mjs'
-import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
+import { CODEX_PROVIDER_ID, EFFORT_VALUE, RpcError, codexProfileProblem } from '../protocol.mjs'
 import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
 import { createChild, describeNarrowed, readPreviousSession } from '../session/caller.mjs'
-import { writeSession } from '../session/store.mjs'
+import { readSession, writeSession } from '../session/store.mjs'
 import { openPrivateFile } from '../storage/private-file.mjs'
 import {
   CARD_EXECUTOR,
@@ -19,6 +19,7 @@ import {
   findCard,
   hostId,
   isRunningState,
+  isSessionId,
   isSupervisorAlive,
   isThisHost,
   isWaitingForApproval,
@@ -27,6 +28,7 @@ import {
   observedState,
   readState,
   shortIdOf,
+  statePathOf,
   transcriptPathOf,
   writeState,
 } from './store.mjs'
@@ -131,6 +133,13 @@ export const newCardState = ({ dir, sessionId, request, service, previous }) => 
 
 // 이 카드 세션의 조상과 제한을 적는다(session/store.mjs). caller 는 띄우는 세션이고, home 은 다른 컴퓨터에 띄울 때 그 컴퓨터의 home_id 다.
 // 적은 것보다 좁아진 기능이 있으면 그것을 알리는 문장을, 없으면 null 을 낸다
+// 요청에 실려 온 sessionId 가 새 것인지 확인한다. 이미 있는 세션의 기록을 덮어쓰면, 승인받은 카드의 between-turns 명령을
+// 승인한 것과 다른 명령으로 바꿀 수 있다
+export const assertNewSessionId = (config, sessionId) => {
+  if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
+  if (fs.existsSync(statePathOf(cardsDir(config), sessionId)) || readSession(config, sessionId)) throw new RpcError('CARD_REFUSED', `A session ${sessionId} already exists. Nothing ran.`)
+}
+
 export const recordCardSession = (config, { sessionId, request, service, previous, caller, home = null }) => {
   const child = createChild({
     id: sessionId,

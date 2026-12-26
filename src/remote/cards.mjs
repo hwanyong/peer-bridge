@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { BETWEEN_TURNS_GRACE_MS, runBetweenTurns } from '../card/between-turns.mjs'
-import { CardUsageError, STOP_WAIT_MS, checkRequest, isStarting, launchCard, newCardState, readPrevious, recordCardSession, stopCard } from '../card/service.mjs'
+import { CardUsageError, STOP_WAIT_MS, assertNewSessionId, checkRequest, isStarting, launchCard, newCardState, readPrevious, recordCardSession, stopCard } from '../card/service.mjs'
 import {
   CARD_EXECUTOR,
   READ_CHUNK_BYTES,
@@ -171,6 +171,7 @@ export class RemoteCards {
   // caller 는 띄우는 세션이다. 조상과 제한은 두 쪽이 각자 적고, 요청의 확인은 상대가 한다
   async launch({ remote, sessionId, request, timeoutMs }, caller) {
     const deadline = Date.now() + timeoutMs
+    assertNewSessionId(this.config, sessionId)
     const previous = readPrevious(this.dir, request)
     const service = checkRequest(request, previous)
     const computer = previous ? this.hub.computerOf(previous.remote.homeId, previous.remote.name) : this.hub.computerNamed(remote)
@@ -187,7 +188,7 @@ export class RemoteCards {
     const notice = recordCardSession(this.config, { sessionId, request, service, previous, caller, home: homeId })
     // between-turns 명령은 이쪽에서 실행한다. homeBetweenTurns 는 상대에서 승인하는 쪽에 보여 줄 값이다
     const { betweenTurns, ...sent } = request
-    const params = { sessionId, ...sent, service: previous ? null : service, cwd, hasBetweenTurns: betweenTurns != null, homeBetweenTurns: betweenTurns }
+    const params = { ...sent, sessionId, service: previous ? null : service, cwd, hasBetweenTurns: betweenTurns != null, homeBetweenTurns: betweenTurns }
     this.launching.add(sessionId)
     try {
       await computer.callWithin('card.launch', params, { deadline, isDurable: true, caller: this.hub.outgoingCaller(caller) })
@@ -324,17 +325,22 @@ export class RemoteCards {
   // ---- 실행하는 쪽 ----
 
   async _runLaunch(homeId, { sessionId, hasBetweenTurns, homeBetweenTurns = null, ...request }, { caller, waitsFor }) {
-    if (!isSessionId(sessionId)) throw new RpcError('INVALID_PARAMS', '"sessionId" must be a UUID')
     if (this.refused.has(sessionId)) throw new RpcError('CARD_REFUSED', 'That launch was already reported as not received')
-    // 같은 요청이 다시 왔다(응답이 전달되지 않았다)
-    const isRepeated = fs.existsSync(statePathOf(this.dir, sessionId))
+    // 그 컴퓨터가 이미 띄운 세션이면 같은 요청이 다시 온 것이다(응답이 전달되지 않았다)
+    const isRepeated = this._findLaunched(homeId, sessionId)
     if (!isRepeated) {
+      assertNewSessionId(this.config, sessionId)
       // 이 데몬이 시작한 뒤에 설치한 서비스도 찾는다
       const config = getConfig({ homeDir: this.config.homeDir })
       await launchCard({ ...request, betweenTurns: null }, config, { sessionId, launchedBy: homeId, hasRemoteBetweenTurns: hasBetweenTurns, homeBetweenTurns, caller, waitsFor })
     }
     await this._watch(homeId, sessionId, 0)
     return { received: true }
+  }
+
+  _findLaunched(homeId, sessionId) {
+    const hasState = isSessionId(sessionId) && fs.existsSync(statePathOf(this.dir, sessionId))
+    return hasState && readState(this.dir, sessionId).launchedBy == homeId
   }
 
   async _runStop(sessionId) {

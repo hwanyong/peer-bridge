@@ -75,8 +75,12 @@ export class RequestExchange {
     this.subscriptions.clear()
   }
 
+  // 받은 요청을 모두 멈춘다. activeRuns 에는 지금 연결로 받은 것만 있으므로, 끊긴 동안 승인을 기다리는 요청은 runs 에서 멈춘다
   stopRuns() {
-    for (const run of this.runs.values()) clearTimeout(run.keepTimer)
+    for (const run of this.runs.values()) {
+      clearTimeout(run.keepTimer)
+      run.stop()
+    }
     for (const run of this.activeRuns.values()) run.stop()
     this.runs.clear()
     this.activeRuns.clear()
