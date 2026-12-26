@@ -247,6 +247,8 @@ export class RemoteHub {
   async call({ remote, method, params: given = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
     if (typeof method != 'string' || !method) throw new RpcError('INVALID_PARAMS', 'Missing "method"')
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    // 카드는 cards.mjs 의 launch 만 띄운다. 승인하는 쪽에 보여 줄 between-turns 명령이 실제로 실행할 것과 같아야 한다
+    if (method == 'card.launch' && ctx.caller?.allow != null) throw new RpcError('SESSION_NOT_ALLOWED', 'A limited session starts card sessions there with "pbridge card launch --on". Nothing ran.')
     const computer = this.computerNamed(remote)
     const params = this.broker.withLimitedSender(ctx.caller, method, given)
     if (params.from) this.assertNotRelayed(this.broker._resolveSender(params.from, params.cwd || null), { handle: remote })

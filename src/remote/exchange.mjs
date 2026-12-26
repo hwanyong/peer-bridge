@@ -41,6 +41,8 @@ export class RequestExchange {
     const isRebooted = this.peerBootId != null && this.peerBootId != bootId
     this.link = link
     this.peerBootId = bootId
+    // 다시 시작한 상대에는 승인을 기다리던 요청을 보낸 쪽이 남아 있지 않다. 나중에 승인되어 실행되지 않게 거둔다
+    if (isRebooted) for (const run of this.runs.values()) if (run.approval) run.stop()
     link.start((msg) => this._receive(link, msg))
     for (const key of this.cancelledKeys) link.send({ jsonrpc: '2.0', method: 'link.cancel', params: { request_key: key } })
     this.cancelledKeys.clear()
