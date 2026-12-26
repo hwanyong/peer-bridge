@@ -178,10 +178,9 @@ export class RemoteExecs {
   // 명령을 실행할 폴더. --home 이면 그 카드 세션의 폴더가 기준이다
   folderFor({ home_id: homeId, self_name: selfName }, { cwd, cardSessionId }) {
     const base = cardSessionId ? this.hub.cards.folderOf(homeId, cardSessionId) : null
-    if (!base && !(typeof cwd == 'string' && path.isAbsolute(cwd))) throw new RpcError('REMOTE_CWD_NOT_FOUND', `${cwd} is not an absolute path on ${selfName}. Pass --cwd with a folder there.`)
     // 카드의 폴더를 기준으로 푸는 것은 상대 경로뿐이다
     const isRelative = base && !path.isAbsolute(cwd ?? '')
-    return assertFolder(isRelative ? path.resolve(base, cwd ?? '') : cwd, selfName)
+    return assertFolder(isRelative ? path.resolve(base, cwd ?? '') : String(cwd ?? ''), selfName)
   }
 
   async _runStart(entry, { execId, argv, cwd, timeoutSec, env, cardSessionId }, caller) {
