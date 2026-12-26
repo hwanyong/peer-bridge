@@ -76,7 +76,7 @@ pbridge spawn codex --name deep-auditor --effort high --mode headless --json
   ```
 
 ## 5. Agents on Another Computer
-When the user names another computer, run `pbridge remote list` and use the registered `<name>` that matches. Registering lets each computer do everything on the other, as if local, unless the user limited it with `pbridge remote mode`.
+When the user names another computer, run `pbridge remote list` and use the registered `<name>` that matches. Registering lets each computer do everything on the other, as if local.
 
 **Not registered:** ask the user for the SSH destination (`user@host` or an ssh config alias; `pbridge remote find` lists computers in this network) and the name to call that computer. Then:
 ```bash
@@ -118,7 +118,7 @@ Exit 123 means the result is unknown: check before running it again. 124 timed o
 | `REMOTE_RESULT_UNKNOWN` | `pbridge peers --on mini --all`, `task list --on mini`, `workflow list --on mini` |
 | `card launch` returns `confirmed: false` (exit 0), or a card is `unknown` | `pbridge card wait <sessionId>` (reconnects) |
 
-`REMOTE_NOT_ALLOWED` means that computer refused the request and nothing ran. Show the user the message: it has the command to run on that computer. Do not try another way to run it, and do not change a mode unless the user asks.
+`SESSION_NOT_ALLOWED` means this session was started with `--allow` and may not do that; nothing ran. Report it to whoever the message names, and do not try another way. Pass `--allow <message,run,exec,stop|none>` to `spawn` or `card launch` only when the user asks to limit a session.
 
 If the check cannot connect either, tell the user the result is unknown. `REMOTE_UNREACHABLE` from `send` or `spawn` means it was not sent. Details: `docs/03-interface-spec.md` sections 5.7 (cards) and 8 (remote) at https://github.com/hwanyong/peer-bridge.
 

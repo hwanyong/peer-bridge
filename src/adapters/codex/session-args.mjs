@@ -8,9 +8,10 @@ import { resolveSpawnTarget } from '../../runtime/spawn-target.mjs'
 const execFileAsync = promisify(execFile)
 const LIST_TIMEOUT_MS = 5000
 
-const runMcpList = async ({ bin, profile, cwd, env }, extraArgs = []) => {
+const runMcpList = async ({ bin, profile, cwd, env, onStart = () => {} }, extraArgs = []) => {
   const target = resolveSpawnTarget(bin, [...(profile ? ['-p', profile] : []), 'mcp', 'list', '--json', ...extraArgs])
   const running = execFileAsync(target.command, target.args, { cwd, env, timeout: LIST_TIMEOUT_MS, windowsHide: true })
+  onStart(running.child)
   running.child.stdin.end()
   return (await running).stdout
 }
@@ -30,6 +31,7 @@ const mcpArgs = async (codex, session) => {
   return args
 }
 
+// onStart 는 codex mcp list 프로세스를 띄울 때마다 받는다. 부르는 쪽이 그 사이에 중지되면 그 프로세스를 끝낸다.
 // problem 은 MCP 서버에 세션 id 를 넘기지 못한 이유다. 그래도 Codex 는 띄운다
 export const codexSessionArgs = async ({ session, ...codex }) => {
   const shellArgs = ['-c', `shell_environment_policy.set.PBRIDGE_SESSION=${JSON.stringify(session)}`]

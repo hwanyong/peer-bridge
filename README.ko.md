@@ -331,7 +331,6 @@ pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계
 pbridge remote find                            # 같은 네트워크에서 SSH 를 켠 컴퓨터(macOS)
 pbridge remote setup <이름> <계정>@<주소> [--check]   # 다시 실행해도 됨. --check 는 아무것도 바꾸지 않음
 pbridge remote add <이름> <ssh-destination> | list | remove <이름> | map <이름> <이쪽 폴더> <상대 폴더>
-pbridge remote mode <이름> [full | allowlist message,list,run,exec,stop,logs]   # 그 컴퓨터가 이 컴퓨터에 할 수 있는 일(기본값 full)
 pbridge remote exec <이름> [--cwd <폴더>] [--timeout <초>] -- <명령>   # 그 컴퓨터에서 명령 하나를 실행. 카드 세션 안에서는 이름 대신 --home 이 띄운 컴퓨터
 pbridge peers --on <이름>                      # spawn, close, task, workflow, logs 도 같음
 pbridge send agy:ui@<이름> "<메시지>" [--wait-reply]
@@ -347,6 +346,7 @@ pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
 pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <파일>
 pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <규칙>(CLI · RPC 만, MCP 는 받지 않음)
+pbridge spawn codex --name reader --allow message,run   # 이 세션과 이 세션이 띄운 세션이 pbridge 로 할 수 있는 일을 제한: message, run, exec, stop, none(기본값은 제한 없음, card launch 도 같음)
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge spawn codex --name omlx-tester --profile ccswitch-omlx   # codex exec -p ccswitch-omlx($CODEX_HOME/ccswitch-omlx.config.toml), resume 턴에도 넘김
 pbridge spawn codex --name deep-reviewer --effort high   # codex -c model_reasoning_effort=high(agy · cc 는 --effort high)

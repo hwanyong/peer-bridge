@@ -9,8 +9,8 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 여덟 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
-// 다섯째부터 여덟째는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
+// 확인하는 것 아홉 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
 // 3. spawn 이 runtime(cc · agy · codex) × mode(headless · pane) 마다 model 과 effort 를 서비스 인자로 넘긴다.
@@ -25,6 +25,8 @@
 // 6. 상태 파일의 pid 가 감독 프로세스가 아닌 프로세스이면(pid 재사용) cards --json 이 그 카드를 failed 로 낸다
 // 7. card launch 가 다른 사용자가 읽을 수 있는 --env-json 을 거절하고, 실행 중인 사용자만 읽을 수 있는 것은 받는다
 // 8. pbridge tui 의 Claude Code 행이 실행 중인 claude 프로세스의 --settings 에서 provider 를 읽는다
+// 9. 세션 권한(docs/04-session-permissions.md 9.2절의 1 ~ 3). --allow 없이 띄운 세션과 세션을 밝히지 않은 요청은 모두 되고 조상 목록이
+//    기록된다. --allow none 세션의 요청 여섯 가지는 SESSION_NOT_ALLOWED 이고 아무것도 바뀌지 않는다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -112,11 +114,16 @@ const holdPidFile = path.join(root, `${HOLD_NAME}.pid`)
 
 // 받은 인자를 argv.jsonl 에 한 줄로 적는 대역 실행 파일. macOS · Linux 는 shebang 으로, Windows 는 resolveSpawnTarget 이
 // .mjs 를 node 로 실행한다. 인자에 HOLD_NAME 이 있으면 pid 를 적고 끝나지 않는다
+// pbridge 는 codex 의 턴마다 먼저 codex mcp list --json 을 실행한다(src/adapters/codex/session-args.mjs). 대역은 등록된 서버가 없다고
+// 답하고, 받은 인자의 기록에는 남기지 않는다
+const ANSWER_MCP_LIST = ["if (process.argv.includes('mcp')) {", "  console.log('[]')", '  process.exit(0)', '}']
+
 const standIn = (name) => {
   const file = path.join(binDir, `${name}.mjs`)
   const body = [
     `#!${process.execPath}`,
     "import fs from 'node:fs'",
+    ...ANSWER_MCP_LIST,
     `fs.appendFileSync(${JSON.stringify(argvLog)}, \`\${JSON.stringify([${JSON.stringify(name)}, ...process.argv.slice(2)])}\\n\`)`,
     `if (process.argv.includes(${JSON.stringify(HOLD_NAME)})) {`,
     `  fs.writeFileSync(${JSON.stringify(holdPidFile)}, String(process.pid))`,
@@ -165,6 +172,7 @@ const env = {
 // Claude Code 세션 안에서 돌려도 그 세션의 peer 로 등록되지 않게 한다
 delete env.CLAUDE_CODE_SESSION_ID
 delete env.PBRIDGE_PEER_NAME
+delete env.PBRIDGE_SESSION
 
 const npm = (args) => {
   const cli = process.env.npm_execpath
@@ -306,6 +314,7 @@ const checkCardStop = async () => {
   const slow = nodeScript('slow-codex.mjs', [
     "import { spawn } from 'node:child_process'",
     "import fs from 'node:fs'",
+    ...ANSWER_MCP_LIST,
     `fs.writeFileSync(${JSON.stringify(servicePidFile)}, String(process.pid))`,
     `const shell = spawn(${JSON.stringify(shellCommand)}, { shell: true, stdio: 'ignore' })`,
     "process.on('SIGTERM', () => {",
@@ -402,6 +411,45 @@ const checkEnvJson = () => {
   openToOthers(open)
   const refused = launch(open)
   report('card launch 가 다른 사용자가 읽을 수 있는 --env-json 을 거절한다', refused.status != 0 && refused.stderr.includes('env-open.json'), `종료 코드 ${refused.status} · ${firstLine(refused.stderr) || '-'}`)
+}
+
+// 띄운 세션의 셸에서 실행한 pbridge 는 PBRIDGE_SESSION 만 다르므로, 그 값을 넣어 실행한다
+const checkSessionPermissions = () => {
+  const promptFile = path.join(root, 'prompt.md')
+  const as = (session, args) => run(args, { env: { ...env, PBRIDGE_SESSION: session }, cwd: proj, encoding: 'utf8', timeout: 120_000 })
+  const spawnAs = (session, name, ...flags) => {
+    const args = ['spawn', 'codex', '--name', name, '--cwd', proj, ...flags, '--json']
+    return parsedJson((session ? as(session, args) : pbridge(args)).stdout)?.peer
+  }
+  const cardArgs = (name) => ['card', 'launch', '--service', 'codex', '--name', name, '--prompt-file', promptFile, '--cwd', proj, '--json']
+  const parentsOf = (id) => parsedJson(fs.readFileSync(path.join(home, 'sessions', `${id}.json`), 'utf8')).parents.map((parent) => parent.id)
+  const statuses = (results) => results.map(({ status }) => status).join(' ')
+
+  const other = spawnAs(null, 'rc-other')
+  const free = spawnAs(null, 'rc-free')
+  const child = spawnAs(free.peer_id, 'rc-child')
+  const card = as(free.peer_id, cardArgs('rc-child-card'))
+  const allowed = [as(free.peer_id, ['send', 'codex:rc-other', 'hi', '--no-reply']), card, as(free.peer_id, ['close', 'codex:rc-child'])]
+  const recorded = [child?.peer_id, parsedJson(card.stdout)?.sessionId].every((id) => id && parentsOf(id)[0] == free.peer_id)
+  report('--allow 없이 띄운 세션은 모두 할 수 있고 조상 목록이 기록된다', allowed.every(({ status }) => status == 0) && recorded, `종료 코드 ${statuses(allowed)} · 조상 ${recorded ? '기록됨' : '없음'}`)
+
+  const unknown = spawnAs('rc-unknown-session', 'rc-of-unknown')
+  report('기록이 없는 세션의 요청이 되고 그 id 가 조상으로 남는다', Boolean(unknown) && parentsOf(unknown.peer_id)[0] == 'rc-unknown-session', unknown ? `조상 ${parentsOf(unknown.peer_id)}` : 'spawn 실패')
+
+  const limited = spawnAs(null, 'rc-limited', '--allow', 'none')
+  const snapshot = () => JSON.stringify([parsedJson(pbridge(['peers', '--json']).stdout)?.peers?.map((peer) => [peer.name, peer.state]), fs.readdirSync(path.join(home, 'cards')).length])
+  const before = snapshot()
+  const refused = [
+    ['spawn', 'codex', '--name', 'rc-no', '--cwd', proj],
+    ['close', 'codex:rc-other'],
+    ['send', 'codex:rc-other', 'hi', '--no-reply'],
+    cardArgs('rc-no-card'),
+    ['card', 'stop', parsedJson(card.stdout)?.sessionId ?? ''],
+    ['daemon', 'stop'],
+  ].map((args) => as(limited.peer_id, args))
+  const unrefused = refused.filter(({ status, stderr }) => status == 0 || !stderr.includes('SESSION_NOT_ALLOWED'))
+  report('--allow none 세션의 요청 여섯 가지가 거절되고 아무것도 바뀌지 않는다', unrefused.length == 0 && before == snapshot(), `종료 코드 ${statuses(refused)} · ${firstLine(unrefused[0]?.stderr ?? '') || '-'}`)
+  for (const peer of [other, free, unknown, limited]) pbridge(['close', peer.peer_id])
 }
 
 // claude 대역 프로세스를 --settings 와 함께 띄우고 그 pid 의 세션 파일을 Claude 폴더에 쓴다. provider 는 프로필 파일 이름이다
@@ -537,6 +585,7 @@ const main = async () => {
   await checkCardStop()
   checkReusedPid()
   checkEnvJson()
+  checkSessionPermissions()
   await checkClaudeProvider()
 }
 

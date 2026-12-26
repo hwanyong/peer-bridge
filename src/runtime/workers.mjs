@@ -405,8 +405,13 @@ export class CodexExecWorker extends EventEmitter {
   async _sessionArgs() {
     const session = this.env.PBRIDGE_SESSION
     if (!session) return []
-    const { args, problem } = await codexSessionArgs({ bin: this.bin, session, profile: this.profile, cwd: this.cwd, env: this.env })
-    if (problem) this.emit('stderr', problem)
+    const onStart = (child) => {
+      this.activeProc = child
+      if (this.closed) terminateChild(child, 'SIGTERM')
+    }
+    const { args, problem } = await codexSessionArgs({ bin: this.bin, session, profile: this.profile, cwd: this.cwd, env: this.env, onStart })
+    this.activeProc = null
+    if (problem && !this.closed) this.emit('stderr', problem)
     return args
   }
 

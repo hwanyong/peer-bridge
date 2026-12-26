@@ -358,7 +358,6 @@ pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v
 pbridge remote find                           # computers in this network with SSH turned on (macOS)
 pbridge remote setup <name> <user>@<address> [--check]   # safe to run again; --check changes nothing
 pbridge remote add <name> <ssh-destination> | list | remove <name> | map <name> <local-dir> <remote-dir>
-pbridge remote mode <name> [full | allowlist message,list,run,exec,stop,logs]   # what that computer may do on this one (default: full)
 pbridge remote exec <name> [--cwd <dir>] [--timeout <s>] -- <command>    # run one command there; --home instead of <name>, inside a card session, means the computer that launched it
 pbridge peers --on <name>                     # also spawn, close, task, workflow, logs
 pbridge send agy:ui@<name> "<message>" [--wait-reply]
@@ -374,6 +373,7 @@ pbridge spawn agy --name ui-author --model flash --mode headless
 pbridge spawn cc --name code-reviewer --no-mcp --mode headless
 pbridge spawn cc --name local-reviewer --settings ~/.claude/profiles/local.json   # claude --settings <file>
 pbridge spawn cc --name tester --allowed-tools "Bash(npm test *) Edit"   # claude --allowedTools <rules> (CLI and RPC only, not MCP)
+pbridge spawn codex --name reader --allow message,run   # limit what it and the sessions it starts may do through pbridge: message, run, exec, stop, none (default: no limit; also on card launch)
 pbridge spawn codex --name local-tester --provider strata --model qwen4-35b-a3b-ultra   # codex -c model_provider=strata
 pbridge spawn codex --name omlx-tester --profile ccswitch-omlx   # codex exec -p ccswitch-omlx ($CODEX_HOME/ccswitch-omlx.config.toml), on resume turns too
 pbridge spawn codex --name deep-reviewer --effort high   # codex -c model_reasoning_effort=high (agy and cc: --effort high)
