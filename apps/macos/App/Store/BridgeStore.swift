@@ -142,7 +142,13 @@ final class BridgeStore {
     private func follow() async {
         var retry = Self.firstRetry
         while !Task.isCancelled {
-            if (try? await subscribe()) == true { retry = Self.firstRetry }
+            do {
+                if try await subscribe() { retry = Self.firstRetry }
+            } catch let error as BridgeError where !error.isClosed {
+                problem = error.localizedDescription
+            } catch {
+                // 소켓에 연결하지 못했다. pbridged 가 멈춰 있는 보통의 경우다
+            }
             clear()
             await readStoppedCards()
             let wait = Task { [retry] in try await Task.sleep(for: retry) }
@@ -175,13 +181,18 @@ final class BridgeStore {
     }
 
     private func refresh(over connection: BridgeConnection) async {
-        guard let newSnapshot: Snapshot = try? await connection.call("monitor.snapshot", SnapshotRequest.live) else { return }
-        guard let list: ComputerList = try? await connection.call("remote.list") else { return }
-        guard connection === self.connection else { return }
-        snapshot = newSnapshot
-        computers = list.remotes
-        updateFeeds()
-        rebuild()
+        do {
+            let newSnapshot: Snapshot = try await connection.call("monitor.snapshot", SnapshotRequest.live)
+            let list: ComputerList = try await connection.call("remote.list")
+            guard connection === self.connection else { return }
+            snapshot = newSnapshot
+            computers = list.remotes
+            updateFeeds()
+            rebuild()
+        } catch {
+            // 연결이 끊긴 것은 follow 가 상태로 보여 준다. 그 밖에는 화면의 목록이 이전 것이라는 뜻이다
+            if connection === self.connection, (error as? BridgeError)?.isClosed != true { problem = error.localizedDescription }
+        }
     }
 
     private func updateFeeds() {
@@ -444,6 +455,6 @@ private extension Peer {
         self.init(
             id: "card:\(card.sessionId)", peerId: nil, handle: "\(card.service):\(card.name)", runtime: card.service, name: card.name,
             sessionId: nil, cwd: card.cwd, displayState: card.state, canClose: false, hasWorker: false, summary: nil, source: "card",
-            openCommand: nil, card: nil, parents: nil, allow: nil, ask: nil, updatedMs: nil, canResume: nil, detail: nil)
+            openCommand: nil, isOpenCommandRegistered: false, card: nil, parents: nil, allow: nil, ask: nil, updatedMs: nil, canResume: nil, detail: nil)
     }
 }

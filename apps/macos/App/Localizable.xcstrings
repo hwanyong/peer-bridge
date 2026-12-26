@@ -599,6 +599,16 @@
         }
       }
     },
+    "Copy Its Command" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여는 명령 복사"
+          }
+        }
+      }
+    },
     "Could not check" : {
       "localizations" : {
         "ko" : {
@@ -1655,6 +1665,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Mac"
+          }
+        }
+      }
+    },
+    "This app could not read the answer of pbridged to %@: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged의 %1$@ 응답을 읽지 못했습니다: %2$@"
           }
         }
       }

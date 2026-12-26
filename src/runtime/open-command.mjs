@@ -74,5 +74,10 @@ export const buildOpenSessionCommand = (peer, { platform = process.platform } = 
   return null
 }
 
-// 외부 도구가 등록한 명령(metadata.open_command)과 카드의 명령이 있으면 그것을 쓴다
-export const attachOpenCommands = (peers) => peers.map((peer) => ({ ...peer, open_command: peer.open_command || buildOpenSessionCommand(peer) }))
+// 외부 도구가 등록한 명령(metadata.open_command)과 카드의 명령이 있으면 그것을 쓴다. 등록한 명령은 그 세션이 정한 글이라
+// 사용자가 보지 않고 실행하면 안 된다. is_open_command_registered 가 참이면 클라이언트는 보여 주거나 복사하기만 한다
+export const attachOpenCommands = (peers) => peers.map((peer) => ({
+  ...peer,
+  open_command: peer.open_command || buildOpenSessionCommand(peer),
+  is_open_command_registered: peer.source == 'broker' && Boolean(peer.open_command),
+}))

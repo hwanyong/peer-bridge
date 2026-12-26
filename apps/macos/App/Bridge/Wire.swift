@@ -38,6 +38,7 @@ struct Peer: Decodable, Hashable {
     let summary: String?
     let source: String?
     let openCommand: String?
+    let isOpenCommandRegistered: Bool?
     let card: CardInfo?
     let parents: [Ancestor]?
     let allow: [String]?
@@ -50,11 +51,8 @@ struct Peer: Decodable, Hashable {
 
 struct Approval: Decodable, Hashable, Identifiable {
     struct Request: Decodable, Hashable {
-        let action: String?
+        let action: String
         let target: String?
-        let folder: String?
-        let command: String?
-        let prompt: String?
     }
 
     let id: String
@@ -63,6 +61,8 @@ struct Approval: Decodable, Hashable, Identifiable {
     let startedBy: String?
     let computer: String?
     let request: Request
+    // 승인하면 실행될 것 전부를 pbridged 가 적은 글
+    let requestText: String
     let expiresAt: String
 }
 

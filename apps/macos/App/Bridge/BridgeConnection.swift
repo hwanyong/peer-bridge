@@ -7,6 +7,8 @@ struct BridgeError: LocalizedError, Decodable {
 
     var errorDescription: String? { message }
 
+    var isClosed: Bool { code == Self.closed.code }
+
     static let closed = BridgeError(code: "CLOSED", message: String(localized: "pbridged closed the connection."))
 }
 
@@ -75,7 +77,11 @@ final class BridgeConnection {
             waiting[id] = continuation
             connection.send(content: line, completion: .idempotent)
         }
-        return try JSONDecoder.bridge().decode(Response<Result>.self, from: response).result
+        do {
+            return try JSONDecoder.bridge().decode(Response<Result>.self, from: response).result
+        } catch {
+            throw BridgeError(code: "UNREADABLE", message: String(localized: "This app could not read the answer of pbridged to \(method): \(String(describing: error))"))
+        }
     }
 
     // 등록한 컴퓨터(computer)의 pbridged 에서 실행한다. nil 이면 이 컴퓨터다

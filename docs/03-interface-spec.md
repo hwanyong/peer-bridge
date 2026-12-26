@@ -380,7 +380,7 @@ pbridge card launch --resume <id> --name k12 --json
 | `include_cards`(기본 `false`) | `include_host` 가 `false` 여도 카드 세션의 행을 `peers` 에 넣고, `failed_cards` 를 더합니다 |
 | `include_offline`(기본 `true`) | 끝난 세션도 냅니다 |
 
-- `peers` 의 항목에는 `open_command`(그 세션을 터미널에서 여는 셸 명령. 없으면 `null`)와 `has_worker`(`pbridged` 가 멈추면 끝나는 세션인지)가 있습니다. 다른 컴퓨터의 세션이면 `open_command` 는 이 컴퓨터에서 실행할 `ssh -t` 명령이고, 연결을 받기만 하는 쪽이면 주소를 몰라 `null` 입니다. 카드 세션의 `card` 에는 `state` 와 `remote`(등록한 컴퓨터에 띄운 카드면 `{ name, last_state, confirmed_at }`)가 있습니다.
+- `peers` 의 항목에는 `open_command`(그 세션을 터미널에서 여는 셸 명령. 없으면 `null`), `is_open_command_registered`(그 명령을 `peer.register` 로 받았는지)와 `has_worker`(`pbridged` 가 멈추면 끝나는 세션인지)가 있습니다. 등록한 명령은 그 세션이 정한 글이므로 클라이언트는 사용자에게 보여 주거나 복사하기만 하고 실행하지 않습니다. 다른 컴퓨터의 세션이면 `open_command` 는 이 컴퓨터에서 실행할 `ssh -t` 명령이고, 연결을 받기만 하는 쪽이면 주소를 몰라 `null` 입니다. 카드 세션의 `card` 에는 `state` 와 `remote`(등록한 컴퓨터에 띄운 카드면 `{ name, last_state, confirmed_at }`)가 있습니다.
 - `failed_cards` 는 사용자가 볼 실패한 카드입니다. 숨긴 카드, 같은 이름 · 같은 폴더로 더 늦게 띄운 카드가 있는 것, 끝난 지 24시간이 지난 것, 다른 컴퓨터가 띄운 것은 빠집니다. `detail` 은 실패한 이유이고, `can_resume` 은 `pbridge card launch --resume` 만으로 이어 갈 수 있는지입니다. between-turns 명령이 있는 카드는 그 명령을 준 도구가 이어 가야 하므로 거짓입니다.
 - `card.log` 는 `{ sessionId, offset }` 을 받아 카드 로그를 `offset` 바이트부터 `{ data(base64), next, isRunning }` 으로 냅니다.
 
@@ -564,7 +564,7 @@ pbridge approvals approve ap_1a2b3c4d                # 거절은 deny
 - **한 번만 실행합니다.** 요청을 확인한 컴퓨터의 `pbridged` 가 요청한 쪽의 연결을 유지한 채 기다리고, 승인되면 그 요청을 이어서 실행합니다. 승인은 다음 요청에 쓰이지 않습니다. 요청한 명령이 끝나거나 `pbridged` 가 멈추면 요청은 취소되고, 나중에 승인해도 실행되지 않습니다. 컴퓨터 사이의 연결이 끊겼다가 다시 연결되면 같은 요청이 이어집니다. 끊긴 동안에는 요청한 쪽이 요청을 취소했는지 알 수 없으므로 승인할 수 없고(`REMOTE_NOT_CONNECTED`) 거절은 할 수 있습니다.
 - **기록.** `<PBRIDGE_HOME>/approvals/<id>.json`(0600)에 요청의 내용과 결과를 적고, 끝난 지 30일 뒤 `pbridged` 가 시작할 때 지웁니다. state 는 `pending` · `approved` · `denied` · `expired` · `cancelled` 입니다.
 - **답할 수 있는 쪽.** 사용자와, 그 기능에 제한이 없는 세션입니다. 요청한 세션과 그 자손은 답할 수 없습니다. 다른 컴퓨터를 거쳐 답해도 요청이 기다리는 컴퓨터가 같은 규칙으로 확인합니다.
-- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상이 있던 컴퓨터에 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 와 Windows 의 OS 알림은 실행해 보지 않았습니다.
+- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상(조상이 없으면 요청한 세션)이 있는 컴퓨터의 목록에 요청을 넣고 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 와 Windows 의 OS 알림은 실행해 보지 않았습니다.
 - **`pbridge tui`.** 위쪽에 기다리는 요청의 수가 나옵니다. `[w]` 로 요청을 열고, 끝까지 읽은 뒤 `[Shift+Y]` 로 승인하거나 `[Shift+N]` 으로 거절합니다.
 - **자손.** 기능마다 띄우는 세션의 값과 새 세션에 적은 값 가운데 더 좁은 쪽을 씁니다. 순서는 허용 · 승인 · 거절입니다.
 - **화면에 내는 글.** 제어 문자와 글의 방향을 바꾸는 문자를 지웁니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다. 배열이나 객체 안에 든 것도 같습니다.
@@ -576,7 +576,7 @@ RPC 는 두 가지입니다. `monitor.subscribe` 는 요청이 생기거나 끝�
 
 | 메서드 | 인자 | 결과 |
 |---|---|---|
-| `approval.list` | - | `{ approvals: [{ id, capability, caller, started_by, computer, request, created_at, expires_at, remaining_ms }] }`. `computer` 는 실행할 컴퓨터이고 `null` 이면 이 컴퓨터. `request` 는 `{ action, target, folder, command, prompt, details }` |
+| `approval.list` | - | `{ approvals: [{ id, capability, caller, started_by, computer, request, request_text, created_at, expires_at, remaining_ms }] }`. `computer` 는 실행할 컴퓨터이고 `null` 이면 이 컴퓨터. `request` 는 `{ action, target, folder, command, prompt, details }`(`command` 는 argv, `details` 는 `[이름, 글]` 의 배열)이고, `request_text` 는 대상 밖의 모든 항목을 사람이 읽을 여러 줄로 적은 글. 승인 화면은 이 글을 줄이지 않고 보여 줍니다 |
 | `approval.answer` | `{ id, approve }`(`approve` 는 `true` 또는 `false`) | `{ id, state, answered_by }` |
 
 **한계**

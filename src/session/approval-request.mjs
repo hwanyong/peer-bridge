@@ -82,14 +82,22 @@ const fieldLines = (label, text, max) => {
 
 const clockText = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false })
 
+// 실행할 것의 전부. 대상과 메서드는 뺀다
+const requestLines = ({ folder, command, prompt, details }, maxChars) => [
+  ...fieldLines('Folder', folder, maxChars),
+  ...fieldLines('Command', command && commandText(command), maxChars),
+  ...fieldLines('Prompt', prompt, maxChars),
+  ...details.flatMap(([name, text]) => fieldLines(clean(name), text, maxChars)),
+]
+
+// 앱처럼 화면을 따로 그리는 클라이언트에 내는 글. 인자를 읽는 규칙을 클라이언트가 다시 만들지 않게 한다
+export const requestText = (request) => requestLines(request, Infinity).join('\n')
+
 // 승인 요청 하나(daemon/approvals.mjs 의 viewOf)를 여러 줄로. maxChars 는 프롬프트와 인자마다 보여 줄 글자 수다
 export const approvalLines = ({ caller, started_by: startedBy, capability, computer, request, expires_at: expiresAt }, { maxChars = Infinity } = {}) => [
   `${clean(caller)}${startedBy ? ` (started by ${clean(startedBy)})` : ''} asks for "${capability}": ${request.action}${request.target ? ` ${clean(request.target)}` : ''}`,
   ...fieldLines('Computer', computer ?? 'this computer', maxChars),
-  ...fieldLines('Folder', request.folder, maxChars),
-  ...fieldLines('Command', request.command && commandText(request.command), maxChars),
-  ...fieldLines('Prompt', request.prompt, maxChars),
-  ...request.details.flatMap(([name, text]) => fieldLines(clean(name), text, maxChars)),
+  ...requestLines(request, maxChars),
   `Refused automatically at ${clockText(expiresAt)}`,
 ]
 

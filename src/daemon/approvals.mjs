@@ -1,6 +1,6 @@
 import { RpcError } from '../protocol.mjs'
 import { showUserNotice } from '../runtime/user-notice.mjs'
-import { approvalLines, approvalSummary, describeRequest } from '../session/approval-request.mjs'
+import { approvalLines, approvalSummary, describeRequest, requestText } from '../session/approval-request.mjs'
 import { cleanApprovals, newApprovalId, readApproval, writeApproval } from '../session/approval-store.mjs'
 import { levelOf } from '../session/permission.mjs'
 import { isSessionKey, readSession } from '../session/store.mjs'
@@ -114,10 +114,12 @@ export class Approvals {
     }
   }
 
-  // 기다리는 요청. 먼저 온 것이 앞이다
+  // 기다리는 요청. 먼저 온 것이 앞이다. request_text 는 승인하면 실행될 것을 사람이 읽을 글로 적은 것이다
   list() {
     const own = [...this.pending.values()].map(({ record }) => this.viewOf(record))
-    return [...own, ...(this.broker.remote?.approvals.list() ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at))
+    return [...own, ...(this.broker.remote?.approvals.list() ?? [])]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((view) => ({ ...view, request_text: requestText(view.request) }))
   }
 
   // 답할 수 있는 쪽은 사용자(caller 가 없다)와, 그 기능이 허용된 세션이다. 승인이 필요한 세션과 그 자손은 그 기능이 allow 가 될 수 없으므로
@@ -146,16 +148,17 @@ export class Approvals {
 
   // ---- 알림 ----
 
-  // 조상 목록의 앞에서부터, 이 요청에 답할 수 있고 메시지를 받을 수 있는 첫 세션에게 알린다. 없으면 사용자에게 알린다. 알리지 못해도 요청은
+  // 조상 목록의 앞에서부터, 이 요청에 답할 수 있고 메시지를 받을 수 있는 첫 세션에게 알린다. 없으면 가장 먼 조상이 있는 컴퓨터의 사용자에게
+  // 알린다. 사용자가 셸에서 띄운 세션은 조상이 없으므로 요청한 세션의 컴퓨터다. 알리지 못해도 요청은
   // 목록에 있고 시간이 지나면 거절된다
   async _notify(record) {
     try {
-      const { parents } = record
+      const { caller, parents } = record
       for (const { id, home } of parents) {
         const isTold = home ? await this.broker.remote?.approvals.tell(home, record, id) : await this.tellSession(id, this.viewOf(record))
         if (isTold) return
       }
-      const home = parents.at(-1)?.home
+      const { home } = parents.at(-1) ?? caller
       if (home && (await this.broker.remote?.approvals.tell(home, record, null))) return
       this.tellUser(this.viewOf(record))
     } catch (err) {

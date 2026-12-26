@@ -33,10 +33,9 @@ extension Approval {
         }
     }
 
-    // 승인하면 실행될 것 전부. 무엇을 하는지, 대상, 명령, 프롬프트의 차례다
+    // 승인하면 실행될 것 전부
     var content: String {
-        let command = request.command?.visible
-        let action = command == nil ? request.action?.visible : nil
-        return [action, request.target?.visible, command, request.prompt?.visible].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n")
+        let action = [request.action, request.target].compactMap(\.self).joined(separator: " ")
+        return [action.visibleLine, requestText.visible].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }

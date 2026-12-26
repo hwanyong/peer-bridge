@@ -259,7 +259,6 @@ private struct ApprovalCard: View {
                     .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 6))
             }
             Group {
-                if let folder = approval.request.folder { Text(folder.visibleLine).lineLimit(2).truncationMode(.middle).help(folder.visible) }
                 if let starter = approval.startedBy { Text("Started by \(starter.visibleLine)") }
                 if let end = approval.expiresAt.date {
                     TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -332,14 +331,23 @@ struct OpenInTerminalButton: View {
 
     var body: some View {
         if let command = session.peer.openCommand, session.isKnown {
-            Button("Open in Terminal") {
-                do {
-                    try Terminal.open(command)
-                } catch {
-                    store.problem = error.localizedDescription
+            Group {
+                // 세션이 스스로 등록한 명령은 실행하지 않는다. 사용자가 터미널에 붙여 넣어 보고 실행한다
+                if session.peer.isOpenCommandRegistered == true {
+                    Button("Copy Its Command") { Pasteboard.copy(command) }
+                } else {
+                    Button("Open in Terminal") { open(command) }
                 }
             }
             .help(command.visible)
+        }
+    }
+
+    private func open(_ command: String) {
+        do {
+            try Terminal.open(command)
+        } catch {
+            store.problem = error.localizedDescription
         }
     }
 }
