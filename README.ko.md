@@ -55,7 +55,7 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), SSH 로 연결 |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
-**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 270 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
+**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 278 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -321,6 +321,7 @@ pbridge skills status | install | uninstall
 pbridge preferences [--json]                        # 기록해 둔 preferences.md: 쓰는 AI, AI 마다 맡길 일, 우선순위
 pbridge preferences save [--file <path>] [--json]   # --file 이나 stdin 의 Markdown 으로 바꿔 씀(설정 질문 끝에 AI 가 실행)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
+pbridge usage [--runtime cc|agy|codex] [--json]   # AI 마다 사용 한도를 얼마나 썼는가
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
 pbridge card launch --on <컴퓨터> …            # pbridge remote add 로 등록한 컴퓨터에서 실행
 pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <초>]
@@ -331,6 +332,7 @@ pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계
 pbridge remote find                            # 같은 네트워크에서 SSH 를 켠 컴퓨터(macOS)
 pbridge remote setup <이름> <계정>@<주소> [--check]   # 다시 실행해도 됨. --check 는 아무것도 바꾸지 않음
 pbridge remote add <이름> <ssh-destination> | list | remove <이름> | map <이름> <이쪽 폴더> <상대 폴더>
+pbridge remote disconnect <이름> | connect <이름>   # 등록을 두고 연결을 끊음, 다시 연결함
 pbridge remote exec <이름> [--cwd <폴더>] [--timeout <초>] -- <명령>   # 그 컴퓨터에서 명령 하나를 실행. 카드 세션 안에서는 이름 대신 --home 이 띄운 컴퓨터
 pbridge peers --on <이름>                      # spawn, close, task, workflow, logs 도 같음
 pbridge send agy:ui@<이름> "<메시지>" [--wait-reply]

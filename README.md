@@ -55,7 +55,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), over SSH |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 270 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 278 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -348,6 +348,7 @@ pbridge skills status | install | uninstall
 pbridge preferences [--json]                        # your recorded preferences: which AIs, what each one is for, priority
 pbridge preferences save [--file <path>] [--json]   # replace them with Markdown from --file or stdin (the AI runs this in the setup)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)
+pbridge usage [--runtime cc|agy|codex] [--json]   # how much of each AI's limits is used
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
 pbridge card launch --on <computer> …         # run it on a computer registered with pbridge remote add
 pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <s>]
@@ -358,6 +359,7 @@ pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v
 pbridge remote find                           # computers in this network with SSH turned on (macOS)
 pbridge remote setup <name> <user>@<address> [--check]   # safe to run again; --check changes nothing
 pbridge remote add <name> <ssh-destination> | list | remove <name> | map <name> <local-dir> <remote-dir>
+pbridge remote disconnect <name> | connect <name>   # stop using a computer and keep it registered, then use it again
 pbridge remote exec <name> [--cwd <dir>] [--timeout <s>] -- <command>    # run one command there; --home instead of <name>, inside a card session, means the computer that launched it
 pbridge peers --on <name>                     # also spawn, close, task, workflow, logs
 pbridge send agy:ui@<name> "<message>" [--wait-reply]

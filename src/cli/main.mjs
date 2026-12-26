@@ -146,6 +146,7 @@ Usage:
   pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|pbridge|register|ai] [--check] [--host-key <fingerprint>] [--approve <key|install|register>[,...]] [--json]   (checks each step of connecting a computer and does what is missing after you confirm it; safe to run again)
   pbridge remote add <name> (<ssh-destination> | --command '<JSON argv>') [--as <self-name>] [--json]
   pbridge remote [list] | remove <name> | map <name> [<local-dir> <remote-dir> | --clear] [--json]
+  pbridge remote disconnect <name> | connect <name> [--json]   (stop using a computer and keep it registered, then use it again)
   pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command> [args...]   (run one command there without a shell; --home, inside a card session: on the computer that started it, in the card's folder)
   pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop ... --on <name>   (run it on a registered computer; send to its peers as <runtime>:<peer>@<name>)
   pbridge logs [--thread <id>] [--peer <target>] [--tail <n>] [--json]
