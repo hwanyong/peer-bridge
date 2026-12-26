@@ -300,7 +300,7 @@ pbridge card launch --resume <id> --name k12 --json
 | `remote.name` · `remote.cwd` | 등록한 이름, B 에서 작업하는 폴더 |
 | `remote.confirmedAt` · `remote.lastState` | B 가 마지막으로 확인한 시각(ms)과 그때의 state. 확인한 적이 없으면 `null` |
 
-- **폴더.** `--cwd` 는 A 의 경로입니다. B 의 폴더는 `pbridge remote map` 의 짝으로 바꾸고, 맞는 짝이 없으면 같은 경로입니다. B 에 그 폴더가 없으면 종료 코드 2 입니다. 저장소를 B 로 복사하거나 맞추지 않습니다.
+- **폴더.** `--cwd` 는 A 의 경로이고, 상대 경로는 명령을 실행한 폴더를 기준으로 합니다. B 의 폴더는 `pbridge remote map` 의 짝으로 바꿉니다. 짝을 찾을 때는 심볼릭 링크를 푼 경로로 비교하고, 맞는 짝이 없으면 적은 경로를 그대로 보냅니다(macOS 에서 적은 `/tmp` 는 `/private/tmp` 로 바꾸지 않습니다). 한글처럼 유니코드 정규화(NFC · NFD)만 다른 폴더 이름은 같은 폴더로 봅니다. B 에 그 폴더가 없으면 종료 코드 2 입니다. 저장소를 B 로 복사하거나 맞추지 않습니다.
 - **between-turns 명령은 A 에서 실행합니다.** 그 명령이 읽는 보드와 전달 표시가 A 의 디스크에 있기 때문입니다. 그래서 `--cwd` 의 폴더가 A 에도 있어야 하고(없으면 종료 코드 2), 작업 폴더는 A 의 `--cwd` 이고, env 는 A 의 pbridged 의 것에 `UK_SESSION_ID` · `UK_EXECUTOR` 를 더한 것입니다. `--env-json` · `--pass-env` 의 값은 B 의 서비스 프로세스에만 들어갑니다.
 - **between-turns 의 결과는 한 번만 씁니다.** A 는 결과를 `<sessionId>.turn.json`(0600)에 적은 뒤 보내고, 같은 차례를 다시 물으면 명령을 다시 실행하지 않고 그 결과를 냅니다. 끊긴 동안 세션은 `idle` 로 기다리고, 그 시간은 `--idle-timeout` 에 넣지 않습니다.
 - **이어 가기.** `--resume` 은 이전 세션이 돌던 컴퓨터에 띄웁니다. 서비스 세션이 그 컴퓨터에만 있기 때문입니다. `--on` 을 함께 주면 같은 이름이어야 하고, 이전 세션이 `unknown` 이면 종료 코드 2 입니다.
@@ -431,7 +431,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 - `--command` 는 `ssh` 대신 실행할 argv 전체입니다. 그 명령의 stdin · stdout 이 상대의 `pbridge remote serve` 와 이어져야 합니다.
 - `pbridge remote serve` 는 `ssh` 가 상대 컴퓨터에서 실행하는 내부 명령입니다. `pbridged` 가 없으면 띄웁니다.
 - `--on` 은 그 명령의 RPC 를 상대의 `pbridged` 에서 실행합니다. `peers --on mini` 의 주소는 `agy:ui@mini` 이고 `--json` 항목에 `remote: "mini"` 가 있습니다. 작업 위임(`task`)은 그 피어가 있는 컴퓨터에 만들어야 하므로 `task delegate agy:ui "…" --on mini` 로 씁니다.
-- `--cwd` 와 현재 폴더는 `remote map` 으로 적은 짝 가운데 가장 긴 앞부분으로 바꾸고, 맞는 짝이 없으면 같은 경로를 보냅니다. 상대에 그 폴더가 없으면 `REMOTE_CWD_NOT_FOUND` 입니다.
+- `--cwd` 와 현재 폴더는 `remote map` 으로 적은 짝 가운데 가장 긴 앞부분으로 바꾸고, 맞는 짝이 없으면 적은 경로를 그대로 보냅니다(5.7절의 「폴더」). 상대에 그 폴더가 없으면 `REMOTE_CWD_NOT_FOUND` 입니다.
 - `remote list` 의 항목은 `name` · `state` · `last_connected_at` · `last_error` · `queued_replies` · `can_dial` · `self_name` · `platform` · `paths` · `home_id` · `next_retry_at`(다음 자동 재연결 시각. 예약한 것이 없으면 `null`) 입니다. `can_dial` 은 이쪽에서 연결을 거는지이고, 등록 명령을 실행한 쪽만 참입니다.
 
 | `state` | 뜻 | 자동 재연결 |
@@ -566,7 +566,7 @@ pbridge approvals approve ap_1a2b3c4d                # 거절은 deny
 - **한 번만 실행합니다.** 요청을 확인한 컴퓨터의 `pbridged` 가 요청한 쪽의 연결을 유지한 채 기다리고, 승인되면 그 요청을 이어서 실행합니다. 승인은 다음 요청에 쓰이지 않습니다. 요청한 명령이 끝나거나 `pbridged` 가 멈추면 요청은 취소되고, 나중에 승인해도 실행되지 않습니다. 컴퓨터 사이의 연결이 끊겼다가 다시 연결되면 같은 요청이 이어집니다. 끊긴 동안에는 요청한 쪽이 요청을 취소했는지 알 수 없으므로 승인할 수 없고(`REMOTE_NOT_CONNECTED`) 거절은 할 수 있습니다.
 - **기록.** `<PBRIDGE_HOME>/approvals/<id>.json`(0600)에 요청의 내용과 결과를 적고, 끝난 지 30일 뒤 `pbridged` 가 시작할 때 지웁니다. state 는 `pending` · `approved` · `denied` · `expired` · `cancelled` 입니다.
 - **답할 수 있는 쪽.** 사용자와, 그 기능에 제한이 없는 세션입니다. 요청한 세션과 그 자손은 답할 수 없습니다. 다른 컴퓨터를 거쳐 답해도 요청이 기다리는 컴퓨터가 같은 규칙으로 확인합니다.
-- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상(조상이 없으면 요청한 세션)이 있는 컴퓨터의 목록에 요청을 넣고 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 와 Windows 의 OS 알림은 실행해 보지 않았습니다.
+- **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상(조상이 없으면 요청한 세션)이 있는 컴퓨터의 목록에 요청을 넣고 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 에서는 Ubuntu 26.04 의 `notify-send` 와 알림 서버 `dunst` 로 확인했습니다. `notify-send` 가 없는 Linux 에서는 알림 없이 `pbridged.log` 에 이유만 적고, 요청은 `pbridge approvals` 에 그대로 있습니다. Windows 의 OS 알림은 실행해 보지 않았습니다.
 - **`pbridge tui`.** 위쪽에 기다리는 요청의 수가 나옵니다. `[w]` 로 요청을 열고, 끝까지 읽은 뒤 `[Shift+Y]` 로 승인하거나 `[Shift+N]` 으로 거절합니다.
 - **자손.** 기능마다 띄우는 세션의 값과 새 세션에 적은 값 가운데 더 좁은 쪽을 씁니다. 순서는 허용 · 승인 · 거절입니다.
 - **화면에 내는 글.** 제어 문자와 보이지 않거나 글의 방향을 바꾸는 문자를 `\x1b` · `\u202e` 같은 글자로 바꿉니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다. 배열이나 객체 안에 든 것도 같습니다.

@@ -385,7 +385,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (res.initial_result?.response) {
           process.stdout.write(`Response: ${res.initial_result.response}\n`);
         }
-        if (res.initial_result?.error && res.initial_result.error != res.initial_result.response) process.stderr.write(`Error: ${res.initial_result.error}\n`)
+        if (res.initial_result?.error && res.initial_result.error != res.initial_result.response) process.stderr.write(`Error: ${res.initial_result.error.replace(/^Error: /, '')}\n`)
       }
       return 0;
     }

@@ -269,7 +269,7 @@ npm start            # node src/main.mjs 와 같습니다
 ## 데스크탑 OS 지원 현황
 
 > [!WARNING]
-> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만, Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
+> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만, Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. macOS 와 Linux(Ubuntu 26.04) 사이의 원격 연결은 두 방향 모두 실행해 확인했습니다. Linux 쪽 CLI 는 대역이었고, Linux 에서 macOS 의 실제 Claude Code · Codex 를 부르는 것은 확인했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
 
 | 운영체제 | IPC 전송 계층 (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |
