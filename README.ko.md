@@ -282,7 +282,7 @@ npm start            # node src/main.mjs 와 같습니다
 | 검사 | macOS | Linux | Windows |
 | :--- | :---: | :---: | :---: |
 | `npm test`: 단위 테스트 21개. 데몬은 실제 Unix 도메인 소켓 · Named Pipe 로 통신하고 worker 는 대역입니다 | ✓ | ✓ | ✓ |
-| `npm run release:check`: 패킹한 tarball 을 설치하고 모든 `--json` 출력을 파이프로 받아 읽습니다. 확인하는 것은 `pbridge spawn` 이 헤드리스 · pane 모드에서 넘기는 인자, `close` 가 pane 모드 peer 의 CLI 를 끝내는지, `card stop` 이 서비스 프로세스와 그 자손을 끝내는지, 재사용된 pid 로 끝난 카드가 실행 중으로 보이지 않는지, `card launch --env-json` 이 다른 사용자가 읽을 수 있는 파일을 거절하는지, 실행 중인 `claude --settings` 세션의 provider, Antigravity presence lock 확인, 새로 만든 `PBRIDGE_HOME` 을 다른 사용자가 읽지 못하는지입니다. `claude` · `codex` · `agy` 와 Windows 의 `wt.exe` 는 받은 인자를 기록하는 대역입니다 | ✓ | ✓ | ✓ (pane 모드는 `wt.exe` 대역으로) |
+| `npm run release:check`: 패킹한 tarball 을 설치하고 모든 `--json` 출력을 파이프로 받아 읽습니다. 확인하는 것은 `pbridge spawn` 이 헤드리스 · pane 모드에서 넘기는 인자, `close` 가 pane 모드 peer 의 CLI 를 끝내는지, `card stop` 이 서비스 프로세스와 그 자손을 끝내는지, 재사용된 pid 로 끝난 카드가 실행 중으로 보이지 않는지, `pbridged.pid` 의 pid 를 쓰는 다른 프로그램을 `daemon stop` 이 끝내지 않는지, `card launch --env-json` 이 다른 사용자가 읽을 수 있는 파일을 거절하는지, 실행 중인 `claude --settings` 세션의 provider, Antigravity presence lock 확인, 새로 만든 `PBRIDGE_HOME` 을 다른 사용자가 읽지 못하는지입니다. `claude` · `codex` · `agy` 와 Windows 의 `wt.exe` 는 받은 인자를 기록하는 대역입니다 | ✓ | ✓ | ✓ (pane 모드는 `wt.exe` 대역으로) |
 | 실제 `claude` · `codex` · `agy` | - | - | - |
 
 러너는 GitHub 의 `macos-latest` · `ubuntu-latest` · `windows-latest` 이미지입니다(2026-12-19 기준 `macos-26-arm64` · `ubuntu-26.04` · `windows-2025-vs2026`). Windows 10 / 11 데스크톱판, 다른 Linux 배포판, Intel Mac 은 실행하지 않습니다. 실제 CLI 는 로그인이 필요해 손으로만 실행합니다: `npm run test:e2e`(Claude Code · Antigravity)와 위의 데모 녹화(macOS). peer-bridge 는 MIT 라이선스이며 보증하지 않습니다.

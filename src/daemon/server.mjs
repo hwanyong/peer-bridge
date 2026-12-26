@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import net from 'node:net';
-import { ensureHomeDir, getConfig, isNamedPipePath, isProcessAlive } from '../config.mjs';
+import { ensureHomeDir, getConfig, isNamedPipePath } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame, toRpcErrorFields } from '../protocol.mjs';
+import { findDaemonProcess, unknownDaemonMessage } from '../runtime/daemon-process.mjs'
 import { assertSessionAllowed } from '../session/permission.mjs'
 import { PeerBroker } from './broker.mjs';
 
@@ -54,13 +55,10 @@ export class BrokerServer {
     ensureHomeDir(this.config.homeDir);
 
     // Check for existing live daemon
-    if (fs.existsSync(this.config.pidPath)) {
-      const existingPid = Number(fs.readFileSync(this.config.pidPath, 'utf8').trim());
-      if (existingPid && existingPid !== process.pid && isProcessAlive(existingPid)) {
-        throw new Error(`pbridged is already running (pid=${existingPid})`);
-      }
-      fs.rmSync(this.config.pidPath, { force: true });
-    }
+    const existing = findDaemonProcess(this.config)
+    if (existing.state == 'running') throw new Error(`pbridged is already running (pid=${existing.pid})`)
+    if (existing.state == 'unknown') throw new Error(unknownDaemonMessage(this.config, existing.pid))
+    fs.rmSync(this.config.pidPath, { force: true });
 
     const namedPipe = isNamedPipePath(this.config.sockPath);
     if (!namedPipe && fs.existsSync(this.config.sockPath)) {

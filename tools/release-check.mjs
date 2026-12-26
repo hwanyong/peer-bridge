@@ -9,7 +9,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 아홉 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 열 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
@@ -27,6 +27,9 @@
 // 8. pbridge tui 의 Claude Code 행이 실행 중인 claude 프로세스의 --settings 에서 provider 를 읽는다
 // 9. 세션 권한(docs/04-session-permissions.md 9.2절의 1 ~ 3). --allow 없이 띄운 세션과 세션을 밝히지 않은 요청은 모두 되고 조상 목록이
 //    기록된다. --allow none 세션의 요청 여섯 가지는 SESSION_NOT_ALLOWED 이고 아무것도 바뀌지 않는다
+// 10. pid 파일(pbridged.pid)의 pid 를 다른 프로세스가 쓰고 있어도 daemon start 가 되고, daemon stop 이 그 프로세스를 끝내지 않는다.
+//    0.11.11 까지 pid 가 살아 있는지만 보아, 컴퓨터를 다시 시작한 뒤 관계없는 프로그램을 끝냈다. 다른 PBRIDGE_HOME 의 pbridged 도 같다.
+//    macOS · Linux 에서는 SIGSTOP 으로 멈춘 실제 pbridged 를 daemon stop 이 끝내는지도 본다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -398,6 +401,44 @@ const checkHomeAccess = async () => {
   }
 }
 
+// 임시 PBRIDGE_HOME 두 개(stale · other)를 쓴다. 확인마다 stale 의 pid 파일을 직접 적는다
+const checkDaemonPid = async () => {
+  const daemonOf = (name) => {
+    const pidFile = path.join(dir(name), 'pbridged.pid')
+    const caseEnv = { ...env, PBRIDGE_HOME: path.dirname(pidFile) }
+    return { pidFile, daemon: (sub) => run(['daemon', sub], { env: caseEnv, cwd: proj, encoding: 'utf8', timeout: 120_000 }) }
+  }
+  const stale = daemonOf('stale')
+  const other = daemonOf('other')
+  const foreign = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  const writePid = (pid) => fs.writeFileSync(stale.pidFile, `${pid}\n`)
+
+  writePid(foreign.pid)
+  const started = stale.daemon('start')
+  report('pid 파일의 pid 를 다른 프로세스가 써도 daemon start 가 된다', started.status == 0, `종료 코드 ${started.status} · ${firstLine(started.stderr) || '-'}`)
+  stale.daemon('stop')
+
+  other.daemon('start')
+  const otherPid = Number(fs.readFileSync(other.pidFile, 'utf8'))
+  for (const [label, pid] of [['관계없는 프로세스', foreign.pid], ['다른 PBRIDGE_HOME 의 pbridged', otherPid]]) {
+    writePid(pid)
+    const stopped = stale.daemon('stop')
+    await sleep(500)
+    report(`daemon stop 이 pid 파일에 적힌 ${label} 를 끝내지 않는다`, stopped.status == 0 && !isGone(pid), `종료 코드 ${stopped.status} · pid ${pid} ${isGone(pid) ? '끝남' : '실행 중'}`)
+  }
+  foreign.kill()
+
+  if (process.platform != 'win32' && !isGone(otherPid)) {
+    process.kill(otherPid, 'SIGSTOP')
+    const stopped = other.daemon('stop')
+    const left = await waitGone([otherPid])
+    report('daemon stop 이 응답하지 않는 pbridged 를 끝낸다', stopped.status == 0 && left.length == 0, `종료 코드 ${stopped.status} · pid ${otherPid} ${left.length ? '남음' : '끝남'}`)
+    for (const pid of left) process.kill(pid, 'SIGKILL')
+    return
+  }
+  other.daemon('stop')
+}
+
 const checkEnvJson = () => {
   const promptFile = path.join(root, 'prompt.md')
   const launch = (file) =>
@@ -584,6 +625,7 @@ const main = async () => {
   for (const pipeCase of PIPE_CASES) checkPipeOutput(pipeCase)
   await checkCardStop()
   checkReusedPid()
+  await checkDaemonPid()
   checkEnvJson()
   checkSessionPermissions()
   await checkClaudeProvider()

@@ -4,10 +4,9 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { cardsDir, cardsOfServiceSession, isRunningState, runningPhrase, setCardsArchived } from '../card/store.mjs'
-import { isProcessAlive } from '../config.mjs'
 import { callRpc, isDaemonRunning } from '../client/rpc.mjs'
 import { AGY_CONVERSATION_EXTS, findCodexSessionFiles } from '../runtime/host-discovery.mjs'
-import { TERMINATION_NAME, readFileHolders, readProcessName, requestTermination } from '../runtime/processes.mjs'
+import { TERMINATION_NAME, isRecordedProcess, readFileHolders, readProcessName, requestTermination } from '../runtime/processes.mjs'
 import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
 import { StateDB } from '../storage/db.mjs'
 import { assertSafeId, resolveInside } from '../paths.mjs'
@@ -15,9 +14,17 @@ import { assertSafeId, resolveInside } from '../paths.mjs'
 // TUI 의 [x] 삭제는 두 단계다. planPeerDeletion 이 지울 파일 · 종료할 프로세스 · 실행할 명령을 단계 목록으로 만들고,
 // 확인 화면이 그 목록을 보여 준 뒤, executeDeletionPlan 이 같은 목록을 실행한다. 보여 준 것과 실행하는 것이 같다.
 
-const killStep = (pid, label) => {
-  if (!Number.isInteger(pid) || pid <= 0 || pid == process.pid || !isProcessAlive(pid)) return []
-  return [{ kind: 'kill', pid, label, name: readProcessName(pid) }]
+// recordedMs 는 그 pid 를 적은 기록의 시각이다. 기록의 프로세스가 끝나고 다른 프로세스가 그 pid 를 받았으면 종료하지 않고,
+// 판정하지 못하면 이유를 throw 한다
+const isKillTarget = (pid, recordedMs) => {
+  const isSame = isRecordedProcess(pid, recordedMs)
+  if (isSame == null) throw new Error(`cannot read when process ${pid} started, so it may be another program; end it yourself and try again`)
+  return isSame
+}
+
+const killStep = (pid, label, recordedMs) => {
+  if (!Number.isInteger(pid) || pid <= 0 || pid == process.pid || !isKillTarget(pid, recordedMs)) return []
+  return [{ kind: 'kill', pid, label, recordedMs, name: readProcessName(pid) }]
 }
 
 const rmStep = (target, recursive = false) => (fs.existsSync(target) ? [{ kind: 'rm', path: target, recursive }] : [])
@@ -42,7 +49,7 @@ const brokerSteps = async (peer, config) => {
   if (!peer.peer_id) return []
   if (await isDaemonRunning({ config })) return [{ kind: 'broker-close', peer_id: peer.peer_id }]
   if (!fs.existsSync(config.dbPath)) return []
-  return [...killStep(peer.pid, 'broker peer'), { kind: 'broker-mark-deleted', peer_id: peer.peer_id }]
+  return [...killStep(peer.pid, 'broker peer', peer.updated_ms), { kind: 'broker-mark-deleted', peer_id: peer.peer_id }]
 }
 
 const claudeJobSteps = (peer, config) => {
@@ -101,7 +108,7 @@ const claudeSteps = (peer, config) => [
   ...(peer.job_id && peer.display_state != 'stopped'
     ? [{ kind: 'run', argv: [config.claudeBin || 'claude', 'stop', String(peer.job_id)], timeoutMs: 5000 }]
     : []),
-  ...killStep(peer.pid, 'Claude session'),
+  ...killStep(peer.pid, 'Claude session', peer.updated_ms),
   ...claudeJobSteps(peer, config),
   ...claudeSessionFileSteps(peer, config),
   ...claudeTeamSteps(peer, config),
@@ -109,7 +116,9 @@ const claudeSteps = (peer, config) => [
 
 const lockHolderSteps = (lockPath) => {
   if (!fs.existsSync(lockPath)) return []
-  return readFileHolders(lockPath).flatMap((pid) => killStep(pid, `holder of ${path.basename(lockPath)}`))
+  const pids = readFileHolders(lockPath)
+  const readAt = Date.now()
+  return pids.flatMap((pid) => killStep(pid, `holder of ${path.basename(lockPath)}`, readAt))
 }
 
 const antigravitySteps = (peer, config) => {
@@ -132,17 +141,17 @@ const antigravitySteps = (peer, config) => {
         ? [{ kind: 'sql-delete', dbPath: path.join(dir, 'conversation_summaries.db'), conversationId: convId }]
         : []),
     ])
-  return [...holders, ...killStep(peer.pid, 'Antigravity session'), ...clean, ...files]
+  return [...holders, ...killStep(peer.pid, 'Antigravity session', peer.updated_ms), ...clean, ...files]
 }
 
 const codexSteps = (peer, config) => {
-  if (!peer.session_id) return killStep(peer.pid, 'Codex session')
+  if (!peer.session_id) return killStep(peer.pid, 'Codex session', peer.updated_ms)
   const sessionId = assertSafeId(String(peer.session_id), 'Codex session id')
   const remove = config.codexDir == path.join(os.homedir(), '.codex')
     ? [{ kind: 'run', argv: [config.codexBin || 'codex', 'delete', sessionId], timeoutMs: 5000 }]
     : []
   const files = findCodexSessionFiles(config.codexDir, sessionId).map((file) => ({ kind: 'rm', path: file, recursive: false }))
-  return [...killStep(peer.pid, 'Codex session'), ...remove, ...files]
+  return [...killStep(peer.pid, 'Codex session', peer.updated_ms), ...remove, ...files]
 }
 
 const hostSteps = (peer, config) => {
@@ -216,8 +225,8 @@ const executeStep = async (step, { config }) => {
     return
   }
   if (step.kind == 'kill') {
-    // 계획한 뒤 이미 끝난 프로세스는 넘기고, 권한 없음은 throw 한다
-    requestTermination(step.pid)
+    // 확인 화면을 보는 동안 끝난 프로세스와 그 pid 를 받은 다른 프로세스는 넘기고, 권한 없음은 throw 한다
+    if (isKillTarget(step.pid, step.recordedMs)) requestTermination(step.pid)
     return
   }
   if (step.kind == 'run') {

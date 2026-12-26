@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
 import { restrictToOwner } from '../runtime/file-access.mjs'
+import { readDaemonPid } from '../runtime/daemon-process.mjs'
 import { readCommandLines } from '../runtime/processes.mjs'
 import { systemExe } from '../runtime/windows-tools.mjs'
 import { writePrivateFile, writePrivateJson } from '../storage/private-file.mjs'
@@ -149,20 +150,11 @@ const readSupervisorCommands = (entries) =>
       .map((e) => e.pid),
   )
 
-// dir 을 가진 PBRIDGE_HOME 의 pbridged. 없으면 null
-const readDaemonPid = (dir) => {
-  try {
-    return Number(fs.readFileSync(path.join(path.dirname(dir), 'pbridged.pid'), 'utf8').trim()) || null
-  } catch {
-    return null
-  }
-}
-
 // 등록한 컴퓨터에 띄운 세션. 끝난 상태는 그 컴퓨터가 확인한 것이므로 그대로 낸다. 끝나지 않은 상태는 그것을 적은 pbridged 가 지금도
 // 실행 중일 때만 맞다. 그 pbridged 는 연결이 끊기면 파일의 state 를 unknown 으로 바꾼다. 파일만 읽고 네트워크를 쓰지 않는다
 const observedRemoteState = (dir, entry) => {
   if (!isRunningState(entry.state) || entry.state == 'unknown') return entry
-  const pid = readDaemonPid(dir)
+  const pid = readDaemonPid(path.join(path.dirname(dir), 'pbridged.pid'))
   if (pid == entry.remote.daemonPid && isProcessOf(pid, 'pbridge')) return entry
   return { ...entry, pid: null, status: null, state: 'unknown' }
 }

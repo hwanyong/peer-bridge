@@ -3,9 +3,9 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ensureHomeDir, getConfig, isProcessAlive } from '../config.mjs';
+import { ensureHomeDir, getConfig } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
-import { requestTermination } from '../runtime/processes.mjs';
+import { terminateDaemonProcess } from '../runtime/daemon-process.mjs'
 import { sessionFromEnv } from '../session/caller.mjs'
 import { isSshSession, startInLoginSession } from './login-session.mjs'
 
@@ -257,17 +257,8 @@ export async function stopDaemon(options = {}) {
     }
   }
 
-  if (fs.existsSync(config.pidPath)) {
-    const pid = Number(fs.readFileSync(config.pidPath, 'utf8').trim());
-    if (pid && isProcessAlive(pid)) {
-      try {
-        requestTermination(pid);
-      } catch {
-        // ignore
-      }
-    }
-    fs.rmSync(config.pidPath, { force: true });
-  }
+  await terminateDaemonProcess(config)
+  fs.rmSync(config.pidPath, { force: true });
   if (fs.existsSync(config.sockPath)) {
     fs.rmSync(config.sockPath, { force: true });
   }

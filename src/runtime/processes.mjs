@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import { isProcessAlive } from '../config.mjs'
 import { parseJsonArray, runPowerShell, systemExe } from './windows-tools.mjs'
 
 // 다른 프로세스의 정보를 OS 의 도구로 읽고, 프로세스를 그 자손과 함께 끝낸다.
-//   macOS · Linux: ps · lsof · 프로세스 그룹 신호
+//   macOS · Linux: ps · lsof(Linux 의 hasFileOpen 은 /proc/<pid>/fd) · 프로세스 그룹 신호
 //   Windows: PowerShell 의 Win32_Process(CIM) · tasklist · Restart Manager(rstrtmgr.dll 의 RmGetList) · taskkill /T /F
-// 읽는 함수는 도구가 없거나 실패하면 null(readCommandLines) 또는 빈 값을 반환한다. 호출하는 쪽은 그 정보 없이 계속한다.
+// 읽는 함수는 도구가 없거나 실패하면 null(readCommandLines · readStartedAt · hasFileOpen) 또는 빈 값을 반환한다. 호출하는 쪽은 그 정보 없이 계속한다.
 //
 // Windows 에서 자손까지 끝내야 하는 이유: Node 의 process.kill 은 Windows 에서 신호와 상관없이 TerminateProcess 이므로
 // 그 프로세스의 SIGTERM 처리기(자손 정리)가 실행되지 않는다. libuv 는 Node 가 띄운 직계 자식을 job object 에 넣어
@@ -54,6 +56,34 @@ export const readCommandLines = (pids) => {
   return isWindows ? readCommandLinesCim(list) : readCommandLinesPs(list)
 }
 
+// 프로세스가 시작한 시각(ms). ps 의 lstart 는 초 단위의 이 컴퓨터 시각이다. 끝난 pid 이거나 읽지 못하면 null
+const readStartedAt = (pid) => {
+  if (isWindows) {
+    const out = runPowerShell(`([DateTimeOffset](Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate).ToUnixTimeMilliseconds()`)
+    return Number(out?.trim()) || null
+  }
+  const res = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 2000,
+  })
+  if (res.error || res.status != 0) return null
+  return Date.parse(res.stdout.trim()) || null
+}
+
+// Linux 의 lstart 는 부팅 시각에서 계산한 값이라 시계를 맞추면 실제 시작 시각과 몇 초 다를 수 있다
+const STARTED_AT_TOLERANCE_MS = 10_000
+
+// recordedMs 에 pid 를 적은 기록의 프로세스가 지금도 그 프로세스인지. 기록보다 늦게 시작했으면 그 pid 를 받은 다른 프로세스다.
+// 시작 시각을 읽지 못하면 null
+export const isRecordedProcess = (pid, recordedMs) => {
+  if (!isProcessAlive(pid)) return false
+  const startedAt = readStartedAt(pid)
+  if (startedAt == null) return isProcessAlive(pid) ? null : false
+  return startedAt <= recordedMs + STARTED_AT_TOLERANCE_MS
+}
+
 // 실행 파일 이름. macOS 의 ps 는 경로째 낸다. 끝난 pid 는 null
 export const readProcessName = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return null
@@ -98,14 +128,16 @@ public static class PbridgeRestartManager {
   static extern int RmGetList(uint dwSessionHandle, out uint pnProcInfoNeeded, ref uint pnProcInfo, [In, Out] RM_PROCESS_INFO[] rgAffectedApps, ref uint lpdwRebootReasons);
   public static int[] Holders(string file) {
     uint session;
-    if (RmStartSession(out session, 0, new StringBuilder(64)) != 0) return new int[0];
+    if (RmStartSession(out session, 0, new StringBuilder(64)) != 0) throw new InvalidOperationException("RmStartSession");
     try {
-      if (RmRegisterResources(session, 1, new string[] { file }, 0, null, 0, null) != 0) return new int[0];
+      if (RmRegisterResources(session, 1, new string[] { file }, 0, null, 0, null) != 0) throw new InvalidOperationException("RmRegisterResources");
       uint needed = 0, count = 0, reasons = 0;
-      if (RmGetList(session, out needed, ref count, null, ref reasons) != 234) return new int[0];
+      int listed = RmGetList(session, out needed, ref count, null, ref reasons);
+      if (listed == 0) return new int[0];
+      if (listed != 234) throw new InvalidOperationException("RmGetList");
       RM_PROCESS_INFO[] infos = new RM_PROCESS_INFO[needed];
       count = needed;
-      if (RmGetList(session, out needed, ref count, infos, ref reasons) != 0) return new int[0];
+      if (RmGetList(session, out needed, ref count, infos, ref reasons) != 0) throw new InvalidOperationException("RmGetList");
       int[] pids = new int[count];
       for (int i = 0; i < count; i++) pids[i] = infos[i].Process.dwProcessId;
       return pids;
@@ -122,10 +154,62 @@ const readLsof = (file) => {
   return res.error ? '' : res.stdout || ''
 }
 
-// 그 파일을 열어 둔 프로세스의 pid. Windows 는 Add-Type 이 C# 을 컴파일하므로 한 번에 수 초가 걸린다
-export const readFileHolders = (file) => {
-  const text = isWindows ? runPowerShell(RESTART_MANAGER_SCRIPT, { env: { PBRIDGE_HOLDER_FILE: file }, timeoutMs: 30_000 }) ?? '' : readLsof(file)
-  return validPids(text.split(/\r?\n/).map((line) => Number(line.trim())))
+// Add-Type 이 C# 을 컴파일하므로 한 번에 수 초가 걸린다. 실패하면 null
+const readRestartManager = (file) => runPowerShell(RESTART_MANAGER_SCRIPT, { env: { PBRIDGE_HOLDER_FILE: file }, timeoutMs: 30_000 })
+
+const parsePids = (text) => validPids(text.split(/\r?\n/).map((line) => Number(line.trim())))
+
+// 그 파일을 열어 둔 프로세스의 pid
+export const readFileHolders = (file) => parsePids(isWindows ? readRestartManager(file) ?? '' : readLsof(file))
+
+const hasFileOpenWindows = (pid, file) => {
+  const text = readRestartManager(file)
+  return text == null ? null : parsePids(text).includes(pid)
+}
+
+// lsof 가 없는 배포판이 많아 /proc 을 읽는다. 다른 사용자의 프로세스는 EACCES 다
+const hasFileOpenProc = (pid, file) => {
+  const dir = `/proc/${pid}/fd`
+  const target = fs.realpathSync(file)
+  try {
+    return fs.readdirSync(dir).some((fd) => {
+      try {
+        return fs.readlinkSync(path.join(dir, fd)) == target
+      } catch (err) {
+        // 목록을 읽은 뒤 닫힌 fd
+        if (err.code == 'ENOENT') return false
+        throw err
+      }
+    })
+  } catch {
+    return isProcessAlive(pid) ? null : false
+  }
+}
+
+const canSignal = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// lsof 는 연 프로세스가 없을 때도, 다른 사용자의 프로세스라 읽지 못할 때도 출력 없이 종료 코드 1 로 끝난다.
+// 그래서 신호를 보낼 수 없는(다른 사용자의) 프로세스는 읽지 못한 것으로 판정한다
+const hasFileOpenLsof = (pid, file) => {
+  const res = spawnSync('lsof', ['-w', '-t', '-a', '-p', String(pid), '--', file], { encoding: 'utf8', timeout: 5000 })
+  if (res.error || res.signal) return null
+  if (parsePids(res.stdout).includes(pid)) return true
+  if (!isProcessAlive(pid)) return false
+  return res.stderr.trim() == '' && canSignal(pid) ? false : null
+}
+
+// 그 프로세스가 그 파일을 열어 두었는지. 읽지 못하면 null
+export const hasFileOpen = (pid, file) => {
+  if (!fs.existsSync(file)) return false
+  if (isWindows) return hasFileOpenWindows(pid, file)
+  return process.platform == 'linux' ? hasFileOpenProc(pid, file) : hasFileOpenLsof(pid, file)
 }
 
 // taskkill 은 실행 중인 프로세스의 부모 pid 로 트리를 찾는다. 끝난 pid 면 0 이 아닌 종료 코드로 끝나므로, 그때는 pid 가 끝났는지 본다
@@ -160,6 +244,25 @@ export const requestTermination = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return
   if (isWindows) return killTree(pid)
   signalIgnoringExited(pid, 'SIGTERM')
+}
+
+// 멈춤을 요청한 뒤 끝나기를 기다리는 시간. pbridged 는 그동안 워커를 멈춘다
+const EXIT_WAIT_MS = 15_000
+const KILL_WAIT_MS = 2000
+
+const waitForExit = async (pid, timeoutMs) => {
+  const deadline = Date.now() + timeoutMs
+  while (isProcessAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS))
+  return !isProcessAlive(pid)
+}
+
+// 그 프로세스에 멈춤을 요청하고 끝날 때까지 기다린다. 응답하지 않는 프로세스는 SIGTERM 의 처리기를 실행하지 못하므로 EXIT_WAIT_MS 뒤에 SIGKILL 을 보낸다.
+// 기다리는 동안 그 pid 를 다른 프로세스가 받았을 수 있어 isSame 으로 다시 확인한다
+export const terminateProcess = async (pid, isSame) => {
+  requestTermination(pid)
+  if ((await waitForExit(pid, EXIT_WAIT_MS)) || !isSame()) return
+  signalIgnoringExited(pid, 'SIGKILL')
+  if (!(await waitForExit(pid, KILL_WAIT_MS))) throw new Error(`Process ${pid} did not end after SIGKILL`)
 }
 
 // pid 가 이끄는 프로세스 그룹(macOS · Linux, detached 로 띄운 프로세스)에 신호를 보낸다.
