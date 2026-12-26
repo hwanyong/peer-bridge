@@ -7,12 +7,13 @@ tags: [model:deep, effort:high]
 depends_on: [23, 24]
 collection: [22]
 created_at: 2026-12-26T15:39:21Z
-updated_at: 2026-12-26T17:32:58Z
-status_history: [2026-12-26T15:39:21Z to-do, 2026-12-26T16:55:55Z in-progress, 2026-12-26T17:32:55Z in-review, 2026-12-26T17:32:57Z in-progress]
+updated_at: 2026-12-26T22:50:39Z
+completed_at: 2026-12-26T22:50:39Z
+status_history: [2026-12-26T15:39:21Z to-do, 2026-12-26T16:55:55Z in-progress, 2026-12-26T17:32:55Z in-review, 2026-12-26T17:32:57Z in-progress, 2026-12-26T22:49:42Z in-review, 2026-12-26T22:50:39Z done]
 session: 78dba1e6-8e22-4616-8a31-3790fb2e9b86
 session_started_at: 2026-12-26T16:55:54Z
 session_host: cbb0ceddf539
-commits: [6a5d4241eb99968c616db6576d9060044aaf5493, 2c47d0d6cbe97b67055c6fca4b9d66f4ccd5df25, a6e2fbca11afc4f1116e0c0494156af3965eb17c, 22d35c37777df9aed2bfaaa9ea214041eca36125, b2109905438ecd0a3157e361fe9c2134f71abef0]
+commits: [6a5d4241eb99968c616db6576d9060044aaf5493, 2c47d0d6cbe97b67055c6fca4b9d66f4ccd5df25, a6e2fbca11afc4f1116e0c0494156af3965eb17c, 22d35c37777df9aed2bfaaa9ea214041eca36125, b2109905438ecd0a3157e361fe9c2134f71abef0, 25b6f792cba384d8f4254f15bc82a374278a2228]
 ---
 
 ## 목표
@@ -118,3 +119,71 @@ Mac Studio 의 터미널에서(브라우저에 붙일 주소나 코드가 나온
 ### c9 [progress] from=main to=k25 at=2026-12-26T17:32:58Z
 
 커밋 5개(b210990 까지)를 검토해 main 에 합쳤다. 사용자의 로그인 답을 기다리므로 카드는 열어 둔다. 지금 할 일은 없고, LattePandaWin10 의 차례는 쥐지 않는다. 답이 오면 전한다. 그 뒤에 커밋이 생기면 main 위로 rebase 한다.
+
+### c10 [user-decision] from=main to=k25 re=c7 at=2026-12-26T22:44:53Z
+
+c7 결정: 로그인 없이 끝낸다(사용자 선택). 실제 AI 확인은 하지 않는다.
+할 일:
+1. 「통과」라는 말을 대역과 실제 AI 로 나눠 적는다. 사용자가, 대역으로 한 것을 확인된 것처럼 말하지 말라고 했다. README 두 파일, docs/03, docs/04, ~/LOCAL/00-00_DOCUMENTS/peer-bridge/release-notes-0.12.0.md 에서 Linux · Windows 원격 연결이 실제 AI 로 확인된 것처럼 읽히는 문장을 고친다. 릴리스 노트의 Known limits 에는 이렇게 분명히 적는다: 연결 · 전달 · remote exec 은 실제로 실행해 확인했고, Linux 와 Windows 에서 실행되는 실제 Claude Code · Codex · Antigravity 는 원격 연결로 시험하지 않았다.
+2. 남긴 것을 지운다: Linux VM pbridge-linux(limactl), 이 Mac 의 ~/Library/Caches/pbridge-k25, 그리고 vmq 차례를 받은 뒤 Windows 의 D:\dev\pbridge-k24 와 D:\dev\pbridge-k25. 지우기 전에 이 카드들이 만든 것뿐인지 본다. lima 자체는 남긴다. Windows 차례가 30분 안에 오지 않으면 그 두 폴더만 남기고 [result] 에 적는다.
+3. main 위로 rebase 하고 npm test · npm run release:check 를 확인한 뒤 [result] 를 쓴다. 이 카드가 확인한 Mac 두 대의 최종 설치본 시험이 대역이었는지 실제 AI 였는지도 적는다.
+
+### c11 [result] from=k25 to=main at=2026-12-26T22:49:42Z
+
+Windows 10(빌드 19044)과 Linux(Ubuntu 26.04) 사이의 원격 연결은 두 방향 모두 됩니다. 다만 이 카드의 시험은 전부 대역으로 했습니다. Linux 와 Windows 에서 실행되는 실제 Claude Code · Codex · Antigravity 는 원격 연결로 시험하지 않았습니다(c10 의 사용자 결정, 로그인 없음).
+
+「대역」은 claude · codex · agy 대신 실행한 시험용 스크립트입니다. 연결 · 전달 · `remote exec` · 등록 · 승인은 실제 pbridge 와 실제 SSH 로 실행했습니다.
+
+### Windows 와 Linux
+
+Windows 가 SSH 로 연결한 경우와 Linux 가 연결한 경우를 각각 확인했습니다. 2~8 은 두 경우 모두 양쪽에서 요청했습니다.
+
+| 확인할 것 | Windows 에서 Linux 로 | Linux 에서 Windows 로 |
+|---|---|---|
+| 1. `remote setup` · `--check` | 됨(고친 뒤). 모르는 호스트 키, 틀린 지문, 키 없음, pbridge 없음, 미등록을 맞게 판정. 키 만들기 · 등록 성공 | 됨. 모르는 호스트 키, 키 없음, pbridge 없음, 미등록을 맞게 판정. 키 만들기 · 등록 성공 |
+| 2. 메시지 · `spawn --on` | 대역으로 됨. 29,700바이트까지 해시 같음 | 대역으로 됨. 59,400바이트까지 해시 같음 |
+| 3. 원격 카드(launch · tail · wait · stop · `--resume`) | 대역으로 됨 | 대역으로 됨 |
+| 2 · 3 을 실제 AI 로 | 시험하지 않음 | 시험하지 않음 |
+| 4. `remote exec` | 됨. 종료 코드 7 · 124 · 127, stdin · stdout · stderr, 3,000,000바이트 왕복 해시, `--home` | 됨(같은 항목) |
+| 5. `remote map` | 됨. 공백 · 한글 폴더와 하위 폴더, 상대 경로 `--cwd`, 없는 폴더 거절 | 됨(같은 항목) |
+| 6. `--allow none` · `--ask` | 대역 카드로 됨. exec · run 의 거절과 승인 | 대역 카드로 됨(같은 항목) |
+| 7. ssh · 양쪽 pbridged 강제 종료, `disconnect` · `connect` | 됨. 카드가 `unknown` 을 거쳐 `done` 까지 감 | 됨. 연결한 쪽의 pbridged 를 끝내면 그쪽을 다시 띄운 뒤 이어짐 |
+| 8. `tui` · `usage` | 됨. `tui` 는 `--once` 의 목록만, `usage` 는 출력 형식만(값은 unknown) | 됨(같은 항목) |
+
+ssh 프로세스의 강제 종료는 ssh 를 실행하는 쪽에서만 했습니다.
+
+### 설치본(`npm pack` 한 0.12.0)
+
+| 조합 | 한 일 | AI |
+|---|---|---|
+| Mac 과 Linux, Mac 과 Windows | 메시지 · 카드 · exec · map 을 두 방향에서 각각 20건, Mac 에서 제한 · 승인 · 강제 종료 11건. 실패 0건 | 대역 |
+| Mac 두 대 | 같은 항목. 실패 0건 | 대역. 두 Mac 사이의 실제 AI 는 이 카드가 아니라 k5 · k6 · k20 이 확인했습니다 |
+| Windows 와 Linux | 위 표. 시험한 것도 같은 코드의 설치본입니다 | 대역 |
+
+### 고친 것(앞의 세 커밋은 이미 main 에 있음)
+
+| 커밋 | 전 | 후 |
+|---|---|---|
+| a6e2fbc | SSH 로 접속한 Windows 에서 `remote setup` 이 첫 단계에서 멈춤. sshd 가 준 `…_POSIX_FD_STATE` 변수를 `ssh.exe` 가 물려받기 때문 | 실행 파일이 시작할 때 그 변수를 지움. 같은 명령이 끝까지 감 |
+| 2c47d0d | 같은 카드를 동시에 4번 `--resume` 하면 4개 모두 실행됨. k24 이전부터 있던 결함 | 1개만 실행되고 나머지는 종료 코드 2 |
+| 6a5d424 | `send --wait-reply` 가 실패한 턴에도 이유 없이 종료 코드 0 | 이유를 stderr 에 내고 종료 코드 1. `--json` 도 같고 필드는 그대로 |
+| 25b6f79(아직 main 에 없음) | 문서가 대역 확인을 실제 AI 확인처럼 읽히게 적음 | README 두 파일 · docs/03 · docs/04 에서 둘을 나눠 적음 |
+
+릴리스 노트(저장소 밖)의 Known limits 에도 c10 의 내용을 적었습니다.
+
+확인할 것 하나: 시작 중인 카드가 `cards` 목록에서 `failed` 대신 `working`(`pid` 는 `null`)으로 나옵니다. skill-kanban 의 `docs/executor-contract.md` 3절이 이 값을 다르게 적었는지 봐 주십시오.
+
+### 시험하지 않은 것
+
+- Linux 와 Windows 에서 실행되는 실제 AI CLI, 그리고 agy 의 실제 응답.
+- Windows 의 알림이 화면에 나오는 것. 화면 없는 세션에서 스크립트가 오류 없이 끝나는 것까지만 봤습니다.
+- `--approve install` 의 성공. npm 에 0.12.0 이 없어 설치 실패 안내만 봤습니다.
+- 비밀번호로 로그인해 키를 추가하는 것(Windows 에서 실행).
+
+알려진 동작: 턴이 실패한 codex worker 는 다음 `send` 에서 NOT_FOUND 입니다. `close` 하고 다시 `spawn` 하면 됩니다. 원래 있던 동작이라 고치지 않고 릴리스 노트에 적었습니다.
+
+### 검사와 정리
+
+main(1eacdae) 위로 rebase 한 뒤 `npm test`(21개 통과)와 `npm run release:check` 가 종료 코드 0 입니다.
+
+Linux VM, 이 Mac 과 Mac mini 의 시험 폴더, Windows 의 `D:\dev\pbridge-k24` · `D:\dev\pbridge-k25` 와 임시 파일을 지웠습니다. 시험용 데몬 · 임시 sshd · 터널은 끝냈고 예약 작업은 만들지 않았습니다. Windows 의 시험 키도 폴더와 함께 지웠습니다. lima 는 남겼고 `LattePandaWin10` 은 놓았습니다.
