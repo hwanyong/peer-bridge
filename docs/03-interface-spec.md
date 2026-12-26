@@ -315,7 +315,7 @@ pbridge card launch --resume <id> --name k12 --json
 2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
 3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
 4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 `pbridge remote exec --home -- <명령>` 으로 실행해야 A 의 보드에 적힙니다(8.8절).
-5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS 와 Windows 10(빌드 19044) 사이에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다.
+5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS 와 Windows 10(빌드 19044) 사이에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다. 실제 `codex`(0.180.0)로는 Windows 에서 macOS 로 띄우는 방향을 확인했습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
