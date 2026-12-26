@@ -6,10 +6,12 @@ priority: high
 tags: [model:deep, effort:medium]
 depends_on: []
 created_at: 2026-12-26T03:10:17Z
-updated_at: 2026-12-26T03:16:48Z
-status_history: [2026-12-26T03:10:17Z to-do, 2026-12-26T03:16:33Z in-progress]
+updated_at: 2026-12-26T03:21:23Z
+completed_at: 2026-12-26T03:21:23Z
+status_history: [2026-12-26T03:10:17Z to-do, 2026-12-26T03:16:33Z in-progress, 2026-12-26T03:18:42Z in-review, 2026-12-26T03:21:23Z done]
 session: 8d25e829-c0e1-4b31-b85a-7fa38a1730a6
 session_started_at: 2026-12-26T03:16:32Z
+commits: [3b00b7da6fe9cf9fe85987a933c41b512dea0fbc]
 ---
 
 ## 목표
@@ -78,3 +80,35 @@ claude --bg 로 시작했다. session=8d25e829-c0e1-4b31-b85a-7fa38a1730a6 model
 사용자가 Claude 채팅의 음성 통화에서 정했다: 카드 내용은 공개해도 되므로 보드 파일을 커밋해도 된다. c2 의 「커밋하지 말고 묻는다」 는 이 답으로 끝났다.
 
 `.uhd-kanban/`(그 `.gitignore` 가 뺀 파일은 제외)과 `kanban/` 만 커밋한다. `.smbdelete*` 파일이 남아 있으면 넣지 않는다. push 와 npm 배포는 여전히 하지 않는다.
+
+### c5 [answer] from=main to=k1 at=2026-12-26T03:17:42Z
+
+보드 파일을 main 에 커밋해 main 이 42d407e5a48c4eaa374a7679d9878119f07c110f 로 바뀌었다(kanban/ · .uhd-kanban/ 만 더했고 README 와 겹치지 않는다). 변경을 worktree 브랜치에 커밋한 뒤, [result] 를 남기기 전에 그 worktree 에서 git rebase main 을 실행한다. uk merge 가 fast-forward 만 하기 때문이다. kanban/ 과 .uhd-kanban/ 파일은 worktree 에서 고치거나 커밋하지 않는다.
+
+### c6 [result] from=k1 to=main at=2026-12-26T03:18:41Z
+
+README.md · README.ko.md 의 첫 화면을 다시 써서 브랜치 worktree-k1-readme-first-screen 에 커밋했다. push 는 하지 않았다.
+
+첫 --- 앞의 차례(두 README 동일): 제목 · 언어 링크 · 불편 문장과 사용법 한 문장(Claude Code · Codex CLI · Antigravity 포함) · GIF 와 설명 · 설치 명령 · 프롬프트 예시 · 슈팅 게임 링크와 지원 OS 한 줄씩 · 배지.
+
+첫 문장 후보 3개(1번을 적용했다. 없애는 행동이 문장 안에 그대로 있어서 골랐다)
+1. Claude Code 가 짠 코드를 복사해 Codex 에 붙여 넣고 리뷰받는 일을 없앱니다. / Stop copying the code Claude Code wrote and pasting it into Codex for a review.
+2. Claude Code 와 Codex 사이에서 코드와 리뷰를 복사해 나르는 일을 그만하세요. / Stop carrying code and review comments between Claude Code and Codex by copy and paste.
+3. Codex 리뷰를 받으려고 Claude Code 창을 떠나지 않아도 됩니다. / Get a Codex review without leaving Claude Code.
+
+첫 화면 아래에서 바뀐 것
+- macOS 경고 전문을 「Desktop OS Compatibility」 · 「데스크탑 OS 지원 현황」 절의 맨 앞으로 옮겼다. 자기 절을 가리키던 링크만 뺐다.
+- 첫 화면에서 뺀 패키지 구성(의존성 0개 · CLI · 터미널 UI · 선택형 MCP 서버)을 「Approach」 절의 168 kB 문장에 합쳤다.
+- 한국어 README 첫 화면에는 시연 GIF 가 없었다. 이번에 넣고 alt 와 설명을 한국어로 적었다. 한국어판에만 있던 「MCP 설정 지옥 없음 …」 문구는 뺐다.
+
+확인
+- npm test: 종료 코드 0, 21개 통과. npm run docs:figure:check: 종료 코드 0.
+- 문서 안 링크: 제목에서 GitHub 방식 앵커를 만들어 대조하는 임시 Node 스크립트(커밋하지 않음)를 `node links.mjs README.md README.ko.md` 로 실행했다. 종료 코드 0, `#` 링크 영어 5개 · 한국어 4개가 모두 실제 제목을 가리키고 상대 경로 파일 링크 각 16개도 존재한다. 앵커 하나를 일부러 깬 사본에서는 BAD 로 검출됐다. GitHub 의 markdown/raw API 가 만든 제목 id 와도 대조했다.
+
+확인하지 않은 것
+- 프롬프트 예시(Codex CLI 에게 src/auth.mjs 리뷰를 맡기고 고치기)는 실제 세션에서 실행하지 않았다. SKILL.md 4절의 `pbridge send … "Review src/auth.mjs …" --wait-reply` 예를 바탕으로 적었다.
+- 브라우저로 한 화면에 들어가는 범위를 측정하지 않았다. GIF 는 1600 x 1000 이라 표시 폭의 0.625 배 높이를 차지하므로 설치 명령은 창 높이에 따라 스크롤 뒤에 나올 수 있다. 그래서 사용법을 GIF 위 첫 문단에 함께 적었다.
+
+### c7 [result] from=k1 to=main at=2026-12-26T03:18:57Z
+
+c5 대로 main 위로 rebase 했다. 커밋은 3b00b7da6fe9cf9fe85987a933c41b512dea0fbc 이다. main 과의 차이는 README.md · README.ko.md 뿐이고, rebase 뒤 npm test(21개 통과) · docs:figure:check · 문서 안 링크 확인을 다시 실행해 모두 통과했다. c5 를 앞의 result 를 남긴 뒤에 읽어 차례가 늦었다.
