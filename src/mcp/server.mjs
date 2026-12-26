@@ -8,8 +8,7 @@ import {
 } from '../client/rpc.mjs';
 import { getConfig } from '../config.mjs';
 import { CAPABILITIES } from '../session/permission.mjs'
-
-const SERVER_VERSION = '0.4.0';
+import { PACKAGE_VERSION } from '../version.mjs'
 
 // channel 구독이 끊긴 뒤 pbridged 가 다시 떴는지 보는 간격. pbridge tui 가 monitor 구독을 다시 붙이는 간격(src/tui/viewer.mjs)과 같다
 const CHANNEL_RETRY_MS = 2500
@@ -664,7 +663,7 @@ export function startMcpServer(options = {}) {
         result: {
           protocolVersion: msg.params?.protocolVersion || '2024-11-05',
           capabilities,
-          serverInfo: { name: 'peer-bridge', version: SERVER_VERSION },
+          serverInfo: { name: 'peer-bridge', version: PACKAGE_VERSION },
           instructions:
             'Use peer-bridge tools (list_peers, send_peer_message, spawn_peer, close_peer) to collaborate with external AI peer sessions. When receiving <peer-message reply-expected="false">, do not send a follow-up reply.',
         },
