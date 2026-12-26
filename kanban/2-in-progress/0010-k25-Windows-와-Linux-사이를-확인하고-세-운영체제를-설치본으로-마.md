@@ -7,11 +7,12 @@ tags: [model:deep, effort:high]
 depends_on: [23, 24]
 collection: [22]
 created_at: 2026-12-26T15:39:21Z
-updated_at: 2026-12-26T16:55:55Z
-status_history: [2026-12-26T15:39:21Z to-do, 2026-12-26T16:55:55Z in-progress]
+updated_at: 2026-12-26T17:32:58Z
+status_history: [2026-12-26T15:39:21Z to-do, 2026-12-26T16:55:55Z in-progress, 2026-12-26T17:32:55Z in-review, 2026-12-26T17:32:57Z in-progress]
 session: 78dba1e6-8e22-4616-8a31-3790fb2e9b86
 session_started_at: 2026-12-26T16:55:54Z
 session_host: cbb0ceddf539
+commits: [6a5d4241eb99968c616db6576d9060044aaf5493, 2c47d0d6cbe97b67055c6fca4b9d66f4ccd5df25, a6e2fbca11afc4f1116e0c0494156af3965eb17c, 22d35c37777df9aed2bfaaa9ea214041eca36125, b2109905438ecd0a3157e361fe9c2134f71abef0]
 ---
 
 ## 목표
@@ -78,3 +79,42 @@ k23 · k24 를 main 에 합쳤다. 더 할 일 두 가지. (1) 별도 커밋으�
 ### c4 [assign] from=main to=k25 at=2026-12-26T16:55:55Z
 
 claude --bg 로 시작했다. session=78dba1e6-8e22-4616-8a31-3790fb2e9b86 model=opus(model:deep) effort=high
+
+### c5 [progress] from=k25 to=main at=2026-12-26T17:02:16Z
+
+한 일(커밋 2개): (1) pbridge send --wait-reply 는 상대의 턴이 실패하면 이유를 stderr 에 내고 종료 코드 1 로 끝난다. --json 의 필드는 그대로다. 문서의 종료 코드(2 막힘, 3 모름)와 겹치지 않는다. (2) 같은 카드를 동시에 네 번 --resume 하면 네 번 모두 실행됐다. k24 의 변경 전 코드(6790bae 의 부모)에서도 같았으므로 원래 있던 결함이다. 같은 서비스 세션을 쓰는 카드가 끝나지 않았으면 종료 코드 2 로 거절하고, 동시에 온 요청은 cards 폴더의 잠금으로 하나씩 확인하게 고쳤다(잠금을 빼면 3회 중 1회 겹침). 목록 갱신과 겹치면 막 띄운 카드가 failed · process_gone 으로 나오던 것도 고쳤다.
+참고(고치지 않음): 턴이 한 번 실패한 peer 는 error 상태가 되어 다음 send 가 NOT_FOUND 다. 원래 있던 동작이다.
+로그인 상태(09:56): Linux VM 의 claude · codex 둘 다 로그인 안 됨. Windows 의 codex 는 차례를 받으면 본다.
+다음 할 일: Windows 와 Linux 사이를 대역으로 두 방향 확인.
+
+### c6 [progress] from=k25 to=main at=2026-12-26T17:25:05Z
+
+한 일: Windows 와 Linux 사이를 대역으로 확인했다. Windows 가 거는 경우와 Linux 가 거는 경우 모두, 두 쪽에서 요청한 setup · --check, 메시지, 카드, exec, map, --allow none, --ask, 강제 종료 · disconnect · connect, tui · usage 가 통과했다. Windows 의 사용자 .ssh 와 sshd 설정은 바꾸지 않고 시험 폴더의 설정과 루프백 임시 sshd 로 했다.
+고친 것(커밋 1개 더): Windows 의 sshd 가 물려주는 *_POSIX_FD_STATE 환경 변수를 자손의 ssh.exe 가 읽으면 끝나지 않는다. 그래서 SSH 로 들어간 Windows 에서 remote setup 이 첫 단계에서 멈췄고, SSH 로 띄운 pbridged 가 거는 ssh 도 같은 변수를 물려받았다. 진입점에서 지운다.
+다음 할 일: 최종 tarball 로 Mac 과 Linux, Mac 과 Windows, Mac 두 대. 실제 AI 는 로그인을 기다린다(지금 Linux 의 claude · codex, Windows 의 codex 모두 로그인 안 됨).
+
+### c7 [question] from=k25 to=main at=2026-12-26T17:25:16Z
+
+정할 것: 실제 AI 로 하는 마지막 확인(메시지 · spawn · 카드)을 위해 사용자가 로그인할지. 10:36 에 본 상태는 Linux VM 의 claude · codex, Windows 10 의 codex 모두 로그인 안 됨이다. 이미 준 명령과 같다.
+
+Mac Studio 의 터미널에서(브라우저에 붙일 주소나 코드가 나온다):
+1. Linux codex: limactl shell --workdir /home/tester pbridge-linux bash -ic 'codex login --device-auth'
+2. Linux claude: limactl shell --workdir /home/tester pbridge-linux bash -ic 'claude auth login'
+3. Windows codex: ssh -t lattepanda 'set "CODEX_HOME=D:\dev\pbridge-k24\codex-home"& D:\dev\pbridge-k24\npm\codex.cmd login --device-auth'
+
+선택지
+1) 1번과 3번, codex 두 번(권장): 카드는 agy 와 codex 만 받으므로 이 두 번이면 메시지 · spawn · 카드를 Mac→Linux, Mac→Windows, Windows↔Linux 모두 실제 AI 로 확인한다. 대가: 로그인 두 번. Linux 의 실제 claude 는 확인하지 못한다.
+2) 세 가지 모두: Linux 의 실제 claude 메시지까지 확인한다. 대가: 로그인 세 번.
+3) 하지 않음: 이 항목을 「로그인이 없어 확인하지 못함」 으로 적고 끝낸다. Mac 이 실행하는 실제 AI 는 k23 · k24 에서 이미 통과했고, 대역 확인은 모든 조합에서 끝난다. 대가: Linux 와 Windows 에서 실행되는 실제 AI 를 보지 않고 0.12.0 을 내게 된다.
+
+답이 올 때까지 멈추는 일: 실제 AI 확인과, VM · D:\dev\pbridge-k24 삭제. 최종 tarball 확인과 문서 수정은 계속한다.
+
+### c8 [progress] from=k25 to=main at=2026-12-26T17:31:32Z
+
+한 일: npm pack 한 0.12.0 설치본으로 Mac·Linux, Mac·Windows, Windows·Linux, Mac 두 대의 메시지 · 카드 · exec 를 두 방향에서 확인했고 모두 통과했다. npm test 와 release:check 는 종료 코드 0. docs/03 · docs/04 · README 두 파일 · 릴리스 노트를 결과에 맞게 고쳤다.
+지금 상태: 시험용 데몬과 Windows 의 임시 sshd 를 멈췄고 Mac mini 의 시험 폴더를 지웠다. LattePandaWin10 은 놓았다. 남겨 둔 것은 실제 AI 확인에 쓸 Linux VM, Windows 의 D:\dev\pbridge-k24 와 D:\dev\pbridge-k25 다.
+남은 일: 위 [question] 의 로그인 하나. 로그인이 되면 실제 AI 확인을 하고, 하지 않기로 하면 바로 [result] 를 쓰고 남은 것을 지운다. 10:31 에 본 상태는 Linux 의 claude · codex 와 Windows 의 codex 모두 로그인 안 됨이다.
+
+### c9 [progress] from=main to=k25 at=2026-12-26T17:32:58Z
+
+커밋 5개(b210990 까지)를 검토해 main 에 합쳤다. 사용자의 로그인 답을 기다리므로 카드는 열어 둔다. 지금 할 일은 없고, LattePandaWin10 의 차례는 쥐지 않는다. 답이 오면 전한다. 그 뒤에 커밋이 생기면 main 위로 rebase 한다.
