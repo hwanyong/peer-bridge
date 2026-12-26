@@ -9,7 +9,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 열세 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 열네 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
@@ -35,6 +35,8 @@
 // 12. tarball 에 메뉴 막대 앱(apps/)의 파일이 없다. 앱은 따로 배포한다
 // 13. pbridge 를 올린 뒤에도 0.11.11 까지의 pbridged 가 실행 중이면 --allow · --ask 를 거절하고 요청을 보내지 않는다. 그 pbridged 는 두 값을
 //    오류 없이 무시해 제한 없는 세션을 띄운다. pbridged 는 daemon.status 에 version 을 내지 않는 대역이다
+// 14. 여는 명령 · ssh 명령 · tmux 창의 명령에 넣는 값을 sh · bash · zsh · fish 가 같은 글자로 읽는다. 0.12.0 을 준비하던 코드는 fish 에서
+//    값의 나머지를 명령으로 실행했다. 설치된 셸만 보고 Windows 에서는 보지 않는다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -47,6 +49,7 @@ import { newSessionId, readState, shortIdOf, writeState } from '../src/card/stor
 import { resolveAgyModels } from '../src/protocol.mjs'
 import { readOtherReaders } from '../src/runtime/file-access.mjs'
 import { resolveSpawnTarget } from '../src/runtime/spawn-target.mjs'
+import { quotePosix } from '../src/runtime/shell-quote.mjs'
 import { systemExe } from '../src/runtime/windows-tools.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -694,6 +697,18 @@ const checkPaneClose = async () => {
   for (const leftPid of left) process.kill(leftPid, 'SIGKILL')
 }
 
+const checkShellQuote = () => {
+  if (process.platform == 'win32') return
+  const value = "\\'; echo INJECTED; echo \\' \"$HOME\" `id` $(id) \\\\' \\n !x \\"
+  const results = ['sh', 'bash', 'zsh', 'fish'].map((shell) => {
+    if (spawnSync(shell, ['-c', ':']).status != 0) return [shell, null]
+    const command = `printf %s ${quotePosix(value)}`
+    // ssh 로 여는 명령은 두 번 감싼다
+    return [shell, [command, `${shell} -c ${quotePosix(command)}`].every((line) => spawnSync(shell, ['-c', line], { encoding: 'utf8' }).stdout == value)]
+  })
+  report('셸 명령에 넣는 값을 sh · bash · zsh · fish 가 같은 글자로 읽는다', results.every(([, isSame]) => isSame != false), results.map(([shell, isSame]) => `${shell} ${isSame == null ? '없음' : isSame ? '같음' : '다름'}`).join(' · '))
+}
+
 const cleanup = () => {
   run(['daemon', 'stop'], { env, stdio: 'ignore', timeout: 30_000 })
   spawnSync('tmux', ['-L', tmuxSocket, 'kill-server'], { stdio: 'ignore' })
@@ -731,6 +746,7 @@ const main = async () => {
   checkReusedPid()
   await checkDaemonPid()
   checkEnvJson()
+  checkShellQuote()
   checkSessionPermissions()
   await checkApprovals()
   await checkOutdatedDaemon()

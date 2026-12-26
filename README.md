@@ -55,7 +55,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), over SSH |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 278 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 279 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 

@@ -1,16 +1,18 @@
 import { CODEX_PROFILE_NAME, CODEX_PROVIDER_ID } from '../protocol.mjs'
 import { isWindowsTerminalPane } from './panes.mjs'
+import { hasControlChars, quotePosix, quoteWindows } from './shell-quote.mjs'
 
 // 세션 하나를 사용자의 터미널에서 여는 셸 명령 한 줄. pbridge tui 의 [c] 와 monitor.snapshot 의 open_command 가 쓴다.
 // 다른 컴퓨터의 세션을 여는 ssh 명령은 remote/ssh.mjs 의 openThroughSsh 가 이 명령을 감싸 만든다
 
 const quoteShellArg = (val, platform) => {
   const s = String(val)
-  if (platform == 'win32') {
-    return /^[A-Za-z0-9_./:\\@=-]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`
-  }
-  return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
+  if (platform == 'win32') return /^[A-Za-z0-9_./:\\@=-]+$/.test(s) ? s : quoteWindows(s)
+  return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : quotePosix(s)
 }
+
+// 명령에 넣는 값. 하나라도 안전하게 적을 수 없으면 여는 명령을 내지 않는다
+const isWritable = (value, platform) => value == null || (!hasControlChars(value) && quoteShellArg(value, platform) != null)
 
 // 세션 id 는 그 세션이 등록한 값일 수 있다. - 로 시작하면 claude --resume 뒤에서 id 가 아니라 --settings 같은 옵션으로 읽히므로 쓰지 않는다
 const SESSION_ID = /^[A-Za-z0-9_][\w.:-]*$/
@@ -24,6 +26,9 @@ const withCwdPrefix = (cwd, cmd, platform) => {
 
 export const buildOpenSessionCommand = (peer, { platform = process.platform } = {}) => {
   if (!peer) return null
+  // name 은 세션의 제목일 수 있고 tmux 창을 여는 명령에만 들어간다
+  const values = [peer.cwd, peer.claude_settings, ...(peer.exec_mode == 'pane' ? [peer.name, peer.pane_id, peer.tmux_session, peer.tmux_socket] : [])]
+  if (!values.every((value) => isWritable(value, platform))) return null
   // A Windows Terminal tab has no command that focuses it (wt.exe focuses tabs by index only). It is the tab
   // titled <runtime>-<name> in the Windows Terminal window named pbridge.
   if (peer.exec_mode == 'pane' && isWindowsTerminalPane(peer.pane_id)) return null

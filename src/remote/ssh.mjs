@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { RpcError } from '../protocol.mjs'
+import { hasControlChars, quotePosix } from '../runtime/shell-quote.mjs'
 
 // 다른 컴퓨터로 가는 ssh 를 만들고 실행한다. pbridged 의 연결(hub.mjs)과 연결 도우미(setup.mjs)가 같은 argv 를 쓴다
 
@@ -9,8 +10,6 @@ const SSH_ARGS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 
 // 도우미의 확인용 ssh. 이미 열려 있는 연결(ControlMaster)을 함께 쓰면 로그인이 되지 않아도 된 것으로 나오고, 사용자 설정이
 // 모르는 호스트 키를 받아들이게 되어 있을 수 있다. 실패한 이유는 stderr 로 가리므로 LogLevel 을 정한다
 const CHECK_ARGS = ['-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'StrictHostKeyChecking=yes', '-o', 'LogLevel=ERROR']
-
-const singleQuoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`
 
 // 비대화형 SSH 의 PATH 에는 Homebrew · ~/.local/bin 이 없을 수 있어 로그인 셸로 실행한다. 로그인 셸에서도 pbridge 를 찾지 못하면
 // 대화형 셸의 PATH 를 쓴다. nvm 은 대화형 셸만 읽는 .zshrc · .bashrc 에서 PATH 를 정한다.
@@ -24,7 +23,7 @@ const userShellCommand = (command) => {
     'fi',
     `exec ${command}`,
   ].join('\n')
-  return `exec env PBRIDGE_RUN=${singleQuoted(script)} "$SHELL" -lc 'exec sh -c "$PBRIDGE_RUN"'`
+  return `exec env PBRIDGE_RUN=${quotePosix(script)} "$SHELL" -lc 'exec sh -c "$PBRIDGE_RUN"'`
 }
 
 // 상대가 macOS · Linux 일 때와 Windows 일 때의 명령. Windows 의 기본 셸은 앞의 것을 실행하지 못한다
@@ -40,11 +39,12 @@ export const sshArgv = (destination, command) => ['ssh', ...SSH_ARGS, destinatio
 
 // 상대에서 실행할 셸 명령 한 줄을 이 컴퓨터의 터미널에서 실행할 명령으로 바꾼다. 화면(TTY)이 필요한 명령이라 -t 를 준다. argv 는 그 컴퓨터와의
 // 연결에 쓰는 것이다. 연결을 받기만 하거나(argv 없음) ssh 가 아닌 명령으로 연결하면 주소를 알 수 없어 null 이다.
+// 줄바꿈이나 제어 문자가 든 명령도 null 이다.
 // ssh 가 실행하는 셸은 대화형이 아니라서 PATH 에 nvm 등의 폴더가 없을 수 있다. userShellCommand 와 달리 사용자가 쓰는 화면이므로 대화형으로 실행한다
 export const openThroughSsh = ({ argv, platform, command }) => {
-  if (!command || argv?.[0] != 'ssh') return null
-  const line = platform == 'win32' ? command : `exec "$SHELL" -ilc ${singleQuoted(command)}`
-  return `ssh -t ${singleQuoted(argv.at(-2))} ${singleQuoted(line)}`
+  if (!command || hasControlChars(command) || argv?.[0] != 'ssh') return null
+  const line = platform == 'win32' ? command : `exec "$SHELL" -ilc ${quotePosix(command)}`
+  return `ssh -t ${quotePosix(argv.at(-2))} ${quotePosix(line)}`
 }
 
 // 명령 하나를 끝까지 실행하고 { code, stdout, stderr } 를 낸다. 실행하지 못했으면 code 는 null 이고 spawnError 가 이유다.
