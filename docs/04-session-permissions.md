@@ -58,12 +58,13 @@
 Codex 는 MCP 서버에 정해진 환경 변수만 넘깁니다. `PBRIDGE_SESSION` 은 들어 있지 않아, 세션이 일부러 지우지 않아도 `spawn_peer` 같은 MCP 요청에서 값이 빠집니다. 그래서 `pbridge` 가 Codex 를 띄울 때 인자 두 개를 넘깁니다. 헤드리스 워커와 카드의 첫 턴 · 이어 가기 턴, pane 이 모두 해당합니다.
 
 ```
--c 'mcp_servers={"peer-bridge"={env={PBRIDGE_SESSION="<id>"}}}'
+-c 'mcp_servers={"peer-bridge"={command="<등록된 command>",env={PBRIDGE_SESSION="<id>"}}}'
 -c 'shell_environment_policy.set.PBRIDGE_SESSION="<id>"'
 ```
 
 - 첫 인자에는 `codex mcp list --json` 이 내는 서버 가운데 `transport.type` 이 `stdio` 이고 `enabled` 인 것을 모두 적습니다. 이 명령은 세션과 같은 폴더 · 환경 변수 · `-p <profile>` 로 실행합니다. `peer-bridge` 만 고르지 않는 이유는 다른 MCP 서버도 `pbridge` 를 실행할 수 있기 때문입니다.
 - 등록되지 않은 이름을 넣으면 Codex 가 `invalid transport` 로 끝납니다. 그래서 만든 인자를 붙여 `codex mcp list --json` 을 한 번 더 실행하고, 종료 코드가 0 일 때만 씁니다. 0 이 아니면 첫 인자 없이 띄우고, MCP 서버에 세션 id 를 넘기지 못했다고 stderr 에 적습니다. 두 번 실행하는 데 약 0.1초가 걸립니다.
+- `command` 는 등록된 값을 그대로 적습니다. 서버가 프로젝트의 `.codex/config.toml` 에만 등록되어 있으면, 대화형 Codex 는 `command` 가 없는 인자를 받고 시작하지 못합니다(2026-12-26, codex-cli 0.180.0).
 - 이 인자는 등록된 설정의 `env` · `env_vars` 와 합쳐집니다. `env_vars=["PBRIDGE_SESSION"]` 을 `-c` 로 넘기는 방법은 사용자가 적은 `env_vars` 배열을 없애므로 쓰지 않습니다.
 - 둘째 인자는 사용자의 `shell_environment_policy` 가 `inherit = "none"` 이어도 셸 명령에 값을 넘깁니다.
 - `~/.codex/config.toml` 과 `pbridge install codex` 가 쓰는 내용은 바꾸지 않습니다. 사용자가 직접 연 Codex 세션에는 영향이 없습니다.
