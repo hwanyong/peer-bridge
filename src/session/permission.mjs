@@ -23,7 +23,7 @@ const CAPABILITY_OF = new Map([
   ['daemon.shutdown', 'stop'],
 ])
 
-// 제한된 세션에도 항상 허용하는 메서드. 조회, 자기 등록과 메시지 받기, 이미 띄운 것을 이어 가는 요청이다. remote.call · remote.card_* ·
+// 제한된 세션에도 항상 허용하는 메서드. 조회, 자기 등록과 메시지 받기다. remote.call · remote.card_* ·
 // remote.exec_* 는 대상이 있는 컴퓨터가 확인한다. 이 목록과 위의 표에 없는 메서드(remote.add 등)는 제한된 세션에서 거절한다
 const ALWAYS_ALLOWED = [
   'daemon.ping',
@@ -47,15 +47,7 @@ const ALWAYS_ALLOWED = [
   'approval.list',
   // 답할 수 있는 세션인지는 그 요청의 기능으로 확인한다(daemon/approvals.mjs)
   'approval.answer',
-  'card.log',
-  'card.update',
-  'card.between_turns',
-  'card.settle',
   'card.approval',
-  'exec.read',
-  'exec.write',
-  'exec.keep',
-  'exec.stop',
   'remote.list',
   'remote.call',
 ]

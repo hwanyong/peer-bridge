@@ -27,6 +27,20 @@ const PAIR_TIMEOUT_MS = 20_000
 export const ADD_TIMEOUT_MS = 45_000
 const CALL_DEFAULT_TIMEOUT_MS = 60_000
 const UNPAIR_TIMEOUT_MS = 3000
+// 상대의 pbridged 만 보내는 메서드. 세션을 가리키는 caller 가 붙어 있으면 거절하고, remote.call 로도 보내지 않는다
+const DAEMON_METHODS = [
+  'card.update',
+  'card.between_turns',
+  'card.settle',
+  'card.log',
+  'exec.read',
+  'exec.write',
+  'exec.keep',
+  'exec.stop',
+  'approval.notify',
+  'approval.closed',
+]
+const daemonOnly = (method) => new RpcError('METHOD_NOT_FOUND', `Only pbridged sends "${method}". Nothing ran.`)
 // 다른 컴퓨터를 거쳐 가는 요청이라 연결로는 받지 않는다. 두 컴퓨터를 직접 등록해야 한다
 const isRelayMethod = (method) => ['remote.call', 'remote.accept'].includes(method) || isLocalCardMethod(method) || isLocalExecMethod(method)
 // 이 컴퓨터의 CLI 와 감독 프로세스만 부르는 원격 카드 세션 요청(cards.mjs). 연결로 오는 것은 card.* 이다
@@ -247,6 +261,7 @@ export class RemoteHub {
   async call({ remote, method, params: given = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
     if (typeof method != 'string' || !method) throw new RpcError('INVALID_PARAMS', 'Missing "method"')
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    if (DAEMON_METHODS.includes(method)) throw daemonOnly(method)
     // 카드는 cards.mjs 의 launch 만 띄운다. 승인하는 쪽에 보여 줄 between-turns 명령이 실제로 실행할 것과 같아야 한다
     if (method == 'card.launch' && ctx.caller?.allow != null) throw new RpcError('SESSION_NOT_ALLOWED', 'A limited session starts card sessions there with "pbridge card launch --on". Nothing ran.')
     const computer = this.computerNamed(remote)
@@ -316,21 +331,19 @@ export class RemoteHub {
       return { ok: true }
     }
     if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    if (caller && DAEMON_METHODS.includes(method)) throw daemonOnly(method)
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
     const ctx = { ...link, caller }
     const labeled = applyOrigin(method, params, entry)
     const capability = assertSessionAllowed(caller, method, labeled.params, () => this.broker.readTargets(caller, method, labeled.params))
     assertFolders(method, params, entry.self_name)
-    // 상대의 pbridged 만 보낸다. 세션이 remote.call 로 보낸 것은 받지 않는다
-    if (['approval.notify', 'approval.closed'].includes(method)) {
-      if (caller) throw new RpcError('METHOD_NOT_FOUND', `Unknown method "${method}"`)
-      return this.approvals.receive(homeId, method, params)
-    }
+    if (['approval.notify', 'approval.closed'].includes(method)) return this.approvals.receive(homeId, method, params)
     if (method == 'card.launch') return this.cards.answer(homeId, method, params, { ...ctx, waitsFor: capability })
     if (capability) {
       // exec.start 는 --cwd 가 상대 경로이거나 카드의 폴더일 수 있어 실제로 실행할 폴더를 보여 준다
-      const shown = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : labeled.params
+      // 메시지의 hop_count · skip_guards 는 applyOrigin 이 inbound 로 옮겼다
+      const shown = method == 'exec.start' ? { ...params, cwd: this.execs.folderFor(entry, params) } : { ...labeled.params, ...labeled.inbound }
       // 다시 등록하면 연결 상태가 새로 만들어진다. 이 요청을 받은 등록의 연결만 본다
       const computer = this.computers.get(homeId)
       const isCallerConnected = () => computer?.isConnected == true

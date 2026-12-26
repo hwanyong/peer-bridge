@@ -470,10 +470,10 @@ export class PeerBroker extends EventEmitter {
   // 승인한 뒤에 그 요청의 대상을 다시 찾는다. 기다리는 동안 같은 이름의 다른 세션으로 바뀌었으면 승인한 것과 다른 세션이므로 실행하지 않는다.
   // shown 은 승인하는 쪽에 보여 줄 인자다. 없으면 params 다
   async waitForApproval({ caller, capability, method, params, shown = params }, ctx) {
-    const readIds = () => JSON.stringify(this.readTargets(caller, method, params).map(({ ids }) => ids ?? null))
-    const ids = readIds()
-    await this.approvals.waitForApproval({ caller, capability, method, params: shown, ...ctx })
-    if (readIds() != ids) throw new RpcError('APPROVAL_TARGET_CHANGED', 'The session this request names changed while it waited for approval. Nothing ran. Send it again.')
+    const idsOf = (targets) => JSON.stringify(targets.map(({ ids }) => ids ?? null))
+    const targets = this.readTargets(caller, method, params)
+    await this.approvals.waitForApproval({ caller, capability, method, params: shown, peerName: targets[0]?.name, ...ctx })
+    if (idsOf(this.readTargets(caller, method, params)) != idsOf(targets)) throw new RpcError('APPROVAL_TARGET_CHANGED', 'The session this request names changed while it waited for approval. Nothing ran. Send it again.')
   }
 
   // 이미 있는 peer 의 행을 다시 쓰는 spawn(replace · session_id)은 그 peer 의 조상과 제한도 바꾼다. 그래서 그 peer 를 중지할 수 있는
@@ -541,6 +541,7 @@ export class PeerBroker extends EventEmitter {
     const targetOf = (peer) => ({
       ...readTarget(this.config, [peer.peer_id, peer.session_id]),
       hasMessagedCaller: this._hasMessaged(peer.peer_id, caller),
+      name: peer.runtime && makeHandle(peer),
     })
     const recipientOf = (delivery) => {
       const { peer, match_type: matchType } = this._resolveDelivery(delivery).resolved
@@ -556,8 +557,11 @@ export class PeerBroker extends EventEmitter {
         const { to_peer_id: peerId } = this.getTask(params)
         return [targetOf(this.db.getPeer(peerId) ?? { peer_id: peerId })]
       }
-      case 'card.stop':
-        return [readTarget(this.config, [params.sessionId])]
+      case 'card.stop': {
+        // stopCard 와 같이 짧은 id 도 찾는다
+        const card = findCard(cardsDir(this.config), params.sessionId)
+        return [{ ...readTarget(this.config, [card.sessionId]), name: `${card.service}:${card.name}` }]
+      }
       case 'workflow.cancel': {
         const { started_by: startedBy } = this.getWorkflow(params).spec
         return startedBy ? [{ ids: [startedBy.id], parents: startedBy.parents }] : []

@@ -536,7 +536,7 @@ pbridge approvals approve ap_1a2b3c4d                # 거절은 deny
 - **알림.** 가까운 조상부터, 그 기능이 허용되고 메시지를 받을 수 있는 첫 세션에게 요청의 내용과 답하는 명령을 메시지로 보냅니다. 그런 세션이 없으면 가장 먼 조상이 있던 컴퓨터에 OS 알림을 냅니다(macOS `osascript`, Linux `notify-send`, Windows PowerShell). `PBRIDGE_NOTICES=0` 이면 OS 알림을 내지 않습니다. Linux 와 Windows 의 OS 알림은 실행해 보지 않았습니다.
 - **`pbridge tui`.** 위쪽에 기다리는 요청의 수가 나옵니다. `[w]` 로 요청을 열고, 끝까지 읽은 뒤 `[Shift+Y]` 로 승인하거나 `[Shift+N]` 으로 거절합니다.
 - **자손.** 기능마다 띄우는 세션의 값과 새 세션에 적은 값 가운데 더 좁은 쪽을 씁니다. 순서는 허용 · 승인 · 거절입니다.
-- **화면에 내는 글.** 제어 문자와 글의 방향을 바꾸는 문자를 지웁니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다.
+- **화면에 내는 글.** 제어 문자와 글의 방향을 바꾸는 문자를 지웁니다. env 는 이름만 내고 `csrf_token` 은 값을 내지 않습니다. 배열이나 객체 안에 든 것도 같습니다.
 - **`card launch`** 는 기다리지 않고 반환합니다(5.6절). `card stop` 은 승인될 때까지 기다립니다.
 - **MCP 도구** 는 답이 올 때까지 반환하지 않습니다. 클라이언트가 호출을 취소하면(`notifications/cancelled`) 승인 요청도 취소됩니다.
 - **Claude Code 의 `SendMessage` 훅** 은 기다릴 수 없어 `SESSION_APPROVAL_NEEDED` 로 끝나고, 셸의 `pbridge send` 를 쓰라고 안내합니다.

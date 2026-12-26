@@ -214,7 +214,8 @@ k9 의 `list` 와 `logs` 는 뺐습니다. 같은 계정의 세션은 `$PBRIDGE_
 | 8 | 그 밖 | `SESSION_NOT_ALLOWED` 로 거절. 실행하지 않음 |
 
 - 대상과 `caller` 의 관계는 id 로 비교합니다. 대상의 `parents` 에 `caller` 의 `id` 나 `previousIds` 가 있으면 자손입니다. `caller` 의 `parents` 에 대상의 id 가 있으면 조상입니다. 대상이 peer 이면 `peer_id` 와 `session_id` 를 모두 대상의 id 로 봅니다. 사용자가 직접 연 세션은 조상 목록에 `session_id` 로 적히기 때문입니다.
-- 항상 허용하는 메서드: `daemon.ping` · `daemon.status` · `peer.register` · `peer.heartbeat` · `peer.list` · `peer.resolve` · `message.poll` · `message.wait` · `channel.subscribe` · `monitor.*` · `task.get` · `task.list` · `task.wait` · `workflow.get` · `workflow.list` · `workflow.wait` · `logs.tail` · `card.log` · `remote.list` · `remote.call` · `remote.card_*` · `remote.exec_*`, 그리고 이미 띄운 것을 이어 가는 `card.update` · `card.between_turns` · `card.settle` · `exec.read` · `exec.write` · `exec.keep` · `exec.stop`. `remote.call` 과 `remote.card_*` · `remote.exec_*` 는 상대 컴퓨터에서 확인합니다.
+- 항상 허용하는 메서드: `daemon.ping` · `daemon.status` · `peer.register` · `peer.heartbeat` · `peer.list` · `peer.resolve` · `message.poll` · `message.wait` · `channel.subscribe` · `monitor.*` · `task.get` · `task.list` · `task.wait` · `workflow.get` · `workflow.list` · `workflow.wait` · `logs.tail` · `remote.list` · `remote.call` · `remote.card_*` · `remote.exec_*`. `remote.call` 과 `remote.card_*` · `remote.exec_*` 는 상대 컴퓨터에서 확인합니다.
+- 상대의 `pbridged` 만 보내는 메서드(`card.update` · `card.between_turns` · `card.settle` · `card.log` · `exec.read` · `exec.write` · `exec.keep` · `exec.stop` · `approval.notify` · `approval.closed`)는 세션의 요청이면 제한과 상관없이 `METHOD_NOT_FOUND` 로 거절합니다. `remote.call` 로도 보내지 않습니다. 목록의 원본은 `src/remote/hub.mjs` 의 `DAEMON_METHODS` 입니다.
 - **두 표에 없는 메서드는 제한된 세션에서 거절합니다.** `remote.add` · `remote.remove` · `remote.map` 이 해당하고, 나중에 더한 메서드도 표에 적기 전에는 거절됩니다. 제한이 없는 세션에는 영향이 없습니다.
 - 제한된 세션이 보낸 메시지의 `from` 은 그 세션의 이름으로 바꿉니다. 다른 세션의 이름으로 지시하는 메시지를 막습니다. 제한이 없는 세션의 `from` 은 지금처럼 적은 대로 둡니다.
 - 거절 메시지는 다음과 같습니다. 기능이 없는 이유와 할 수 있는 일을 적습니다.

@@ -4,25 +4,29 @@ import { stripControlChars } from '../protocol.mjs'
 // request: { action, target, folder, command, prompt, details }. action 은 메서드, command 는 argv, prompt 는 AI 가 받을 글이고,
 // details 는 나머지 인자 전부다([이름, 글] 의 배열). 승인하는 쪽이 보지 못한 인자가 실행되지 않게 모르는 인자도 details 에 적는다
 
-// 메서드마다 대상과 프롬프트가 든 인자. used 는 대상에 이미 나오는 인자와, pbridged 가 요청한 세션의 이름으로 바꾼 인자다
-// (broker.mjs 의 withLimitedSender)
+// 실행하는 쪽이 읽는 차례와 같게 프롬프트가 든 인자의 이름을 고른다. firstGiven 은 a ?? b, firstFilled 는 a || b 로 읽는 메서드의 것이다
+const firstGiven = (...names) => (params) => names.find((name) => params[name] != null)
+const firstFilled = (...names) => (params) => names.find((name) => params[name])
+const isCrossReview = ({ template }) => String(template).toLowerCase() == 'cross-review'
+const folderOrDefault = ({ cwd }) => cwd || process.cwd()
+
+// 메서드마다 대상 · 폴더 · 프롬프트를 broker.mjs 의 그 메서드와 같은 규칙으로 읽는 함수. used 는 대상에 이미 나오는 인자와, pbridged 가
+// 요청한 세션의 이름으로 바꾼 인자다(broker.mjs 의 withLimitedSender). hasPeer 면 대상이 이미 있는 세션이라, 주소에서 찾은 세션의 이름을 함께 적는다
 const SHAPES = {
-  'peer.spawn': { target: ({ runtime, name }) => `${runtime}:${name}`, used: ['runtime', 'name', 'spawned_by'], prompts: ['initial_prompt'] },
-  'card.launch': { target: ({ service, name }) => `${service ?? 'card'}:${name}`, used: ['service', 'name'], prompts: ['prompt'] },
-  'message.send': { target: ({ to }) => to, used: ['to', 'from'], prompts: ['body', 'message'] },
-  'task.create': { target: ({ to }) => to, used: ['to', 'from'], prompts: ['prompt', 'body', 'message'] },
-  'task.complete': { target: ({ request_id: id }) => id, used: ['request_id'], prompts: [] },
-  'workflow.run': { target: ({ template }) => template, used: ['template'], prompts: ['goal', 'prompt'] },
-  'workflow.cancel': { target: ({ workflow_id: id }) => id, used: ['workflow_id'], prompts: [] },
-  'peer.close': { target: ({ target, peer_id: id }) => target ?? id, used: ['target', 'peer_id'], prompts: [] },
-  'card.stop': { target: ({ sessionId }) => sessionId, used: ['sessionId'], prompts: [] },
+  'peer.spawn': { target: ({ runtime, name }) => `${runtime}:${name}`, used: ['runtime', 'name', 'spawned_by'], promptField: firstFilled('initial_prompt'), folder: folderOrDefault },
+  'card.launch': { target: ({ service, name }) => `${service ?? 'card'}:${name}`, used: ['service', 'name'], promptField: firstGiven('prompt') },
+  'message.send': { target: ({ to }) => to, used: ['to', 'from'], promptField: firstGiven('body', 'message'), hasPeer: true },
+  'task.create': { target: ({ to }) => to, used: ['to', 'from'], promptField: firstGiven('prompt', 'body', 'message'), hasPeer: true },
+  'task.complete': { target: ({ request_id: id }) => id, used: ['request_id'] },
+  'workflow.run': { target: ({ template }) => template, used: ['template'], promptField: (params) => (isCrossReview(params) ? firstFilled('prompt', 'task')(params) : null), folder: folderOrDefault },
+  'workflow.cancel': { target: ({ workflow_id: id }) => id, used: ['workflow_id'] },
+  'peer.close': { target: ({ target, peer_id: id }) => target || id, used: ['target', 'peer_id'], hasPeer: true },
+  'card.stop': { target: ({ sessionId }) => sessionId, used: ['sessionId'], hasPeer: true },
 }
-const NO_SHAPE = { target: () => null, used: [], prompts: [] }
+const NO_SHAPE = { target: () => null, used: [] }
 
 // 이 요청을 가리키는 id. 무엇을 하는지와 상관없다
 const REQUEST_IDS = ['sessionId', 'execId', 'msg_id']
-// 비밀 값을 담는 인자. env 는 이름만, csrf_token 은 있다는 것만 적는다
-const SECRET_SHAPES = { env: (value) => ['env names', Object.keys(value).join(', ')], csrf_token: () => ['csrf_token', '(not shown)'] }
 // 이보다 긴 글은 앞부분만 기록하고 남은 글자 수를 적는다
 const MAX_TEXT = 100_000
 
@@ -32,22 +36,33 @@ const clean = (text) => stripControlChars(text).replace(BIDI_CONTROLS, '')
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}\n(${text.length - max} more characters)` : text)
 
+const HIDDEN = '(not shown)'
+const isObject = (value) => typeof value == 'object' && value != null
+// 비밀 값을 담는 인자. 배열이나 객체 안에 있어도(예: workflow 의 spawn.env) env 는 이름만 남기고 csrf_token 은 있다는 것만 남긴다
+const hideSecret = (name, value) => {
+  if (value == null || !['env', 'csrf_token'].includes(name)) return value
+  return name == 'env' && isObject(value) && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, HIDDEN])) : HIDDEN
+}
+
 // 인자의 형은 아직 확인하지 않았다. 글자가 아니면 JSON 으로 적는다
-const textOf = (value) => (value == null ? null : clip(typeof value == 'string' ? value : JSON.stringify(value), MAX_TEXT))
+const textOf = (value) => (value == null ? null : clip(typeof value == 'string' ? value : JSON.stringify(value, hideSecret), MAX_TEXT))
 
-const detailOf = ([name, value]) => SECRET_SHAPES[name]?.(value) ?? [name, textOf(value)]
+const detailOf = ([name, value]) => (name == 'env' && isObject(value) && !Array.isArray(value) ? ['env names', Object.keys(value).join(', ')] : [name, textOf(hideSecret(name, value))])
 
-const isEmpty = (value) => value == null || value === '' || value === false || (typeof value == 'object' && Object.keys(value).length == 0)
+// 뜻이 없는 값만 뺀다. false 와 빈 배열은 기본값과 다른 동작일 수 있어 적는다
+const isEmpty = (value) => value == null || value === '' || (isObject(value) && !Array.isArray(value) && Object.keys(value).length == 0)
 
-export const describeRequest = (method, params) => {
-  const { target, used, prompts } = SHAPES[method] ?? NO_SHAPE
-  const promptField = prompts.find((name) => !isEmpty(params[name]))
+// peerName 은 이 요청의 주소에서 찾은 세션의 이름이다(broker.mjs 의 readTargets)
+export const describeRequest = (method, params, peerName = null) => {
+  const { target, used, promptField: readPromptField, folder = ({ cwd }) => cwd, hasPeer } = SHAPES[method] ?? NO_SHAPE
+  const promptField = readPromptField?.(params)
+  const address = textOf(target(params))
   const hasCommand = Array.isArray(params.argv)
   const written = [...used, promptField, 'cwd', ...(hasCommand ? ['argv'] : []), ...REQUEST_IDS]
   return {
     action: method,
-    target: textOf(target(params)),
-    folder: textOf(params.cwd),
+    target: hasPeer && peerName && peerName != address ? `${peerName} (${address})` : address,
+    folder: textOf(folder(params)),
     command: hasCommand ? params.argv.map(textOf) : null,
     prompt: promptField ? textOf(params[promptField]) : null,
     details: Object.entries(params).filter(([name, value]) => !written.includes(name) && !isEmpty(value)).map(detailOf),

@@ -41,7 +41,7 @@ export class Approvals {
   // 승인될 때까지 기다린다. 거절 · 시간 초과 · 취소면 RpcError 다. signal 은 요청한 쪽의 연결이 닫히면 abort 된다. isCallerConnected 는 다른
   // 컴퓨터에서 온 요청이면 그 컴퓨터와 연결되어 있는지 알려 주는 함수다. onWaiting 은 기다리기
   // 시작할 때 { id, computer, remaining_ms } 로 한 번 불린다
-  async waitForApproval({ caller, capability, method, params, signal = null, onWaiting = null, isCallerConnected = () => true, timeoutMs = Infinity }) {
+  async waitForApproval({ caller, capability, method, params, peerName = null, signal = null, onWaiting = null, isCallerConnected = () => true, timeoutMs = Infinity }) {
     if (signal?.aborted) throw new RpcError('ABORTED', 'The caller is gone')
     if (this.isStopped) throw new RpcError('SESSION_APPROVAL_CANCELLED', 'pbridged is stopping. Nothing ran.')
     const waitMs = Math.max(1, Math.min(timeoutMs, this.config.approvalTimeoutMs))
@@ -52,7 +52,7 @@ export class Approvals {
       capability,
       caller: { id, name, home },
       parents,
-      request: this._nameTarget(describeRequest(method, params)),
+      request: describeRequest(method, params, peerName),
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + waitMs).toISOString(),
       endedAt: null,
@@ -63,12 +63,6 @@ export class Approvals {
     this._changed(record.id)
     this._notify(record)
     return answered
-  }
-
-  // 대상이 세션 id 면(card stop · close <peer_id>) 그 기록의 이름을 붙인다
-  _nameTarget(request) {
-    const session = isSessionKey(request.target) ? readSession(this.config, request.target) : null
-    return session ? { ...request, target: `${session.name} (${request.target})` } : request
   }
 
   _waitForAnswer(record, { waitMs, signal, isCallerConnected }) {
