@@ -12,6 +12,10 @@ const quoteShellArg = (val, platform) => {
   return /^[A-Za-z0-9_./:@=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+// 세션 id 는 그 세션이 등록한 값일 수 있다. - 로 시작하면 claude --resume 뒤에서 id 가 아니라 --settings 같은 옵션으로 읽히므로 쓰지 않는다
+const SESSION_ID = /^[A-Za-z0-9_][\w.:-]*$/
+const sessionIdOf = (id) => (SESSION_ID.test(id ?? '') ? id : null)
+
 const withCwdPrefix = (cwd, cmd, platform) => {
   if (!cwd) return cmd
   const quoted = quoteShellArg(cwd, platform)
@@ -33,13 +37,13 @@ export const buildOpenSessionCommand = (peer, { platform = process.platform } = 
   }
 
   if (peer.runtime == 'cc') {
-    if ((peer.source == 'claude-job' || peer.exec_mode == 'background') && peer.job_id) {
-      return withCwdPrefix(peer.cwd, `claude attach ${quoteShellArg(peer.job_id, platform)}`, platform)
+    const jobId = sessionIdOf(peer.job_id)
+    if ((peer.source == 'claude-job' || peer.exec_mode == 'background') && jobId) {
+      return withCwdPrefix(peer.cwd, `claude attach ${jobId}`, platform)
     }
-    const rawSid = peer.resume_session_id || peer.session_id || ''
-    const sid = rawSid && !rawSid.includes('@') && !rawSid.includes('/') ? rawSid : ''
+    const sid = sessionIdOf(peer.resume_session_id || peer.session_id)
     const settings = peer.claude_settings ? ` --settings ${quoteShellArg(peer.claude_settings, platform)}` : ''
-    const cmd = sid ? `claude${settings} --resume ${quoteShellArg(sid, platform)}` : `claude${settings} --continue`
+    const cmd = sid ? `claude${settings} --resume ${sid}` : `claude${settings} --continue`
     return withCwdPrefix(peer.cwd, cmd, platform)
   }
 
@@ -50,9 +54,8 @@ export const buildOpenSessionCommand = (peer, { platform = process.platform } = 
       }
       return peer.cwd ? `antigravity ${quoteShellArg(peer.cwd, platform)}` : 'antigravity'
     }
-    const cmd = peer.session_id
-      ? `agy --resume ${quoteShellArg(peer.session_id, platform)}`
-      : 'agy --continue'
+    const sid = sessionIdOf(peer.session_id)
+    const cmd = sid ? `agy --resume ${sid}` : 'agy --continue'
     return withCwdPrefix(peer.cwd, cmd, platform)
   }
 
@@ -61,8 +64,9 @@ export const buildOpenSessionCommand = (peer, { platform = process.platform } = 
     const provider = CODEX_PROVIDER_ID.test(peer.provider || '') ? ` -c model_provider=${peer.provider}` : ''
     // 프로필로 띄운 세션은 그 프로필도 넘긴다. provider 표가 프로필 파일에만 있으면 -c 만으로는 이어 갈 수 없다
     const profile = CODEX_PROFILE_NAME.test(peer.codex_profile || '') ? ` -p ${peer.codex_profile}` : ''
-    const cmd = peer.session_id
-      ? `codex${profile} resume${provider} ${quoteShellArg(peer.session_id, platform)}`
+    const sid = sessionIdOf(peer.session_id)
+    const cmd = sid
+      ? `codex${profile} resume${provider} ${sid}`
       : `codex${profile} resume${provider} --last`
     return withCwdPrefix(peer.cwd, cmd, platform)
   }
