@@ -32,7 +32,6 @@ const DAEMON_METHODS = [
   'card.update',
   'card.between_turns',
   'card.settle',
-  'card.log',
   'exec.read',
   'exec.write',
   'exec.keep',
