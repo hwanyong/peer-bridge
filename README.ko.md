@@ -2,20 +2,34 @@
 
 [English](README.md) | **한국어**
 
-> [!WARNING]
-> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만([데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)), Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
+**Claude Code 가 짠 코드를 복사해 Codex 에 붙여 넣고 리뷰받는 일을 없앱니다.** 프롬프트에 `peer-bridge` 를 언급하면 **Claude Code**, **Codex CLI**, Google **Antigravity** 가 이미 해 둔 로그인 그대로 서로 작업을 넘기고 서로의 코드를 리뷰합니다.
+
+![Claude Code 에 프롬프트 하나를 입력한 녹화: Antigravity 가 src/duration.mjs 와 테스트를 작성하고, Codex CLI 가 리뷰해 1 라운드에서 승인하고, node --test 가 3개 중 3개를 통과한다](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
+
+*macOS 에서 peer-bridge 0.11.1 을 실시간으로 녹화했습니다. Claude Code 에 프롬프트 하나를 입력하자 Antigravity 가 코드와 테스트를 작성했고, Codex CLI 가 1 라운드에서 승인했고, 프롬프트 입력 37초 뒤 `node --test` 가 3개 중 3개를 통과했습니다. 녹화 방법: [`docs/promo/demo/`](docs/promo/demo/README.md).*
+
+**한 번 설치합니다** (Node.js 22.13 이상):
+
+```bash
+npm install -g peer-bridge --allow-scripts=peer-bridge
+```
+
+**그다음 평소처럼 말로 지시합니다.** Claude Code 에서의 예:
+
+```text
+peer-bridge 써서 Codex CLI 에게 src/auth.mjs 리뷰를 맡기고, 지적한 것을 고쳐 줘.
+```
+
+편집할 설정 파일은 없습니다. 다른 프롬프트 예시와 설치 참고 사항: [빠른 시작](#빠른-시작-2단계--설정-0개).
+
+- **만든 예:** [터미널에서 실행하는 탑뷰 슈팅 게임](examples/topdown-shooter/). claude-peer 세션들이 `peer-bridge` 로 메시지를 주고받으며 만들었습니다.
+- **지원 OS:** 실사용 확인은 macOS 에서만 했습니다. Linux · Windows 는 [데스크탑 OS 지원 현황](#데스크탑-os-지원-현황)을 보세요.
 
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
-
-> **MCP 설정 지옥 없음 · 무거운 데스크톱 GUI 없음 · AI 코딩 CLI 간 Zero-Config UNIX 메시지 버스**
-
-**`peer-bridge` (`pbridge`)** 는 **Claude Code**, **Google Antigravity**, **OpenAI Codex CLI** AI 코딩 에이전트를 **macOS · Linux · Windows** 에서 하나로 연결하는 오픈소스, **외부 의존성 0개** 기반의 **이기종 CLI UNIX 메시지 버스 · 멀티 AI 워크플로우 오케스트레이터 · 선택형 MCP 서버 · 0 LLM 토큰 독립 터미널 뷰어(`TUI`)** 입니다.
-
-**한 번 설치(`npm install -g peer-bridge --allow-scripts=peer-bridge`), 설정은 0개.** 기존 `settings.json`·훅·`.mcp.json`을 전혀 건드리지 않고 AI 스킬(`SKILL.md`)만 자동 등록되므로, 매 턴 MCP 도구 스키마로 낭비되는 **유휴 컨텍스트 토큰이 `0`** 입니다. 평소처럼 프롬프트에 **`peer-bridge`** 만 언급하면 단일 모델의 맹점(*모델 단일문화*)을 깨는 다중 라운드 교차 리뷰, 디스크 산출물 검증, 병렬 감사까지 자동으로 처리합니다.
 
 ---
 
@@ -39,7 +53,7 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 한 에이전트가 다른 회사의 에이전트에게 작업을 넘김: 교차 리뷰, `fanout` | **peer-bridge** |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
-**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 168 kB 패키지(0.11.11)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
+**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 168 kB 패키지(0.11.11, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -251,6 +265,9 @@ npm start            # node src/main.mjs 와 같습니다
 ---
 
 ## 데스크탑 OS 지원 현황
+
+> [!WARNING]
+> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만, Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
 
 | 운영체제 | IPC 전송 계층 (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |

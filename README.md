@@ -2,24 +2,34 @@
 
 **English** | [한국어](README.ko.md)
 
-> [!WARNING]
-> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows ([Desktop OS Compatibility](#desktop-os-compatibility)), but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
+**Stop copying the code Claude Code wrote and pasting it into Codex for a review.** Mention `peer-bridge` in your prompt, and **Claude Code**, **Codex CLI** and Google **Antigravity** hand work to each other and review each other's code, under the logins you already have.
+
+![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 3 of 3](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
+
+*peer-bridge 0.11.1 on macOS, recorded in real time. One prompt to Claude Code: Antigravity wrote the code and tests, Codex CLI approved them in round 1, and `node --test` passed 3 of 3, 37 s after the prompt. How it was recorded: [`docs/promo/demo/`](docs/promo/demo/README.md).*
+
+**Install once** (Node.js 22.13 or later):
+
+```bash
+npm install -g peer-bridge --allow-scripts=peer-bridge
+```
+
+**Then ask in plain language**, for example in Claude Code:
+
+```text
+Use peer-bridge: have Codex CLI review src/auth.mjs, then fix what it finds.
+```
+
+There is no config file to edit. More prompts and install notes: [Quickstart](#quickstart-2-steps-zero-configuration).
+
+- **Built with it:** [a top-down shooter that runs in the terminal](examples/topdown-shooter/), made by claude-peer sessions that exchanged messages over `peer-bridge`.
+- **Platforms:** daily use has been confirmed on macOS only. For Linux and Windows, see [Desktop OS Compatibility](#desktop-os-compatibility).
 
 [![npm version](https://img.shields.io/npm/v/peer-bridge?color=cb3837&logo=npm)](https://www.npmjs.com/package/peer-bridge)
 [![CI](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hwanyong/peer-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
-
-> **Keep Claude Code, Antigravity and Codex CLI as they are. Let them hand work to each other and review each other's code.**
-
-**`peer-bridge` (`pbridge`)** is an npm package with zero dependencies (0.11.11: 168 kB tarball): one local daemon (`pbridged`), a CLI, an optional MCP server and a terminal UI. It runs **Claude Code**, **Google Antigravity** and **OpenAI Codex CLI** headless under the logins you already have, on **macOS, Linux, and Windows**. There is no desktop app to install and no CLI config file to edit.
-
-![One prompt to Claude Code: Antigravity writes src/duration.mjs and its tests, Codex CLI reviews them and approves in round 1, node --test passes 3 of 3](https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/05-cross-review-demo.gif)
-
-*peer-bridge 0.11.1 on macOS, recorded in real time. One prompt to Claude Code: Antigravity wrote the code and tests, Codex CLI approved them in round 1, and `node --test` passed 3 of 3, 37 s after the prompt. How it was recorded: [`docs/promo/demo/`](docs/promo/demo/README.md).*
-
-**Install once (`npm install -g peer-bridge --allow-scripts=peer-bridge`), configure nothing.** The universal `peer-bridge` AI skill is automatically installed into your coding CLIs without touching `settings.json`, hooks, or `.mcp.json`, so it burns **0 idle context tokens** on MCP tool schemas. Simply mention **`peer-bridge`** in any prompt to break single-model blind spots (*model monoculture*) with multi-round cross-reviews, verified disk artifacts, and parallel fan-out audits.
 
 ---
 
@@ -43,7 +53,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | One agent hands work to another vendor's agent: cross-review, fan-out | **peer-bridge** |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.11) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.11) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -279,6 +289,9 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 ---
 
 ## Desktop OS Compatibility
+
+> [!WARNING]
+> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows, but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
 
 | Operating System | IPC Transport (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |
