@@ -6,6 +6,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createLineSplitter, resolveAgyModels } from '../protocol.mjs';
 import { terminateChild } from './processes.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs';
+import { inheritedEnv } from './session-env.mjs'
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
 // Never through a shell: message bodies, cwd and session ids are arguments (see spawn-target.mjs).
@@ -22,7 +23,7 @@ class BaseStreamWorker extends EventEmitter {
     this.bin = bin;
     this.args = args;
     this.cwd = cwd || process.cwd();
-    this.env = { ...process.env, ...(env || {}) };
+    this.env = { ...inheritedEnv(), ...(env || {}) };
     this.proc = null;
     this.sessionId = null;
     this.closed = false;
@@ -331,7 +332,7 @@ export class CodexExecWorker extends EventEmitter {
     this.cwd = cwd || process.cwd();
     // workspace-write 일 때 sandbox 가 쓰기를 허용할 .git. 2026-12-15 사용자 결정으로 .git 전체(hooks · config 포함)다
     this.gitDir = this.sandboxMode == 'workspace-write' ? writableGitDir(this.cwd) : null
-    this.env = { ...process.env, ...(env || {}) };
+    this.env = { ...inheritedEnv(), ...(env || {}) };
     this.closed = false;
     this.activeProc = null;
     this.turnQueue = Promise.resolve();

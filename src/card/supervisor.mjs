@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { isProcessGroupAlive, signalProcessGroup } from '../runtime/processes.mjs'
 import { createHeadlessWorker } from '../runtime/workers.mjs'
 import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
+import { SESSION_ENV_KEYS } from '../runtime/session-env.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
 
 // `pbridge card supervise <sessionId>`: `pbridge card launch` 가 카드마다 detached 로 띄우는 감독 프로세스.
@@ -161,6 +162,10 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
     modelProvider: state.provider,
     profile: state.profile ?? null,
     cwd: state.cwd,
+    // worker 는 물려받은 세션 식별 변수를 받지 않는다. --env-json 으로 명시한 값은 다시 넣는다. CLAUDE_CODE_SESSION_ID 는 위 계약대로 뺀다
+    env: Object.fromEntries(
+      Object.entries(payload.env || {}).filter(([key, value]) => value != null && key != 'CLAUDE_CODE_SESSION_ID' && SESSION_ENV_KEYS.includes(key)),
+    ),
   })
   worker.on('progress', (text) => log(text))
   worker.on('stderr', (line) => log(`[stderr] ${line}`))

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { readCommandLines, requestTermination } from './processes.mjs'
+import { SESSION_ENV_KEYS } from './session-env.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs'
 
 // pane 모드: CLI 를 터미널의 창 · 탭에서 대화형으로 실행하고, 그 id 를 peer 의 pane_id 에 적어 close 에서 닫는다.
@@ -28,7 +29,9 @@ const shellQuote = (arg) => `'${String(arg).replace(/'/g, `'\\''`)}'`
 // tmux 세션 pbridge 가 없으면 만들고, 있으면 창을 하나 더한다. tmuxSocket 이 있으면 그 이름의 tmux 서버(-L)를 쓴다
 export const spawnTmuxPane = async ({ tmuxBin, runtime, bin, args, cwd, name, tmuxSocket }) => {
   const socketArgs = tmuxSocket ? ['-L', tmuxSocket] : []
-  const cmdStr = [bin, ...args].map(shellQuote).join(' ')
+  // 창의 env 는 tmux 서버의 것이고 서버는 다른 세션이 이미 시작했을 수 있다. 그래서 데몬이 아니라 창의 명령에서 지운다
+  const unset = SESSION_ENV_KEYS.flatMap((key) => ['-u', key])
+  const cmdStr = ['env', ...unset, bin, ...args].map(shellQuote).join(' ')
   const hasSession = await execFileAsync(tmuxBin, [...socketArgs, 'has-session', '-t', TMUX_SESSION])
     .then(() => true)
     .catch(() => false)

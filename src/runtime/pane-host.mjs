@@ -7,6 +7,7 @@
 // CLI 는 이 프로세스의 직계 자식이므로 libuv 의 job object 에 들어가, 탭을 닫아 이 프로세스가 끝나면 함께 끝난다
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import { inheritedEnv } from './session-env.mjs'
 import { resolveSpawnTarget } from './spawn-target.mjs'
 
 const specFile = process.argv[2]
@@ -21,7 +22,7 @@ const writePidFile = (value) => {
 for (const signal of ['SIGINT', 'SIGBREAK']) process.on(signal, () => {})
 
 const target = resolveSpawnTarget(spec.bin, spec.args)
-const child = spawn(target.command, target.args, { cwd: spec.cwd, stdio: 'inherit' })
+const child = spawn(target.command, target.args, { cwd: spec.cwd, env: inheritedEnv(), stdio: 'inherit' })
 // 실행 파일이 없으면 'exit' 없이 'error' 만 온다. 탭이 닫히지 않도록 종료 코드 1 로 남겨 오류를 보이게 한다
 child.on('error', (err) => {
   process.stderr.write(`pbridge pane: ${spec.bin}: ${err.message}\n`)
