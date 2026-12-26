@@ -55,7 +55,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), over SSH |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
-**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 283 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
+**It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 284 kB package (0.12.0) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -293,7 +293,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 ## Desktop OS Compatibility
 
 > [!WARNING]
-> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows, but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. Remote connections between macOS, Linux (Ubuntu 26.04) and Windows 10 have been run in every combination and in both directions. The CLIs on the Linux and Windows computers were stand-ins, and the real Claude Code and Codex on macOS were used from both. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
+> **Daily use has been confirmed on macOS only.** CI runs the tests on macOS, Linux and Windows, but peer-bridge has not yet been confirmed in daily use with the real Claude Code, Antigravity and Codex CLI on Linux or Windows. Remote connections are in the same state. Between macOS, Linux (Ubuntu 26.04) and Windows 10, the connection, the delivery of messages and cards, and `pbridge remote exec` were really run, but with test scripts in place of the AI CLIs. **The real Claude Code, Codex and Antigravity running on Linux or Windows have not been tested over a remote connection.** The real Claude Code and Codex on a Mac did answer messages sent from Linux and Windows. If you use it on Linux or Windows, please report what works and what does not in [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues).
 
 | Operating System | IPC Transport (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |

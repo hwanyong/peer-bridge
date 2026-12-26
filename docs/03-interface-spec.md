@@ -315,7 +315,7 @@ pbridge card launch --resume <id> --name k12 --json
 2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
 3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
 4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 `pbridge remote exec --home -- <명령>` 으로 실행해야 A 의 보드에 적힙니다(8.8절).
-5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS · Windows 10(빌드 19044) · Linux(Ubuntu 26.04) 의 모든 조합에서 대역 CLI 로 `card launch` · `wait` · `tail` · `stop` · `--resume` 을 두 방향 모두 확인했습니다. Windows 와 Linux 사이는 Windows 가 SSH 로 연결한 경우와 Linux 가 연결한 경우를 모두 확인했습니다. 실제 `codex`(0.180.0)로는 Windows 에서 macOS 로 띄우는 방향을 확인했습니다.
+5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 짝이 없으면 종료 코드 2 입니다. 2026-12-26 에 macOS · Windows 10(빌드 19044) · Linux(Ubuntu 26.04) 의 모든 조합에서 `card launch` · `wait` · `tail` · `stop` · `--resume` 의 전달을 AI CLI 대신 대역(시험용 스크립트)으로 두 방향 모두 확인했습니다. Windows 와 Linux 사이는 Windows 가 SSH 로 연결한 경우와 Linux 가 연결한 경우를 모두 확인했습니다. 실제 `codex`(0.180.0) 카드는 Linux 와 Windows 에서 macOS 로 띄우는 방향만 확인했습니다. Linux 와 Windows 에서 실행되는 실제 Claude Code · Codex · Antigravity 는 원격 연결로 시험하지 않았습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
@@ -657,7 +657,7 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 - **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 실행할 명령도 등록한 연결로 그 `pbridged` 의 `daemon.status`(`cli_argv`)에서 받습니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
 - **상대가 정한 글자.** 컴퓨터 이름과 상대의 출력에 든 제어 문자는 사람용 출력에서 `\x1b` 같은 글자로 바꿉니다. `--json` 은 JSON 의 이스케이프를 따릅니다. 상대의 판은 semver 모양일 때만 안내하는 명령에 넣습니다.
 - **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 명령은 `cmd /c` 로 실행하므로 SSH 로그인 셸이 cmd.exe 여도 PowerShell 이어도 됩니다. PowerShell 의 실행 정책이 `Restricted` 이면 `pbridge.ps1` 이 거절되기 때문입니다. 2026-12-26 에 Windows 10(빌드 19044, 로그인 셸 cmd.exe)을 상대로 `login` · `pbridge` · `register` 단계의 판정을 macOS 와 Linux 에서 실행해 확인했습니다. PowerShell 은 cmd.exe 안에서 `powershell -c` 로 실행해 연결을 확인했고, 로그인 키를 추가하는 단계와 `--approve install` 의 설치는 실행하지 않았습니다.
-- **Windows 에서 실행.** 2026-12-26 에 Windows 10(빌드 19044)에서 Linux(Ubuntu 26.04)를 상대로 네 단계의 판정과, 호스트 키 저장 · 로그인 키 만들기 · 등록을 확인했습니다. 상대가 비밀번호 로그인을 받지 않아 공개 키는 안내된 줄을 직접 넣었고, 비밀번호로 로그인해 키를 추가하는 것은 Windows 에서 실행하지 않았습니다.
+- **Windows 에서 실행.** 2026-12-26 에 Windows 10(빌드 19044)에서 Linux(Ubuntu 26.04)를 상대로 네 단계의 판정(`ai` 단계의 상대 CLI 는 대역)과, 호스트 키 저장 · 로그인 키 만들기 · 등록을 확인했습니다. 상대가 비밀번호 로그인을 받지 않아 공개 키는 안내된 줄을 직접 넣었고, 비밀번호로 로그인해 키를 추가하는 것은 Windows 에서 실행하지 않았습니다.
 
 **`--json`.** 단계의 상태가 바뀔 때마다 JSON 한 줄을 냅니다. 마지막 줄은 `type` 이 `end` 입니다.
 

@@ -55,7 +55,7 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote setup`](docs/03-interface-spec.md)), SSH 로 연결 |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
-**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 283 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
+**지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 284 kB 패키지(0.12.0, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
 
 ---
 
@@ -269,7 +269,7 @@ npm start            # node src/main.mjs 와 같습니다
 ## 데스크탑 OS 지원 현황
 
 > [!WARNING]
-> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만, Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. macOS · Linux(Ubuntu 26.04) · Windows 10 사이의 원격 연결은 모든 조합을 두 방향으로 실행해 확인했습니다. Linux 와 Windows 쪽 CLI 는 대역이었고, 두 곳에서 macOS 의 실제 Claude Code · Codex 를 부르는 것은 확인했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
+> **실사용 확인은 macOS 에서만 했습니다.** CI 는 macOS · Linux · Windows 에서 테스트를 실행하지만, Linux · Windows 에서 실제 Claude Code · Antigravity · Codex CLI 와 함께 쓰는 실사용은 아직 확인하지 못했습니다. 원격 연결도 같습니다. macOS · Linux(Ubuntu 26.04) · Windows 10 사이에서 연결, 메시지와 카드의 전달, `pbridge remote exec` 는 실제로 실행해 확인했지만, AI CLI 자리에는 시험용 스크립트(대역)를 썼습니다. **Linux 와 Windows 에서 실행되는 실제 Claude Code · Codex · Antigravity 는 원격 연결로 시험하지 않았습니다.** Linux 와 Windows 에서 보낸 메시지에 Mac 의 실제 Claude Code · Codex 가 답하는 것은 확인했습니다. Linux · Windows 에서 쓰신다면 동작한 것과 동작하지 않은 것을 [GitHub Issues](https://github.com/hwanyong/peer-bridge/issues) 에 알려 주세요.
 
 | 운영체제 | IPC 전송 계층 (`pbridged`) | `pbridge spawn --mode pane` | `pbridge tui --tmux-split` / `--tmux-popup` |
 | :--- | :--- | :--- | :--- |
