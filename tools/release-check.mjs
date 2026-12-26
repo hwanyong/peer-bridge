@@ -9,7 +9,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 열한 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 열두 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
@@ -32,6 +32,7 @@
 //    macOS · Linux 에서는 SIGSTOP 으로 멈춘 실제 pbridged 를 daemon stop 이 끝내는지도 본다
 // 11. 승인 요청(docs/03-interface-spec.md 8.7절). --ask 세션의 spawn 과 card launch 는 승인되기 전에 실행되지 않고, 자기 요청을 승인할 수
 //    없고, 거절되면 실행되지 않고, 승인되면 한 번 실행된다
+// 12. tarball 에 메뉴 막대 앱(apps/)의 파일이 없다. 앱은 따로 배포한다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -668,6 +669,8 @@ const main = async () => {
   const packed = npm(['pack', '--pack-destination', root, '--json'])
   const packInfo = packed.status == 0 ? Object.values(parsedJson(packed.stdout) ?? {})[0] : null
   report('npm pack', Boolean(packInfo?.filename), packInfo ? `tarball ${packInfo.size} B · 파일 ${packInfo.entryCount}개` : firstLine(packed.stderr))
+  const appFiles = packInfo?.files.filter((file) => file.path.startsWith('apps/')) ?? []
+  report('tarball 에 메뉴 막대 앱의 파일이 없다', appFiles.length == 0, `apps/ 의 파일 ${appFiles.length}개`)
   if (!packInfo?.filename) return
   const installed = npm(['install', '--global', '--prefix', prefix, path.join(root, packInfo.filename), '--ignore-scripts', '--no-audit', '--no-fund'])
   const version = installed.status == 0 ? pbridge(['--version']).stdout?.trim() : null

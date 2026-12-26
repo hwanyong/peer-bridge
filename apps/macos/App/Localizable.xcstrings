@@ -1,0 +1,1964 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ answered in %lld ms. Sessions on the two computers can now start sessions and send messages to each other." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 응답 시간 %2$lld ms. 이제 두 컴퓨터의 세션이 서로 세션을 띄우고 메시지를 보낼 수 있습니다."
+          }
+        }
+      }
+    },
+    "%@ answered, but Remote Login is off. It can only be turned on at that Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 컴퓨터가 응답하지만 원격 로그인이 꺼져 있습니다. 이 설정은 그 Mac에서만 켤 수 있습니다."
+          }
+        }
+      }
+    },
+    "%@ asked a question" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: 질문이 있습니다"
+          }
+        }
+      }
+    },
+    "%@ does not answer. It may be asleep, or Remote Login may be off. It can only be turned on at that Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 컴퓨터가 응답하지 않습니다. 잠자기 중이거나 원격 로그인이 꺼져 있을 수 있습니다. 이 설정은 그 Mac에서만 켤 수 있습니다."
+          }
+        }
+      }
+    },
+    "%@ failed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: 실패했습니다"
+          }
+        }
+      }
+    },
+    "%@ hit a usage limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: 사용 한도에 도달했습니다"
+          }
+        }
+      }
+    },
+    "%@ refused the login. Check the account name and the password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 컴퓨터가 로그인을 거절했습니다. 계정 이름과 비밀번호를 확인하세요."
+          }
+        }
+      }
+    },
+    "%@ wants to run a command on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@에서 명령 실행을 요청합니다"
+          }
+        }
+      }
+    },
+    "%@ wants to send a message on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@에서 메시지 보내기를 요청합니다"
+          }
+        }
+      }
+    },
+    "%@ wants to start a session on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@에서 세션 시작을 요청합니다"
+          }
+        }
+      }
+    },
+    "%@ wants to stop a session on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@에서 세션 중지를 요청합니다"
+          }
+        }
+      }
+    },
+    "%lld sessions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 %lld개"
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld session"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sessions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "1. On that Mac, open System Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 상대 Mac에서 시스템 설정을 엽니다"
+          }
+        }
+      }
+    },
+    "2. Go to General, then Sharing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 일반 → 공유로 갑니다"
+          }
+        }
+      }
+    },
+    "3. Turn on Remote Login" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 원격 로그인을 켭니다"
+          }
+        }
+      }
+    },
+    "4. Check that the account you log in with is allowed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4. 로그인할 계정의 접근이 허용되어 있는지 봅니다"
+          }
+        }
+      }
+    },
+    "AI" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI"
+          }
+        }
+      }
+    },
+    "AI usage left" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 AI 사용량"
+          }
+        }
+      }
+    },
+    "Account there" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대의 계정"
+          }
+        }
+      }
+    },
+    "Add the Key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 추가"
+          }
+        }
+      }
+    },
+    "Address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소"
+          }
+        }
+      }
+    },
+    "After approval" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 뒤 허용"
+          }
+        }
+      }
+    },
+    "Allowed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용한 것"
+          }
+        }
+      }
+    },
+    "Also stop the sessions it started: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션이 띄운 세션도 중지: %@"
+          }
+        }
+      }
+    },
+    "An older pbridged is still running on %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 이전 버전의 pbridged가 실행 중입니다."
+          }
+        }
+      }
+    },
+    "App" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱"
+          }
+        }
+      }
+    },
+    "Approve" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소"
+          }
+        }
+      }
+    },
+    "Change…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경…"
+          }
+        }
+      }
+    },
+    "Check AI logins" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 로그인 확인"
+          }
+        }
+      }
+    },
+    "Check Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 확인"
+          }
+        }
+      }
+    },
+    "Check needed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 필요"
+          }
+        }
+      }
+    },
+    "Checked at %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 확인"
+          }
+        }
+      }
+    },
+    "Checking Node.js and pbridge on %@. Installing can take a few minutes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 Node.js와 pbridge를 확인하고 있습니다. 설치할 때는 몇 분 걸릴 수 있습니다."
+          }
+        }
+      }
+    },
+    "Checking the AI tools on %@. This takes about 15 seconds." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 AI 도구를 확인하고 있습니다. 약 15초 걸립니다."
+          }
+        }
+      }
+    },
+    "Checking the SSH login to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 컴퓨터의 SSH 로그인을 확인하고 있습니다."
+          }
+        }
+      }
+    },
+    "Choose Its Location…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위치 선택…"
+          }
+        }
+      }
+    },
+    "Choose one" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택 필요"
+          }
+        }
+      }
+    },
+    "Choose the computer to connect." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결할 컴퓨터를 고르세요."
+          }
+        }
+      }
+    },
+    "Choose the names the two computers use for each other." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 컴퓨터가 서로를 부를 이름을 정하세요."
+          }
+        }
+      }
+    },
+    "Choose the pbridge command" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge 명령을 고르세요"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫기"
+          }
+        }
+      }
+    },
+    "Collapse" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접기"
+          }
+        }
+      }
+    },
+    "Computer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터"
+          }
+        }
+      }
+    },
+    "Computers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터"
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결"
+          }
+        }
+      }
+    },
+    "Connect Another…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 컴퓨터 연결…"
+          }
+        }
+      }
+    },
+    "Connect a Computer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 연결"
+          }
+        }
+      }
+    },
+    "Connect a Computer…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 연결…"
+          }
+        }
+      }
+    },
+    "Connect a computer to run and watch its AI sessions from here." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터를 연결하면 그 컴퓨터의 AI 세션을 여기서 실행하고 볼 수 있습니다."
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결됨"
+          }
+        }
+      }
+    },
+    "Connected until %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@까지 연결됨."
+          }
+        }
+      }
+    },
+    "Connecting" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 중"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계속"
+          }
+        }
+      }
+    },
+    "Continue Without It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "없이 계속"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사됨"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사"
+          }
+        }
+      }
+    },
+    "Copy All" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 복사"
+          }
+        }
+      }
+    },
+    "Could not check" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 못 함"
+          }
+        }
+      }
+    },
+    "Denied automatically in %lld min" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 뒤 자동으로 거절"
+          }
+        }
+      }
+    },
+    "Deny" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거절"
+          }
+        }
+      }
+    },
+    "Disconnect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 끊기"
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 끊김"
+          }
+        }
+      }
+    },
+    "Does %@ show the same fingerprint?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 나오는 지문과 같습니까?"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "됨"
+          }
+        }
+      }
+    },
+    "Ended" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끝남"
+          }
+        }
+      }
+    },
+    "Everything" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두"
+          }
+        }
+      }
+    },
+    "Expand" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펼치기"
+          }
+        }
+      }
+    },
+    "Failed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실패"
+          }
+        }
+      }
+    },
+    "Find Automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 찾기"
+          }
+        }
+      }
+    },
+    "Find the computer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 찾기"
+          }
+        }
+      }
+    },
+    "Folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더"
+          }
+        }
+      }
+    },
+    "For %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@째"
+          }
+        }
+      }
+    },
+    "Found computers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "찾은 컴퓨터"
+          }
+        }
+      }
+    },
+    "Hide" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨기기"
+          }
+        }
+      }
+    },
+    "Idle" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쉬는 중"
+          }
+        }
+      }
+    },
+    "In progress" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 중"
+          }
+        }
+      }
+    },
+    "Install" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치"
+          }
+        }
+      }
+    },
+    "Install pbridge there" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대에 pbridge 설치"
+          }
+        }
+      }
+    },
+    "It Matches" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같음"
+          }
+        }
+      }
+    },
+    "It runs on %@. The answer it is writing now is lost." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 실행 중입니다. 지금 쓰고 있는 답은 남지 않습니다."
+          }
+        }
+      }
+    },
+    "Latest" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 내용"
+          }
+        }
+      }
+    },
+    "Log In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인"
+          }
+        }
+      }
+    },
+    "Log: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그: %@"
+          }
+        }
+      }
+    },
+    "Login without a password is not set up yet. If you continue, ssh asks for the password of %@ once." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀번호 없는 로그인이 아직 설정되지 않았습니다. 계속하면 ssh가 %@의 비밀번호를 한 번 묻습니다."
+          }
+        }
+      }
+    },
+    "Login works without a password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀번호 없이 로그인됩니다."
+          }
+        }
+      }
+    },
+    "Login works without a password. This Mac's public key was added to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀번호 없이 로그인됩니다. 이 Mac의 공개 키를 %@에 추가했습니다."
+          }
+        }
+      }
+    },
+    "Looking for computers with SSH turned on in this network." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 네트워크에서 SSH를 켠 컴퓨터를 찾고 있습니다."
+          }
+        }
+      }
+    },
+    "Looking for pbridged" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged를 찾는 중"
+          }
+        }
+      }
+    },
+    "Messages and connections are off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 전달과 연결이 꺼져 있음"
+          }
+        }
+      }
+    },
+    "Messages and connections stay off until you start it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시작할 때까지 메시지 전달과 연결이 꺼집니다."
+          }
+        }
+      }
+    },
+    "More" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 보기"
+          }
+        }
+      }
+    },
+    "Needs an answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답 필요"
+          }
+        }
+      }
+    },
+    "Needs approval" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 필요"
+          }
+        }
+      }
+    },
+    "No AI tool is installed on %@. Install Claude Code, Antigravity or Codex there and log in." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 설치된 AI 도구가 없습니다. 그 컴퓨터에 Claude Code, Antigravity, Codex 가운데 하나를 설치하고 로그인하세요."
+          }
+        }
+      }
+    },
+    "No computer has that address. Check the spelling." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 주소의 컴퓨터가 없습니다. 철자를 확인하세요."
+          }
+        }
+      }
+    },
+    "No computer with SSH turned on was found in this network. Turn on Remote Login on the other Mac, or enter its address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 네트워크에서 SSH를 켠 컴퓨터를 찾지 못했습니다. 상대 Mac에서 원격 로그인을 켜거나 주소를 입력하세요."
+          }
+        }
+      }
+    },
+    "No connected computers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 컴퓨터가 없습니다"
+          }
+        }
+      }
+    },
+    "No running sessions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중인 세션이 없습니다"
+          }
+        }
+      }
+    },
+    "Node.js is not installed on %@. pbridge needs it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 Node.js가 없습니다. pbridge에는 Node.js가 필요합니다."
+          }
+        }
+      }
+    },
+    "Node.js on %@ is too old for pbridge." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 Node.js 버전이 pbridge에 필요한 것보다 낮습니다."
+          }
+        }
+      }
+    },
+    "Not logged in on %@: %@. Log in there, then try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에서 로그인되지 않은 AI: %2$@. 그 컴퓨터에서 로그인한 뒤 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림"
+          }
+        }
+      }
+    },
+    "Notifications are turned off for this app in System Settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 설정에서 이 앱의 알림이 꺼져 있습니다."
+          }
+        }
+      }
+    },
+    "On Windows, start the OpenSSH Server service." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows는 OpenSSH Server 서비스를 시작합니다."
+          }
+        }
+      }
+    },
+    "Only reports and questions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보고와 질문만"
+          }
+        }
+      }
+    },
+    "Open at login" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인할 때 열기"
+          }
+        }
+      }
+    },
+    "Open in Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에서 열기"
+          }
+        }
+      }
+    },
+    "Other computer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대 컴퓨터"
+          }
+        }
+      }
+    },
+    "Password" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀번호"
+          }
+        }
+      }
+    },
+    "Password for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 비밀번호"
+          }
+        }
+      }
+    },
+    "Quit (pbridged keeps running)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "종료 (pbridged는 계속 실행)"
+          }
+        }
+      }
+    },
+    "Ready to use: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능: %@"
+          }
+        }
+      }
+    },
+    "Register" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등록"
+          }
+        }
+      }
+    },
+    "Register and test" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등록과 시험"
+          }
+        }
+      }
+    },
+    "Registering the two computers and sending a test request to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 컴퓨터를 서로 등록하고 %@에 시험 요청을 보내고 있습니다."
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등록 해제"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 등록을 해제할까요?"
+          }
+        }
+      }
+    },
+    "Removed there" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대가 해제함"
+          }
+        }
+      }
+    },
+    "Remove…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등록 해제…"
+          }
+        }
+      }
+    },
+    "Resume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이어서 실행"
+          }
+        }
+      }
+    },
+    "Run on %@:" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 실행할 명령:"
+          }
+        }
+      }
+    },
+    "Run on this Mac:" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 실행할 명령:"
+          }
+        }
+      }
+    },
+    "Running without pbridged" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged 없이 실행 중"
+          }
+        }
+      }
+    },
+    "SSH login" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 로그인"
+          }
+        }
+      }
+    },
+    "Search Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 찾기"
+          }
+        }
+      }
+    },
+    "Select a session" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션을 고르세요"
+          }
+        }
+      }
+    },
+    "Session" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션"
+          }
+        }
+      }
+    },
+    "Sessions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션"
+          }
+        }
+      }
+    },
+    "Sessions appear here when you open an AI tool or an AI starts another session." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 도구를 열거나 AI가 다른 세션을 띄우면 여기에 나옵니다."
+          }
+        }
+      }
+    },
+    "Sessions that end now: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 끝나는 세션: %@"
+          }
+        }
+      }
+    },
+    "Sessions that keep running: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계속 실행되는 세션: %@"
+          }
+        }
+      }
+    },
+    "Settings…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정…"
+          }
+        }
+      }
+    },
+    "Show All" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 보기"
+          }
+        }
+      }
+    },
+    "Show Log" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그 보기"
+          }
+        }
+      }
+    },
+    "Show the pbridged Log" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged 로그 보기"
+          }
+        }
+      }
+    },
+    "Showing new lines as they arrive" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 줄을 이어서 표시"
+          }
+        }
+      }
+    },
+    "Showing new lines as they arrive. Read from %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 줄을 이어서 표시. %@에서 읽음"
+          }
+        }
+      }
+    },
+    "Skipped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "건너뜀"
+          }
+        }
+      }
+    },
+    "Start Over" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음부터"
+          }
+        }
+      }
+    },
+    "Start pbridged" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged 시작"
+          }
+        }
+      }
+    },
+    "Started" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "띄운 세션"
+          }
+        }
+      }
+    },
+    "Started by" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "띄운 쪽"
+          }
+        }
+      }
+    },
+    "Started by %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "띄운 쪽: %@"
+          }
+        }
+      }
+    },
+    "Status" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상태"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중지"
+          }
+        }
+      }
+    },
+    "Stop %@?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 세션을 중지할까요?"
+          }
+        }
+      }
+    },
+    "Stop Trying" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그만 시도"
+          }
+        }
+      }
+    },
+    "Stop pbridged?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged를 중지할까요?"
+          }
+        }
+      }
+    },
+    "Stop…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중지…"
+          }
+        }
+      }
+    },
+    "That address is this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 주소는 이 Mac입니다."
+          }
+        }
+      }
+    },
+    "That computer removed this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대 컴퓨터가 이 Mac의 등록을 해제함"
+          }
+        }
+      }
+    },
+    "That name is already used for another computer. Choose another name." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 이름은 다른 컴퓨터에 쓰고 있습니다. 다른 이름을 정하세요."
+          }
+        }
+      }
+    },
+    "That password was not accepted." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀번호가 맞지 않습니다."
+          }
+        }
+      }
+    },
+    "The SSH key on this Mac has a passphrase, so pbridged cannot use it by itself. Unlock it, then try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 SSH 키에 암호가 있어 pbridged가 스스로 쓸 수 없습니다. 잠금을 푼 뒤 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "The computers are registered, but the connection does not work. Continue to register them again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등록되어 있지만 연결되지 않습니다. 계속하면 다시 등록합니다."
+          }
+        }
+      }
+    },
+    "The host key changed while you were comparing it. Nothing was saved. Another computer may be answering." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비교하는 동안 호스트 키가 바뀌었습니다. 저장한 것은 없습니다. 다른 컴퓨터가 응답하는 것일 수 있습니다."
+          }
+        }
+      }
+    },
+    "The host key of %@ is different from last time. Do not continue unless that computer was reinstalled. Another computer may be answering." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 호스트 키가 지난번과 다릅니다. 그 컴퓨터를 다시 설치한 적이 없으면 계속하지 마세요. 다른 컴퓨터가 응답하는 것일 수 있습니다."
+          }
+        }
+      }
+    },
+    "The installation on %@ failed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 설치하지 못했습니다."
+          }
+        }
+      }
+    },
+    "The running pbridged is older than the installed pbridge. Restart it. Headless sessions of pbridged end." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중인 pbridged가 설치된 pbridge보다 낮은 버전입니다. 다시 시작하세요. pbridged의 헤드리스 세션은 끝납니다."
+          }
+        }
+      }
+    },
+    "The session ended" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션이 끝났습니다"
+          }
+        }
+      }
+    },
+    "The two computers forget each other. Sessions running on %@ keep running. To use it again, connect it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 컴퓨터의 등록이 모두 지워집니다. %@에서 실행 중인 세션은 계속 실행됩니다. 다시 쓰려면 다시 연결해야 합니다."
+          }
+        }
+      }
+    },
+    "The versions of pbridge on the two computers cannot connect to each other." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 컴퓨터의 pbridge 버전이 서로 연결되지 않습니다."
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac"
+          }
+        }
+      }
+    },
+    "This app needs %@ or later. Update it, then restart pbridged." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱에는 %@ 이상이 필요합니다. 업데이트한 뒤 pbridged를 다시 시작하세요."
+          }
+        }
+      }
+    },
+    "This app shows and controls pbridge. Install it in a terminal. It needs Node.js 22.13 or later." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱은 pbridge를 보여 주고 제어합니다. 터미널에서 설치하세요. Node.js 22.13 이상이 필요합니다."
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        }
+      }
+    },
+    "Try Now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 시도"
+          }
+        }
+      }
+    },
+    "Trying again in %lld s" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld초 뒤 다시 시도"
+          }
+        }
+      }
+    },
+    "Unknown" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 안 됨"
+          }
+        }
+      }
+    },
+    "Waiting for it to connect to this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대가 이 Mac에 연결하기를 기다림"
+          }
+        }
+      }
+    },
+    "Waiting for you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 답을 기다림"
+          }
+        }
+      }
+    },
+    "When something waits for you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 답을 기다리는 것이 생기면"
+          }
+        }
+      }
+    },
+    "Working" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 중"
+          }
+        }
+      }
+    },
+    "You" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자"
+          }
+        }
+      }
+    },
+    "You disconnected it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 연결을 끊음"
+          }
+        }
+      }
+    },
+    "pbridge" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge"
+          }
+        }
+      }
+    },
+    "pbridge %@ is an older version" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 버전의 pbridge입니다(%@)"
+          }
+        }
+      }
+    },
+    "pbridge ended with exit code %d." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge가 실패했습니다(종료 코드 %d)."
+          }
+        }
+      }
+    },
+    "pbridge is not installed on %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 pbridge가 없습니다."
+          }
+        }
+      }
+    },
+    "pbridge was not found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge를 찾지 못했습니다"
+          }
+        }
+      }
+    },
+    "pbridge will make these changes:" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridge가 바꾸는 것:"
+          }
+        }
+      }
+    },
+    "pbridged closed the connection." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged가 연결을 닫았습니다."
+          }
+        }
+      }
+    },
+    "pbridged did not answer in time." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged가 제한 시간 안에 응답하지 않았습니다."
+          }
+        }
+      }
+    },
+    "pbridged is running" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged 실행 중"
+          }
+        }
+      }
+    },
+    "pbridged is stopped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pbridged 멈춤"
+          }
+        }
+      }
+    },
+    "pbridged is stopped there" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대의 pbridged가 멈춤"
+          }
+        }
+      }
+    },
+    "peer-bridge: %lld waiting for you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peer-bridge: 내 답을 기다리는 것 %lld개"
+          }
+        }
+      }
+    },
+    "peer-bridge: a computer is disconnected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peer-bridge: 연결이 끊긴 컴퓨터 있음"
+          }
+        }
+      }
+    },
+    "peer-bridge: pbridged is stopped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peer-bridge: pbridged 멈춤"
+          }
+        }
+      }
+    },
+    "peer-bridge: running" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peer-bridge: 실행 중"
+          }
+        }
+      }
+    },
+    "ssh asks for it to add this Mac's key. It is passed to ssh only and not saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 키를 추가하려고 ssh가 묻는 것입니다. ssh에만 넘기고 저장하지 않습니다."
+          }
+        }
+      }
+    },
+    "ssh says: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh가 보낸 글: %@"
+          }
+        }
+      }
+    },
+    "this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

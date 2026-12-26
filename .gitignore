@@ -12,3 +12,4 @@ node_modules/
 coverage/
 .ansi-snake*.json
 tmp/
+xcuserdata/
