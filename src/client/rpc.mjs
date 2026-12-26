@@ -8,7 +8,7 @@ import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../
 import { terminateDaemonProcess } from '../runtime/daemon-process.mjs'
 import { sessionFromEnv } from '../session/caller.mjs'
 import { isAtLeast } from '../version.mjs'
-import { isSshSession, startInLoginSession } from './login-session.mjs'
+import { startOutsideSession } from './ssh-session.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
@@ -262,9 +262,11 @@ async function assertDaemonProtocol(config) {
 }
 
 const START_WAIT_MS = 5000
+// SSH 세션 밖에 띄울 때는 「pbridge daemon start」 가 먼저 떠야 pbridged 가 뜬다
+const OUTSIDE_WAIT_MS = 10_000
 
-const waitUntilRunning = async (config) => {
-  const deadline = Date.now() + START_WAIT_MS
+const waitUntilRunning = async (config, waitMs = START_WAIT_MS) => {
+  const deadline = Date.now() + waitMs
   while (Date.now() < deadline) {
     if (await isDaemonRunning({ config })) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -290,7 +292,7 @@ export async function startDaemonDetached(options = {}) {
   // pbridged 는 자기를 시작한 세션이 아니다. 이 값을 남기면 pbridged 가 띄운 프로세스의 요청이 그 세션의 요청이 된다
   const { PBRIDGE_SESSION: _startedBy, ...inherited } = process.env
   const env = { ...inherited, PBRIDGE_HOME: config.homeDir, PBRIDGE_CLAUDE_DIR: config.claudeDir, PBRIDGE_CODEX_DIR: config.codexDir }
-  const isStarted = isSshSession() && (await startInLoginSession({ config, env, waitUntilRunning: () => waitUntilRunning(config) }))
+  const isStarted = await startOutsideSession({ config, env, waitUntilRunning: () => waitUntilRunning(config, OUTSIDE_WAIT_MS) })
   if (!isStarted) spawnDaemon(config, env)
   if (isStarted || (await waitUntilRunning(config))) return callRpc('daemon.status', {}, { config, timeoutMs: 3000 })
 

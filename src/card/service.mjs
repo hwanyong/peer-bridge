@@ -2,12 +2,13 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isWindowsSshSession, runOutsideWindowsSession } from '../client/ssh-session.mjs'
 import { ensureHomeDir } from '../config.mjs'
 import { CODEX_PROVIDER_ID, EFFORT_VALUE, RpcError, codexProfileProblem } from '../protocol.mjs'
 import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
 import { createChild, describeNarrowed, readPreviousSession } from '../session/caller.mjs'
 import { readSession, writeSession } from '../session/store.mjs'
-import { openPrivateFile } from '../storage/private-file.mjs'
+import { openPrivateFile, writePrivateFile } from '../storage/private-file.mjs'
 import {
   CARD_EXECUTOR,
   CARD_SCHEMA_VERSION,
@@ -154,6 +155,47 @@ export const recordCardSession = (config, { sessionId, request, service, previou
   return describeNarrowed(child, caller?.name)
 }
 
+// 감독 프로세스를 detached 로 띄우고, 프롬프트와 env 값을 stdin 으로 넘긴다
+const spawnSupervisor = async (config, sessionId, { cwd, prompt, env }) => {
+  const logFd = openPrivateFile(logPathOf(cardsDir(config), sessionId), 'a')
+  const child = spawn(process.execPath, [CLI_ENTRY, 'card', 'supervise', sessionId], {
+    cwd,
+    detached: true,
+    stdio: ['pipe', logFd, logFd],
+    env: { ...process.env, PBRIDGE_HOME: config.homeDir },
+    windowsHide: true,
+  })
+  fs.closeSync(logFd)
+  await new Promise((resolve, reject) => {
+    child.on('error', reject)
+    child.stdin.on('error', reject)
+    child.stdin.end(JSON.stringify({ prompt, env }), resolve)
+  })
+  return child
+}
+
+const inputPathOf = (dir, sessionId) => path.join(dir, `${sessionId}.input`)
+
+// `pbridge card start-supervisor <sessionId>`: 아래 startOutside 가 SSH 세션 밖에서 실행하는 명령. 파일을 읽어 지우고 감독 프로세스를 띄운다
+export const startSupervisorFromFile = async (config, sessionId) => {
+  const file = inputPathOf(cardsDir(config), sessionId)
+  const input = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.rmSync(file)
+  const child = await spawnSupervisor(config, sessionId, input)
+  child.unref()
+}
+
+// Windows 의 SSH 세션이면 감독 프로세스를 그 세션 밖에 띄운다(client/ssh-session.mjs). 안에 띄우면 연결이 끝날 때 카드도 끝난다.
+// 밖의 프로세스에는 stdin 을 넘길 수 없어 이 사용자만 읽는 파일로 넘긴다. 밖에 띄우지 못했으면 거짓이다
+const startOutside = (config, sessionId, input) => {
+  const file = inputPathOf(cardsDir(config), sessionId)
+  if (!isWindowsSshSession()) return false
+  writePrivateFile(file, JSON.stringify(input), 'w')
+  if (runOutsideWindowsSession(['card', 'start-supervisor', sessionId], { config, env: { ...process.env, PBRIDGE_HOME: config.homeDir } })) return true
+  fs.rmSync(file, { force: true })
+  return false
+}
+
 // 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태(state)를 반환한다. notice 는
 // recordCardSession 의 문장이다.
 // waitsFor 는 승인이 필요한 기능이다. 있으면 감독 프로세스가 승인을 받은 뒤에 서비스를 시작한다. 그동안의 상태는 unknown 이다.
@@ -184,27 +226,18 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     ...(waitsFor ? { waitsFor, homeBetweenTurns, state: 'unknown', status: null, detail: WAITING_DETAIL } : {}),
   })
   const notice = recordCardSession(config, { sessionId: id, request, service, previous, caller })
-  const logFd = openPrivateFile(logPathOf(dir, id), 'a')
-  const child = spawn(process.execPath, [CLI_ENTRY, 'card', 'supervise', id], {
-    cwd: request.cwd,
-    detached: true,
-    stdio: ['pipe', logFd, logFd],
-    env: { ...process.env, PBRIDGE_HOME: config.homeDir },
-    windowsHide: true,
-  })
-  fs.closeSync(logFd)
+  const input = { cwd: request.cwd, prompt: request.prompt, env: request.env }
+  // 밖에 띄웠으면 null 이다. 그때는 상태 파일의 pid 만 본다
+  const child = startOutside(config, id, input) ? null : await spawnSupervisor(config, id, input)
   const exited = { value: null }
-  child.on('exit', (code, signal) => {
+  child?.on('exit', (code, signal) => {
     exited.value = { code, signal }
-  })
-  await new Promise((resolve, reject) => {
-    child.stdin.on('error', reject)
-    child.stdin.end(JSON.stringify({ prompt: request.prompt, env: request.env }), resolve)
   })
   const deadline = Date.now() + LAUNCH_WAIT_MS
   const started = async () => {
     const current = readState(dir, id)
-    if (current.pid == child.pid || !isRunningState(current.state)) return current
+    const isStarted = child ? current.pid == child.pid : current.pid != null
+    if (isStarted || !isRunningState(current.state)) return current
     if (exited.value || Date.now() > deadline) {
       const why = exited.value ? `exited (code ${exited.value.code}, signal ${exited.value.signal})` : 'did not start'
       throw new Error(`Card supervisor ${why}. Log ${logPathOf(dir, id)}:\n${logTail(dir, id)}`)
@@ -213,7 +246,7 @@ export const launchCard = async (request, config, { sessionId = null, launchedBy
     return started()
   }
   const state = await started()
-  child.unref()
+  child?.unref()
   return { state, notice }
 }
 

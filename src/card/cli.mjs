@@ -6,7 +6,7 @@ import { readOtherReaders } from '../runtime/file-access.mjs'
 import { readCaller, readPreviousSession, readTarget, sessionFromEnv } from '../session/caller.mjs'
 import { assertSessionAllowed, parseAllowFlag, parseAskFlag } from '../session/permission.mjs'
 import { readSessionHandle } from '../storage/db.mjs'
-import { CardUsageError, launchCard, readPrevious, stopCard, usage } from './service.mjs'
+import { CardUsageError, launchCard, readPrevious, startSupervisorFromFile, stopCard, usage } from './service.mjs'
 import {
   cardsDir,
   contractEntry,
@@ -330,6 +330,10 @@ const list = async (flags, config) => {
 export const runCardCommand = async ({ cmd, positionals, flags, flagValues, config }) => {
   const sub = cmd == 'cards' ? 'list' : positionals[1]
   if (sub == 'supervise') return runCardSupervisor({ config, sessionId: positionals[2] })
+  if (sub == 'start-supervisor') {
+    await startSupervisorFromFile(config, positionals[2])
+    return 0
+  }
   try {
     if (!FLAGS_OF[sub] || sub == 'list' && cmd != 'cards') throw usage(`pbridge card <launch|stop|tail|wait|archive|unarchive> …, or pbridge cards; got "${sub ?? ''}"`)
     rejectUnknownFlags(sub, flags)

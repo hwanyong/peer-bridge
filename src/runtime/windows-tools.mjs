@@ -32,6 +32,25 @@ export const runPowerShell = (script, { env = {}, timeoutMs = 15_000 } = {}) => 
   return res.error || res.status != 0 ? null : res.stdout
 }
 
+// WMI 가 새 프로세스를 만들므로 부른 프로세스의 Job Object 에 들어가지 않는다. 사용자와 권한은 부른 프로세스와 같다.
+// 환경 변수는 물려받지 않아 이 PowerShell 프로세스의 것을 넘긴다. CreateFlags 8 은 DETACHED_PROCESS 다
+const OUTSIDE_SCRIPT = `$command = $env:PBRIDGE_OUTSIDE_COMMAND
+$folder = $env:PBRIDGE_OUTSIDE_CWD
+$skip = 'PSModulePath', 'PBRIDGE_OUTSIDE_COMMAND', 'PBRIDGE_OUTSIDE_CWD'
+$names = [Environment]::GetEnvironmentVariables()
+$variables = @($names.Keys | Where-Object { $skip -notcontains $_ } | ForEach-Object { "$_=$($names[$_])" })
+$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ CreateFlags = [uint32]8; EnvironmentVariables = [string[]]$variables }
+$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $command; CurrentDirectory = $folder; ProcessStartupInformation = $startup }
+if ($result.ReturnValue -ne 0) { throw "Win32_Process.Create returned $($result.ReturnValue)" }`
+
+// argv 를 부른 프로세스의 Job Object 밖에서 실행한다. 시작했으면 참이다. env 에 없는 변수는 넘기지 않는다.
+// argv 는 파일 경로 · 하위 명령 · 세션 id 뿐이라 따옴표와 끝의 역슬래시가 없다. 사용자가 쓴 글은 넣지 않는다
+export const startOutsideJob = (argv, { env, cwd = process.cwd() }) => {
+  const removed = Object.fromEntries(Object.keys(process.env).filter((name) => !(name in env)).map((name) => [name, undefined]))
+  const command = argv.map((arg) => `"${arg}"`).join(' ')
+  return runPowerShell(OUTSIDE_SCRIPT, { env: { ...removed, ...env, PBRIDGE_OUTSIDE_COMMAND: command, PBRIDGE_OUTSIDE_CWD: cwd } }) != null
+}
+
 // runPowerShellAsync 가 띄워 두는 PowerShell 프로세스의 스크립트. 표준 입력의 한 줄이 요청 하나다:
 // {"script": "<스크립트>", "env": {"<이름>": "<값>"}}. 그 스크립트의 출력을 줄바꿈으로 이어 {"ok": true, "out": "<출력>"} 한 줄로,
 // 예외가 나면 {"ok": false, "out": "<메시지>"} 한 줄로 답한다. env 는 그 요청 동안만 둔다.

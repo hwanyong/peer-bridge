@@ -10,7 +10,7 @@ import { resolveSpawnTarget } from './spawn-target.mjs';
 import { inheritedEnv } from './session-env.mjs'
 import { findCodexSessionFiles, readCodexSessionModel } from './host-discovery.mjs'
 
-// SSH 세션에 띄운 pbridged(화면 로그인 세션이 없었거나, 다른 버전이 띄웠다. client/login-session.mjs)의 claude 와 agy 는 화면에서 한
+// SSH 세션에 띄운 pbridged(화면 로그인 세션이 없었거나, 다른 버전이 띄웠다. client/ssh-session.mjs)의 claude 와 agy 는 화면에서 한
 // 로그인을 쓰지 못하므로 할 일을 덧붙인다. command 를 SSH 세션에서 실행하면 두 CLI 모두 Keychain 대신 파일에 로그인을 저장한다
 // (claude: code.claude.com/docs/en/authentication, agy 1.6.4 의 cli.log: 「Using file-based token storage because SSH session detected」)
 const explainSshLogin = (text, command) => {
