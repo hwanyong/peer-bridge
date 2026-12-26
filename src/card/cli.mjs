@@ -201,9 +201,12 @@ const ownCaller = (config) => readCaller(config, sessionFromEnv(), (id) => readS
 const launchHere = async (request, config) => {
   const caller = ownCaller(config)
   const waitsFor = assertSessionAllowed(caller, 'card.launch', request)
+  const { assertLimitsSupported, isDaemonRunning, startDaemonDetached } = await import('../client/rpc.mjs')
+  // 카드는 pbridged 없이 띄우지만, 카드가 pbridge 로 보내는 요청은 pbridged 가 제한한다
+  if (await isDaemonRunning({ config })) await assertLimitsSupported(request, config)
   if (!waitsFor) return launchCard(request, config, { caller })
   // 승인은 pbridged 가 받는다. 감독 프로세스가 요청하고 기다리므로 이 명령은 기다리지 않고 끝난다
-  await (await import('../client/rpc.mjs')).startDaemonDetached({ config })
+  await startDaemonDetached({ config })
   return { ...(await launchCard(request, config, { caller, waitsFor })), extra: { confirmed: false } }
 }
 

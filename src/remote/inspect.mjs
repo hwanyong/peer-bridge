@@ -1,5 +1,5 @@
 import { LINK_VERSION } from '../protocol.mjs'
-import { REQUIRED_NODE_VERSION } from '../version.mjs'
+import { REQUIRED_NODE_VERSION, isAtLeast } from '../version.mjs'
 import { remoteCommands, runSsh, sshFailure } from './ssh.mjs'
 
 // 상대 컴퓨터의 Node.js · pbridge · pbridged 를 ssh 로 읽는다. 상대에서 아무것도 바꾸거나 띄우지 않는다
@@ -28,12 +28,6 @@ const VERSION_ONLY = new RegExp(`^${VERSION}$`)
 const readVersion = ({ code, stdout }) => (code == 0 ? (stdout.match(VERSION_LINE)?.[1] ?? null) : null)
 
 const isInfo = (info) => Number.isInteger(info?.link_version) && typeof info.version == 'string' && VERSION_ONLY.test(info.version)
-
-const isAtLeast = (version, required) => {
-  const [a, b] = [version, required].map((text) => text.split('.').map((part) => Number.parseInt(part, 10)))
-  const index = a.findIndex((part, i) => part != b[i])
-  return index == -1 || a[index] > b[index]
-}
 
 // 상대에서 명령 하나를 실행하는 함수. 상대가 Windows 인지는 sh 로 실행하는 명령이 되는지로 가린다
 const openShell = async (destination) => {

@@ -9,7 +9,7 @@
 // PBRIDGE_HOME · HOME · Claude · Codex · Gemini 폴더는 임시 폴더로 두고, agy · claude · codex 는 받은 인자를 기록하기만 하는
 // 대역 실행 파일로 바꾼다. 사용자의 ~/.peer-bridge 와 기본 tmux 서버는 쓰지 않는다.
 //
-// 확인하는 것 열두 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
+// 확인하는 것 열세 가지. 셋째와 넷째는 2026-12-16 에 릴리스한 뒤에야 찾은 결함을 릴리스 전에 잡으려고 넣었다.
 // 다섯째부터 여덟째까지는 macOS · Linux 의 ps · lsof · 프로세스 그룹 신호에 기대던 기능이 Windows 에서도 같은 결과를 내는지 본다.
 // 1. npm test 가 통과한다
 // 2. tarball 의 pbridge --version 이 package.json 의 version 이다
@@ -33,6 +33,8 @@
 // 11. 승인 요청(docs/03-interface-spec.md 8.7절). --ask 세션의 spawn 과 card launch 는 승인되기 전에 실행되지 않고, 자기 요청을 승인할 수
 //    없고, 거절되면 실행되지 않고, 승인되면 한 번 실행된다
 // 12. tarball 에 메뉴 막대 앱(apps/)의 파일이 없다. 앱은 따로 배포한다
+// 13. pbridge 를 올린 뒤에도 0.11.11 까지의 pbridged 가 실행 중이면 --allow · --ask 를 거절하고 요청을 보내지 않는다. 그 pbridged 는 두 값을
+//    오류 없이 무시해 제한 없는 세션을 띄운다. pbridged 는 daemon.status 에 version 을 내지 않는 대역이다
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -40,6 +42,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { defaultSockPath } from '../src/config.mjs'
 import { newSessionId, readState, shortIdOf, writeState } from '../src/card/store.mjs'
 import { resolveAgyModels } from '../src/protocol.mjs'
 import { readOtherReaders } from '../src/runtime/file-access.mjs'
@@ -555,6 +558,42 @@ const checkApprovals = async () => {
   pbridge(['close', asker.peer_id])
 }
 
+const checkOutdatedDaemon = async () => {
+  const oldHome = dir('old')
+  const ready = path.join(root, 'old.ready')
+  const requests = path.join(root, 'old.requests')
+  const script = nodeScript('old-daemon.mjs', [
+    "import fs from 'node:fs'",
+    "import net from 'node:net'",
+    "import readline from 'node:readline'",
+    'const server = net.createServer((socket) => {',
+    "  socket.on('error', () => {})",
+    "  readline.createInterface({ input: socket }).on('line', (line) => {",
+    '    const { id, method } = JSON.parse(line)',
+    `    fs.appendFileSync(${JSON.stringify(requests)}, method + '\\n')`,
+    "    socket.write(JSON.stringify({ jsonrpc: '2.0', id, result: { pong: true, protocol_version: 1, pid: process.pid } }) + '\\n')",
+    '  })',
+    '})',
+    `server.listen(${JSON.stringify(defaultSockPath(oldHome))}, () => fs.writeFileSync(${JSON.stringify(ready)}, String(process.pid)))`,
+  ])
+  const target = resolveSpawnTarget(script, [])
+  const daemon = spawn(target.command, target.args, { stdio: 'ignore' })
+  await waitFile(ready)
+  const promptFile = path.join(root, 'old-prompt.md')
+  fs.writeFileSync(promptFile, 'release check\n')
+  const cases = [
+    ['spawn', 'codex', '--name', 'rc-old', '--allow', 'none'],
+    ['spawn', 'codex', '--name', 'rc-old', '--ask', 'run'],
+    ['card', 'launch', '--service', 'codex', '--name', 'rc-old', '--prompt-file', promptFile, '--allow', 'none'],
+  ]
+  const results = cases.map((args) => run(args, { env: { ...env, PBRIDGE_HOME: oldHome }, cwd: proj, encoding: 'utf8', timeout: 30_000 }))
+  daemon.kill()
+  const sent = fs.existsSync(requests) ? fs.readFileSync(requests, 'utf8').split('\n').filter(Boolean) : []
+  const isRefused = results.every(({ status, stderr }) => status == 1 && stderr.includes('is older than this pbridge'))
+  const hasNothingStarted = !sent.includes('peer.spawn') && !fs.existsSync(path.join(oldHome, 'cards'))
+  report('0.11.11 까지의 pbridged 가 실행 중이면 --allow · --ask 를 거절한다', isRefused && hasNothingStarted, `종료 코드 ${results.map(({ status }) => status).join(' ')} · 보낸 요청 ${[...new Set(sent)].join(', ')}`)
+}
+
 // claude 대역 프로세스를 --settings 와 함께 띄우고 그 pid 의 세션 파일을 Claude 폴더에 쓴다. provider 는 프로필 파일 이름이다
 const checkClaudeProvider = async () => {
   const pidFile = path.join(root, 'fake-claude.pid')
@@ -693,6 +732,7 @@ const main = async () => {
   checkEnvJson()
   checkSessionPermissions()
   await checkApprovals()
+  await checkOutdatedDaemon()
   await checkClaudeProvider()
 }
 

@@ -341,7 +341,7 @@ pbridge card launch --resume <id> --name k12 --json
 - `pbridge wait --session <id> [--timeout <sec>]` — Antigravity Reactive Wakeup용 경량 소켓 대기자
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
-- `pbridge remote find|setup|add|list|remove|map|mode|exec`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
+- `pbridge remote find|setup|add|list|remove|map|exec`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
 - `pbridge card launch|stop|tail|wait|archive|unarchive`, `pbridge cards`: 작업 하나를 detached 세션으로 실행합니다(5.6절). `card launch --on <컴퓨터>` 는 다른 컴퓨터에서 실행합니다(5.7절)
 - `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 7절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
@@ -484,6 +484,7 @@ pbridge remote exec (<name> | --home) [--cwd <dir>] [--timeout <s>] -- <command>
 | `REMOTE_CWD_NOT_FOUND` | 상대에 그 폴더가 없음 |
 | `REMOTE_RELAY_UNSUPPORTED` | 다른 컴퓨터를 거치는 요청 |
 | `SESSION_NOT_ALLOWED` | 부른 세션의 제한으로 거절함(8.7절). 요청은 실행되지 않았습니다 |
+| `DAEMON_OUTDATED` | 실행 중인 `pbridged` 가 `--allow` · `--ask` 를 모르는 판(0.11.11 까지)임(8.7절). 요청은 실행되지 않았습니다 |
 | `SESSION_APPROVAL_DENIED` | 승인을 받아야 하는 요청이 거절됨(8.7절). 실행되지 않았습니다. `data.approval_id` 가 있습니다 |
 | `SESSION_APPROVAL_TIMEOUT` | 정한 시간 안에 답이 없어 거절됨. 실행되지 않았습니다 |
 | `SESSION_APPROVAL_CANCELLED` | 답하기 전에 `pbridged` 가 멈춤. 실행되지 않았습니다 |
@@ -529,6 +530,7 @@ pbridge card launch --on mini --service codex --name k1 --prompt-file t.md --all
 | `stop` | `close` · `card stop` · `workflow cancel` · `daemon stop` | `peer.close` · `card.stop` · `workflow.cancel` · `daemon.shutdown` |
 
 - **제한은 띄울 때 정합니다.** MCP 도구 `spawn_peer` 와 RPC `peer.spawn` 의 인자는 `allow` 이고, 값은 기능 이름의 배열이나 `"all"` 입니다. 모르는 이름은 `INVALID_PARAMS` 입니다. 띄운 뒤에는 바꾸지 못합니다. `card launch --resume` 은 `--allow` 를 적지 않으면 이전 제한을 씁니다.
+- **올린 뒤에는 `pbridged` 를 다시 시작합니다.** `npm install -g` 는 실행 중인 `pbridged` 를 바꾸지 않습니다. 0.11.11 까지의 `pbridged` 는 `--allow` · `--ask` 를 오류 없이 무시하므로, 그 `pbridged` 가 실행 중이면 `DAEMON_OUTDATED` 로 거절하고 실행하지 않습니다. `pbridge daemon stop && pbridge daemon start` 뒤에 됩니다. 이때 헤드리스 워커가 끝납니다.
 - **제한은 자손에 이어집니다.** 제한된 세션이 띄운 세션의 기능은 `--allow` 에 적은 것 가운데 띄운 세션도 가진 것뿐입니다. 빠진 기능은 stderr 와 응답의 `notice` 에 나옵니다.
 - **항상 되는 것.** 띄운 세션은 자손 전체에 메시지 · 작업을 보내고 중지할 수 있습니다. 제한된 세션도 자기를 띄운 조상과, 자기에게 메시지를 보낸 세션에게 보낼 수 있고, 맡은 작업을 끝낼 수 있고, 조회(`peers` · `cards` · `logs` · `task status` · `remote list`)를 할 수 있습니다.
 - **컴퓨터의 위치는 판정에 쓰지 않습니다.** `mini` 의 세션이 `studio` 에 띄운 세션도 같은 규칙입니다. 요청의 대상이 있는 컴퓨터가 확인합니다.

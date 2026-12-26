@@ -7,12 +7,16 @@ import { ensureHomeDir, getConfig } from '../config.mjs';
 import { PROTOCOL_VERSION, RpcError, createLineSplitter, encodeFrame } from '../protocol.mjs';
 import { terminateDaemonProcess } from '../runtime/daemon-process.mjs'
 import { sessionFromEnv } from '../session/caller.mjs'
+import { isAtLeast } from '../version.mjs'
 import { isSshSession, startInLoginSession } from './login-session.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = path.resolve(__dirname, '../../bin/pbridged.mjs');
 // setTimeout 이 받는 최대값
 const MAX_TIMER_MS = 2_147_483_647
+const RESTART_HINT = 'Restart it (this ends the headless AI workers it runs): pbridge daemon stop && pbridge daemon start'
+// allow · ask 를 읽는 pbridged 의 첫 판
+const LIMITS_SINCE = '0.12.0'
 
 // 요청 하나. session 은 이 프로세스를 실행한 세션의 id 이고, pbridged 가 그 세션이 할 수 있는 일을 확인하는 데 쓴다(session/caller.mjs).
 // 사용자의 터미널처럼 세션이 없으면 넣지 않는다
@@ -31,10 +35,31 @@ export const reportWaiting = ({ id, computer, remaining_ms: remainingMs }) => {
   process.stderr.write(`Waiting for approval${computer ? ` on ${computer}` : ''} until ${until} (${id}). Stopping this command withdraws the request.\n`)
 }
 
+// pbridge 를 올린 뒤에도 옛 pbridged 가 계속 실행 중이면, 새로 생긴 메서드를 모른다고 답한다
+const errorOf = ({ code, message, data }, method) => {
+  const isUnknownHere = code == 'METHOD_NOT_FOUND' && message.includes(`"${method}"`)
+  return new RpcError(code || 'RPC_ERROR', isUnknownHere ? `The running pbridged does not know "${method}", so it is older than this pbridge. ${RESTART_HINT}` : message, data)
+}
+
+const hasLimits = ({ allow, ask }) => allow != undefined || ask?.length > 0
+
+// 0.12.0 보다 낮은 pbridged 는 allow · ask 를 오류 없이 무시해 제한 없는 세션을 띄운다. 그런 pbridged 이면 요청을 보내지 않는다
+export const assertLimitsSupported = async (params, config) => {
+  if (!hasLimits(params)) return
+  const { version, pid } = await sendRequest('daemon.status', {}, { config, timeoutMs: 3000 })
+  if (version && isAtLeast(version, LIMITS_SINCE)) return
+  throw new RpcError('DAEMON_OUTDATED', `The running pbridged (pid ${pid}) is older than this pbridge and would ignore "allow" and "ask". Nothing ran. ${RESTART_HINT}`)
+}
+
+export const callRpc = async (method, params = {}, options = {}) => {
+  await assertLimitsSupported(params, options.config)
+  return sendRequest(method, params, options)
+}
+
 // 승인을 기다리면 options.timeoutMs 를 그 시간만큼 늘리고 options.onWaiting(기본값 reportWaiting)을 부른다.
 // onWaiting 의 두 번째 인자는 연결을 닫아 요청을 거두는 함수다.
 // options.canWait 가 거짓이면 기다리지 않고 SESSION_APPROVAL_NEEDED 로 실패하고, 연결을 닫아 요청을 거둔다
-export function callRpc(method, params = {}, options = {}) {
+function sendRequest(method, params, options) {
   const config = getConfig(options.config || {});
   const timeoutMs = Number(options.timeoutMs ?? 60_000);
   const id = Math.floor(Math.random() * 1e9);
@@ -99,7 +124,7 @@ export function callRpc(method, params = {}, options = {}) {
         if (msg.method == 'request.waiting' && msg.params.id == id) return onWaiting(msg.params.approval);
         if (msg.id !== id) return;
         if (msg.error) {
-          finish(new RpcError(msg.error.code || 'RPC_ERROR', msg.error.message, msg.error.data));
+          finish(errorOf(msg.error, method));
         } else {
           finish(null, msg.result);
         }
@@ -127,7 +152,7 @@ export const openRpcSession = (config) => {
       const request = pending.get(id)
       if (!request) return
       pending.delete(id)
-      if (error) request.reject(new RpcError(error.code, error.message, error.data))
+      if (error) request.reject(errorOf(error, request.method))
       else request.resolve(result)
     }),
   )
@@ -137,7 +162,7 @@ export const openRpcSession = (config) => {
       new Promise((resolve, reject) => {
         if (socket.destroyed) return reject(new RpcError('DAEMON_UNREACHABLE', 'pbridged closed the connection.'))
         const id = ids.next++
-        pending.set(id, { resolve, reject })
+        pending.set(id, { method, resolve, reject })
         socket.write(encodeRequest(id, method, params))
       }),
     close: () => socket.destroy(),
