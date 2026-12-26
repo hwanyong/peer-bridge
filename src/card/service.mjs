@@ -1,0 +1,212 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ensureHomeDir } from '../config.mjs'
+import { CODEX_PROVIDER_ID, EFFORT_VALUE, codexProfileProblem } from '../protocol.mjs'
+import { requestTermination, signalProcessGroup } from '../runtime/processes.mjs'
+import {
+  CARD_EXECUTOR,
+  CARD_SCHEMA_VERSION,
+  CARD_SERVICES,
+  SERVICE_BIN_KEYS,
+  cardsDir,
+  ensureCardsDir,
+  findCard,
+  hostId,
+  isRunningState,
+  isSupervisorAlive,
+  isThisHost,
+  logPathOf,
+  newSessionId,
+  observedState,
+  openCardFile,
+  readState,
+  shortIdOf,
+  transcriptPathOf,
+  writeState,
+} from './store.mjs'
+
+// 카드 세션을 이 컴퓨터에서 띄우고 멈춘다. pbridge card launch · stop(cli.mjs)과, 등록한 컴퓨터가 보낸 card.launch · card.stop 을
+// 처리하는 pbridged(remote/cards.mjs)가 함께 쓴다.
+//
+// request: cli.mjs 가 인자에서 읽은 값. { service, name, cwd, model, effort, provider, profile, resume, prompt, env, betweenTurns,
+//   idlePollSec, idleTimeoutSec, betweenTurnsTimeoutSec }. 없는 값은 null 이다
+
+// 인자 오류. pbridge card 의 종료 코드 2 다
+export class CardUsageError extends Error {}
+
+export const usage = (message) => new CardUsageError(message)
+
+const CLI_ENTRY = fileURLToPath(new URL('../../bin/pbridge.mjs', import.meta.url))
+// 감독 프로세스가 상태 파일에 pid 를 적기까지 기다리는 시간
+const LAUNCH_WAIT_MS = 10_000
+// 감독 프로세스가 between-turns 명령(5초)과 서비스 프로세스(최대 3.5초)를 멈추고 끝나기까지 기다리는 시간
+export const STOP_WAIT_MS = 15_000
+const POLL_MS = 100
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// --resume 의 이전 세션: 끝났고, 이어 갈 서비스 세션 id 가 있어야 한다. 이 컴퓨터에서 돌았거나, 이 컴퓨터가 등록한 컴퓨터에 띄운
+// 세션(remote 가 있다)이다
+export const readPrevious = (dir, { resume, service, provider, profile }) => {
+  if (!resume) return null
+  const previous = (() => {
+    try {
+      return findCard(dir, resume)
+    } catch (err) {
+      throw usage(`--resume: ${err.message}`)
+    }
+  })()
+  if (!previous.remote && !isThisHost(previous.host)) throw usage(`--resume: card session ${previous.shortId} ran on another host (${previous.host})`)
+  const observed = observedState(dir, previous)
+  if (observed.state == 'unknown') throw usage(`--resume: whether card session ${previous.shortId} on ${previous.remote.name} has ended is unknown until that computer is connected`)
+  if (isRunningState(observed.state)) throw usage(`--resume: card session ${previous.shortId} is still ${observed.state}; stop it first`)
+  if (service && service != previous.service) throw usage(`--resume: card session ${previous.shortId} ran service "${previous.service}", not "${service}"`)
+  if (!previous.serviceSessionId) throw usage(`--resume: card session ${previous.shortId} has no ${previous.service} session id to continue`)
+  // provider · profile 은 그 codex 대화에 묶인 값이다. 이전 세션의 값을 다시 쓰고, 새로 받지 않는다
+  if (provider) throw usage('--provider cannot be given with --resume; the session keeps the provider it started with')
+  if (profile) throw usage('--profile cannot be given with --resume; the session keeps the profile it started with')
+  return previous
+}
+
+// 어느 컴퓨터에서 실행하든 같은 규칙. 그 세션의 service 를 낸다
+export const checkRequest = ({ name, effort, provider, profile, ...request }, previous) => {
+  const service = previous?.service ?? request.service
+  if (!service) throw usage('--service is required')
+  if (!CARD_SERVICES.includes(service)) throw usage(`--service must be one of ${CARD_SERVICES.join(', ')}, got "${service}"`)
+  if (!name) throw usage('--name is required')
+  if (effort && !EFFORT_VALUE.test(effort)) throw usage(`--effort must be letters, digits, "_" or "-", got "${effort}"`)
+  if (provider && service != 'codex') throw usage(`--provider is only for service "codex", got "${service}"`)
+  if (provider && !CODEX_PROVIDER_ID.test(provider)) throw usage(`--provider must be a codex model provider id (letters, digits, "_" or "-"), got "${provider}"`)
+  if (profile && service != 'codex') throw usage(`--profile is only for service "codex", got "${service}"`)
+  return service
+}
+
+const isDirectory = (dir) => fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() == true
+
+export const assertDirectory = (cwd) => {
+  if (!isDirectory(cwd)) throw usage(`--cwd ${cwd} is not a directory`)
+}
+
+const logTail = (dir, sessionId) => {
+  try {
+    return fs.readFileSync(logPathOf(dir, sessionId), 'utf8').trim().split('\n').slice(-20).join('\n')
+  } catch {
+    return ''
+  }
+}
+
+// 새 상태 파일의 내용 가운데 어느 컴퓨터에서 실행하든 같은 것. 끝나지 않은 세션의 첫 상태다
+export const newCardState = ({ dir, sessionId, request, service, previous }) => ({
+  schemaVersion: CARD_SCHEMA_VERSION,
+  executor: CARD_EXECUTOR,
+  service,
+  host: hostId(),
+  sessionId,
+  shortId: shortIdOf(sessionId),
+  name: request.name,
+  cwd: request.cwd,
+  pid: null,
+  state: 'working',
+  status: 'busy',
+  startedAt: Date.now(),
+  endedAt: null,
+  exitReason: null,
+  detail: null,
+  model: request.model ?? previous?.model ?? null,
+  effort: request.effort ?? previous?.effort ?? null,
+  transcriptPath: transcriptPathOf(dir, sessionId),
+  resumedFrom: previous?.sessionId ?? null,
+  serviceSessionId: previous?.serviceSessionId ?? null,
+  costUsd: null,
+  betweenTurns: request.betweenTurns,
+  betweenTurnsTimeoutSec: request.betweenTurnsTimeoutSec,
+})
+
+// 감독 프로세스를 detached 로 띄우고, 그 프로세스가 상태 파일에 pid 를 적거나 끝 상태를 적으면 그 상태를 반환한다.
+// 상태 파일은 첫 await 전에 쓴다: 같은 sessionId 를 다시 받은 pbridged 가 그 파일로 중복을 가린다.
+// betweenTurnsHome 은 between-turns 명령을 실행할 컴퓨터의 home_id 다. 그 명령이 이 컴퓨터에서 실행할 것이면 null 이다
+export const launchCard = async (request, config, { sessionId = null, betweenTurnsHome = null } = {}) => {
+  const dir = cardsDir(config)
+  const previous = readPrevious(dir, request)
+  const service = checkRequest(request, previous)
+  assertDirectory(request.cwd)
+  // 프로필 파일은 감독 프로세스가 받을 env(--env-json 을 더한 env)의 CODEX_HOME 에서 찾는다
+  const profileProblem = request.profile ? codexProfileProblem(request.profile, { ...process.env, ...request.env }) : null
+  if (profileProblem) throw usage(`--profile: ${profileProblem}`)
+  const bin = config[SERVICE_BIN_KEYS[service]]
+  if (!path.isAbsolute(bin) || !fs.existsSync(bin)) throw usage(`${service} executable "${bin}" was not found on PATH`)
+
+  ensureHomeDir(config.homeDir)
+  ensureCardsDir(dir)
+  const id = sessionId ?? newSessionId(dir)
+  writeState(dir, {
+    ...newCardState({ dir, sessionId: id, request, service, previous }),
+    bin,
+    provider: previous?.provider ?? request.provider,
+    profile: previous ? previous.profile ?? null : request.profile,
+    idlePollSec: request.idlePollSec,
+    idleTimeoutSec: request.idleTimeoutSec,
+    ...(betweenTurnsHome ? { betweenTurnsHome } : {}),
+  })
+  const logFd = openCardFile(logPathOf(dir, id), 'a')
+  const child = spawn(process.execPath, [CLI_ENTRY, 'card', 'supervise', id], {
+    cwd: request.cwd,
+    detached: true,
+    stdio: ['pipe', logFd, logFd],
+    env: { ...process.env, PBRIDGE_HOME: config.homeDir },
+    windowsHide: true,
+  })
+  fs.closeSync(logFd)
+  const exited = { value: null }
+  child.on('exit', (code, signal) => {
+    exited.value = { code, signal }
+  })
+  await new Promise((resolve, reject) => {
+    child.stdin.on('error', reject)
+    child.stdin.end(JSON.stringify({ prompt: request.prompt, env: request.env }), resolve)
+  })
+  const deadline = Date.now() + LAUNCH_WAIT_MS
+  const started = async () => {
+    const current = readState(dir, id)
+    if (current.pid == child.pid || !isRunningState(current.state)) return current
+    if (exited.value || Date.now() > deadline) {
+      const why = exited.value ? `exited (code ${exited.value.code}, signal ${exited.value.signal})` : 'did not start'
+      throw new Error(`Card supervisor ${why}. Log ${logPathOf(dir, id)}:\n${logTail(dir, id)}`)
+    }
+    await sleep(POLL_MS)
+    return started()
+  }
+  const state = await started()
+  child.unref()
+  return state
+}
+
+// 상태 파일을 만들었지만 감독 프로세스가 아직 pid 를 적지 않은 세션. 이때 observedState 는 pid 가 없어 process_gone 으로 읽는다
+export const isStarting = ({ state, pid, startedAt }) => isRunningState(state) && pid == null && Date.now() - startedAt < LAUNCH_WAIT_MS
+
+// 감독 프로세스에 멈춤을 요청하고 끝난 상태를 낸다(requestTermination). macOS · Linux 는 SIGTERM 이라 감독 프로세스가 between-turns 명령과
+// 서비스 프로세스를 멈추고 state stopped 를 적는다. Windows 는 감독 프로세스와 그 자손을 taskkill /T /F 로 끝낸다.
+// STOP_WAIT_MS 안에 끝나지 않거나 감독 프로세스가 state 를 적지 못했으면(Windows) 여기서 stopped 를 적는다.
+// 끝나지 않으면 그 프로세스 그룹(감독 프로세스와 서비스 프로세스)에 SIGKILL 을 보낸다.
+export const stopCard = async (dir, card) => {
+  if (!isThisHost(card.host) && isRunningState(card.state)) throw new Error(`Card session ${card.shortId} runs on host ${card.host}; stop it there`)
+  if (!isSupervisorAlive(card.pid, card.sessionId)) return observedState(dir, card)
+  requestTermination(card.pid)
+  const deadline = Date.now() + STOP_WAIT_MS
+  while (isSupervisorAlive(card.pid, card.sessionId) && Date.now() < deadline) await sleep(POLL_MS)
+  if (isSupervisorAlive(card.pid, card.sessionId)) {
+    try {
+      signalProcessGroup(card.pid, 'SIGKILL')
+    } catch {
+      process.kill(card.pid, 'SIGKILL')
+    }
+  }
+  const current = readState(dir, card.sessionId)
+  if (current.state != 'stopped') {
+    Object.assign(current, { state: 'stopped', exitReason: 'stopped', pid: null, status: null, endedAt: Date.now() })
+    writeState(dir, current)
+  }
+  return current
+}

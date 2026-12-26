@@ -23,8 +23,11 @@ const isQuietState = (state) => state == 'stopped' || state == 'rejected'
 
 export class RemoteComputer {
   // identity() 는 시작 줄에 넣을 이쪽의 home_id · boot_id 등이다
-  constructor({ entry, broker, identity, onRequest }) {
+  // onLinked · onUnlinked 는 쓸 수 있는 연결이 생겼을 때와 없어졌을 때 불린다
+  constructor({ entry, broker, identity, onRequest, onLinked, onUnlinked }) {
     this.entry = entry
+    this.onLinked = onLinked
+    this.onUnlinked = onUnlinked
     this.broker = broker
     this.db = broker.db
     this.identity = identity
@@ -92,12 +95,14 @@ export class RemoteComputer {
     this.exchange.attach(link, bootId)
     if (!link.isOpen) return this._handleClose(link)
     this._flushReplies()
+    this.onLinked()
   }
 
   _handleClose(link) {
     this.exchange.detach(link)
     if (this.link !== link) return
     this.link = null
+    this.onUnlinked()
     if (Date.now() - this.linkedAt > STABLE_LINK_MS) this.retryMs = RETRY_FIRST_MS
     if (isQuietState(this.state)) return
     this.state = 'disconnected'
@@ -181,6 +186,18 @@ export class RemoteComputer {
   async call(method, params, { timeoutMs, ctx }) {
     await this.ensureConnected()
     return this.exchange.request(method, params, { timeoutMs, signal: ctx.signal, onPush: ctx.push, onSubscribed: ctx.onUnsubscribe })
+  }
+
+  // 연결이 없으면 연결하고, deadline(ms)까지 응답을 기다린다. isDurable 은 exchange.mjs 의 것과 같다
+  async callWithin(method, params, { deadline, signal = null, isDurable = false }) {
+    await this.ensureConnected()
+    return this.exchange.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()), signal, isDurable })
+  }
+
+  // 지금 연결에만 보낸다. 그 연결이 끊기면 다시 보내지 않고 실패한다
+  async requestNow(method, params, timeoutMs) {
+    if (!this.link) throw this._connectionError('REMOTE_NOT_CONNECTED', `${this.entry.name} is not connected`)
+    return this.exchange.request(method, params, { timeoutMs, link: this.link })
   }
 
   // 상대의 등록 항목도 지운다. 지웠으면 참이다

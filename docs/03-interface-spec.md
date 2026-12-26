@@ -228,15 +228,16 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 ### 5.6 카드 실행기 (`pbridge card`, 실행기 계약 2)
 
-`pbridge card launch` 는 작업 하나(카드 세션)를 감독 프로세스 하나로 띄웁니다. 감독 프로세스는 detached 로 돌고 pbridged 데몬을 쓰지 않습니다. 상태 · 대화 기록 형식은 skill-kanban 저장소의 `docs/executor-contract.md`(실행기 상태 계약 v1)를 따르고, uhd-kanban 은 `pbridge cards --json --all` 출력과 그 항목의 `transcriptPath` 만 읽습니다. 아래 인자와 종료 코드는 이 절이 원본입니다.
+`pbridge card launch` 는 작업 하나(카드 세션)를 감독 프로세스 하나로 띄웁니다. 감독 프로세스는 detached 로 돌고 pbridged 데몬을 쓰지 않습니다(`--on` 으로 다른 컴퓨터에 띄우면 두 컴퓨터의 pbridged 가 전달합니다. 5.7절). 상태 · 대화 기록 형식은 skill-kanban 저장소의 `docs/executor-contract.md`(실행기 상태 계약 v1)를 따르고, uhd-kanban 은 `pbridge cards --json --all` 출력과 그 항목의 `transcriptPath` 만 읽습니다. 아래 인자와 종료 코드는 이 절이 원본입니다.
 
 | 명령 | 하는 일 |
 |---|---|
 | `pbridge card launch …` | 감독 프로세스를 띄우고, 그 프로세스가 상태 파일에 pid 를 적으면(최대 10초) 반환합니다. `--json` 이면 stdout 한 줄 `{"sessionId","shortId","statePath","transcriptPath"}`, 아니면 `<sessionId> <shortId>` |
 | `pbridge card stop <sessionId\|shortId> [--json]` | 감독 프로세스에 SIGTERM. 감독 프로세스가 between-turns 명령 그룹(SIGTERM, 5초 뒤 SIGKILL)과 서비스 프로세스를 멈추고 state `stopped` 를 적습니다. 15초 안에 끝나지 않으면 그 프로세스 그룹에 SIGKILL 을 보내고 `stopped` 를 적습니다 |
 | `pbridge card tail <sessionId\|shortId> [--follow]` | 감독 프로세스의 로그(서비스의 진행 줄과 `[stderr]` 줄). `--follow` 면 세션이 끝날 때까지 이어서 냅니다 |
+| `pbridge card wait <sessionId\|shortId> [--timeout <초>] [--json]` | 세션이 끝날 때까지 기다렸다가 `<shortId> <state> <exitReason>` 을 냅니다(`--json` 이면 `cards --json` 의 항목). 종료 코드는 0 끝남(실패 · 중지도 0) · 4 `--timeout` 이 지남 · 3 다른 컴퓨터의 세션이 60초 동안 `unknown` 입니다 |
 | `pbridge card archive <sessionId\|shortId> [--json]` · `unarchive …` | 그 카드와 같은 서비스 세션(service · serviceSessionId)을 쓰는 카드를 모두 `pbridge tui` 에서 숨기거나(archive) 다시 보이게 합니다(unarchive). 상태 파일에 `archivedAt`(ms 또는 null)만 적고 상태 · 대화 기록 · 로그 파일과 서비스 세션은 지우지 않습니다. `cards --json` 의 항목은 계약 2절의 필드만 내므로 바뀌지 않습니다. 그 가운데 도는 카드(state `working` · `idle`)가 있으면 종료 코드 1 로 거절합니다. `--json` 이면 stdout 한 줄 `{"archived","shortIds"}`, 아니면 `<shortId>… archived\|unarchived` |
-| `pbridge cards [--all] [--json]` | 계약 2절의 필드 21개를 그 차례로 낸 항목 배열. `--all` 이 없으면 state `working` · `idle` 만 냅니다 |
+| `pbridge cards [--all] [--json]` | 계약 2절의 필드 21개를 그 차례로 낸 항목 배열. `--all` 이 없으면 끝나지 않은 state(`working` · `idle`, 다른 컴퓨터의 세션은 `unknown` 도)만 냅니다 |
 
 | `launch` 인자 | 뜻 |
 |---|---|
@@ -247,11 +248,13 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 | `--profile <name>` | codex 전용. `peer.spawn` 의 profile 과 같은 규칙이고 모든 턴에 `codex exec -p <name>` 으로 넘깁니다. 프로필 파일은 감독 프로세스가 받을 env(`--env-json` 을 더한 env)의 `CODEX_HOME` 에서 찾고, 없으면 종료 코드 2 로 거절합니다. 상태 파일의 `profile` 에 적습니다 |
 | `--resume <sessionId\|shortId>` | 새 sessionId 로 이전 세션의 서비스 세션(codex thread · agy conversation)을 이어 갑니다. `resumedFrom` 에 이전 id 를 적습니다. service · provider · profile 은 이전 세션의 값이고(`--provider` · `--profile` 을 함께 주면 종료 코드 2), model · effort 는 주지 않으면 이전 값입니다. between-turns 는 물려받지 않습니다. `--prompt-file` 이 없으면 프롬프트는 `Continue the task from where it stopped.` 입니다 |
 | `--env-json <경로>` | JSON 객체 하나, 값은 문자열(넣음) 또는 null(지움). 파일에 그룹 · 다른 사용자 권한 비트가 있으면 거절합니다(win32 는 보지 않음). 값은 감독 프로세스의 stdin 으로 넘기고 상태 파일에 적지 않습니다 |
+| `--pass-env <이름[,이름…]>` | 부른 쪽 env 의 값을 감독 프로세스에 넘깁니다. 여러 번 줄 수 있습니다. 그 변수가 없으면 종료 코드 2 이고, 같은 이름이 `--env-json` 에 있으면 그 값이 우선합니다. 값은 `--env-json` 과 같이 상태 파일에 적지 않습니다 |
+| `--on <컴퓨터>` | `pbridge remote add` 로 등록한 컴퓨터에 띄웁니다(5.7절) |
 | `--between-turns '<JSON 배열 argv>'` | 턴이 끝날 때마다 `--cwd` 에서, 서비스와 같은 env 로, 셸 없이 실행합니다. 결과 처리는 계약 6절 표와 같습니다(0 · stdout 있음: 다음 턴 / 0 · 빈 stdout: idle / 4: `done` · `finished` / 그 밖: `failed` · `error` · `between_turns_exit_<코드\|시그널\|ENOENT>`) |
 | `--idle-poll` · `--idle-timeout` · `--between-turns-timeout` | 1 이상 2147483 이하의 정수 초. 기본값 15 · 1800 · 120 |
 
 - **종료 코드.** 0 성공 · 2 인자 오류 · 1 그 밖(감독 프로세스가 시작하지 못함, `stop` 의 없는 id · 다른 host 의 세션). 인자 오류에는 위 규칙 위반과 서비스 실행 파일이 없는 경우, `--resume` 의 세션이 없거나 · 다른 host 의 것이거나 · 아직 실행 중이거나 · 서비스 세션 id 가 없는 경우, `--resume` 과 `--provider` 를 함께 준 경우, 모르는 인자가 들어갑니다.
-- **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID`(그 세션의 sessionId) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절). `CLAUDE_CODE_SESSION_ID` 는 `--env-json` 으로 명시해도 빠집니다. 그 밖의 세션 식별 변수(목록의 원본은 `src/runtime/session-env.mjs` 의 `SESSION_ENV_KEYS`)는 부른 쪽의 env 에서 물려받지 않고 `--env-json` 으로 명시한 값만 들어갑니다. 그래서 카드 세션에 `VM_QUEUE_OWNER` 같은 값을 주려면 `--env-json` 에 적습니다.
+- **env.** 서비스 프로세스와 between-turns 명령의 env 에 `UK_SESSION_ID`(그 세션의 sessionId) · `UK_EXECUTOR=peer-bridge` 를 넣고 `CLAUDE_CODE_SESSION_ID` 를 지웁니다(계약 7절). `CLAUDE_CODE_SESSION_ID` 는 `--env-json` 으로 명시해도 빠집니다. 그 밖의 세션 식별 변수(목록의 원본은 `src/runtime/session-env.mjs` 의 `SESSION_ENV_KEYS`)는 부른 쪽의 env 에서 물려받지 않고 `--env-json` 으로 명시한 값만 들어갑니다. 그래서 카드 세션에 `VM_QUEUE_OWNER` 같은 값을 주려면 `--env-json` 에 적거나 `--pass-env VM_QUEUE_OWNER` 로 넘깁니다.
 - **codex sandbox.** codex 워커(카드와 `peer.spawn` 의 headless)는 sandbox 가 workspace-write(기본값)이면 작업 폴더가 속한 git 저장소의 공통 폴더(`git rev-parse --git-common-dir`, linked worktree 면 원 저장소의 `.git`)를 `-c sandbox_workspace_write.writable_roots=["<그 폴더>"]` 로 첫 턴과 resume 턴에 넘깁니다. codex-cli 0.177.4 의 workspace-write 는 `.git` 을 읽기 전용으로 두어 `git worktree add` · `git commit` 이 `Operation not permitted` 로 실패하기 때문입니다. 그래서 codex 카드는 `.git` 전체(hooks · config 포함)에 쓸 수 있습니다(2026-12-15 사용자 결정). 이 턴들에서는 `~/.codex/config.toml` 의 `sandbox_workspace_write.writable_roots` 대신 이 값이 쓰입니다. 넘기는 폴더는 작업 폴더의 실제 경로에서 위로 올라가며 처음 만나는 `.git` 디렉터리(심볼릭 링크 아님)이고, git 의 `--git-common-dir` 이 그 디렉터리와 같을 때만 넘깁니다. gitfile(`.git` 파일)이나 `.git/commondir` 이 다른 곳을 가리키면 넘기지 않습니다. 한 턴이 `.git/commondir` 를 고쳐 다음 워커가 `.git` 이 아닌 폴더에 쓰기를 받지 않게 하기 위해서입니다. 그래서 저장소 폴더 밖에 만든 linked worktree 에서는 넘기지 않습니다(uhd-kanban 의 `.claude/worktrees/` 는 저장소 안이라 넘깁니다). 작업 폴더가 git 저장소가 아니거나 sandbox 가 read-only · danger-full-access 면 넘기지 않습니다. 분할 패인(tmux) codex 는 사용자 설정을 그대로 씁니다.
 - **턴 실패.** 서비스의 오류 메시지에 `429` · `rate limit` · `quota` · `RESOURCE_EXHAUSTED` · `usage limit` 이 있으면 exitReason `rate_limited`, 아니면 `error` 입니다. detail 은 그 메시지의 마지막 줄입니다. 서비스 CLI 가 알림 줄을 먼저 쓰고 실패 이유를 마지막 줄에 쓸 수 있기 때문입니다(2026-12-11 gemini 0.46.0 이 YOLO 알림 · 승인 모드 알림 다음 줄에 인증 오류를 썼습니다. Gemini CLI 지원은 2026-12-14 에 뺐습니다).
 - **costUsd.** 세 서비스 모두 비용을 재지 않으므로 null 입니다.
@@ -259,6 +262,56 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - **한계.** 턴 한 번의 시간 제한은 없습니다. 감독 프로세스가 SIGKILL 로 끝나면 그 프로세스가 띄운 서비스 프로세스와 between-turns 명령이 남을 수 있고, `pbridge cards` 는 그 세션을 `failed` · `error` · `process_gone` 으로 냅니다.
 - **TUI.** `pbridge tui` 와 `pbridge tui --json` 은 카드 세션을 그 카드 이름으로 표시합니다. 카드의 서비스(agy · codex)는 자기 세션 파일을 남기므로 그 세션은 host 행(agy 는 `source: "agy-cli"`, codex 는 `"codex-session"`)으로도 나오지만 그 이름은 서비스 세션 id 앞 8자리라 어느 카드인지 알 수 없습니다. 그래서 host 탐색이 `$PBRIDGE_HOME/cards/` 를 `pbridge cards --all` 과 같은 규칙으로 읽고(파일은 바꾸지 않음), `serviceSessionId` 가 같은 host 행의 `name` · `handle` 을 카드 이름으로 바꾸고 `card`(`executor` · `short_id` · `session_id` · `state` · `exit_reason`)를 붙입니다. 그 행에 `model` · `effort` 가 없으면 카드의 값을 씁니다(agy 는 세션 기록에 model 이 없음). 한 서비스 세션을 `--resume` 으로 이어 쓴 카드가 여럿이면 가장 늦게 시작한 카드의 이름입니다. host 행이 없는 카드(서비스 세션이 아직 없거나, host 탐색이 그 세션을 행으로 내지 않음: codex 는 수정 시각이 14일 안인 세션 파일 가운데 최근 15개만 읽고, codex · agy 모두 끝난 세션의 작업 폴더가 없어졌으면 뺀다)는 `source: "card"` 행이 되고, `display_state` 는 `working` → `working`, `idle` → `done`, 끝난 state → `stopped`(History 에만 나옴)입니다. 이 행의 `summary` 는 끝난 카드면 `<state> · <exitReason> · <detail>` 이고, 서비스 세션 id 가 없으면 `open_command` 가 `pbridge card tail <shortId>` 입니다. 그 서비스 세션의 가장 늦게 시작한 카드에 `archivedAt` 이 있으면 host 행도 카드 행도 내지 않습니다. TUI 의 `[x]` 는 `card` 가 붙은 행에서 지우지 않고 `pbridge card archive` 와 같은 일을 합니다(확인 화면은 `Archive card session …`). uk 의 recover · flow 가 끝난 카드의 기록과 대화 기록을 읽기 때문입니다(실행기 계약 2절).
 - **TUI 의 claude-peer 카드 세션.** claude-peer 카드 세션(`claude-peer card`)은 broker 에 등록하지 않고 세션 파일을 claude-peer 의 CLAUDE_CONFIG_DIR(`~/.claude-peer/claude-config`)에 두므로 위 host 탐색에는 행이 없습니다. 그래서 host 탐색이 `claude-peer cards --json` 을 실행하고(History 를 볼 때는 `--all`) 그 항목을 위와 같은 규칙의 `source: "card"` 행으로 냅니다. `runtime` 은 `claude-peer`, `handle` 은 `claude-peer:<카드 이름>`, 배지는 `[claude-peer]`, `card.executor` 는 `claude-peer` 입니다. 실행기 계약 1절(남의 내부 파일을 직접 읽지 않는다)대로 claude-peer 의 상태 폴더는 읽지 않습니다. 실행 파일은 `PBRIDGE_CLAUDE_PEER_BIN` 이 있으면 그 값이고 없으면 PATH 에서 찾습니다. 명령이 없거나, 2초 안에 끝나지 않거나, 종료 코드가 0 이 아니거나, stdout 이 JSON 배열이 아니면 claude-peer 카드 행이 없습니다(claude-peer 를 설치하지 않은 기계에서도 TUI 가 돕니다). `schemaVersion` 이 1 이 아니거나, `executor` 가 `claude-peer` 가 아니거나, `sessionId` 가 UUID 가 아닌 항목은 뺍니다. 도는 카드(`working` · `idle`)의 `open_command` 는 `claude-peer attach <sessionId>` 이고 끝난 카드는 `cd <cwd>` 입니다. `[x]` 는 claude-peer 카드의 행을 거절합니다. 숨김 표시(`archivedAt`)는 pbridge 의 상태 파일에만 적고, claude-peer 카드의 기록은 claude-peer 의 것이기 때문입니다.
+
+### 5.7 다른 컴퓨터의 카드 세션 (`pbridge card launch --on`)
+
+띄운 컴퓨터(A)와 실행하는 컴퓨터(B)는 `pbridge remote add` 로 등록한 사이입니다(8절). 어느 쪽이 등록 명령을 실행했는지는 상관없습니다. B 에서는 로컬 카드 세션과 같은 감독 프로세스가 돌고, A 와 B 의 `$PBRIDGE_HOME/cards/` 에 같은 `sessionId` 의 상태 파일 · 대화 기록이 하나씩 있습니다. B 의 pbridged 가 바뀐 상태와 대화 기록의 새 줄을 1초 간격으로 A 에 보냅니다.
+
+```
+pbridge card launch --on mini --service codex --name k12 --prompt-file task.md --json
+pbridge cards --json                 # --on 없이 부릅니다. 다른 컴퓨터의 세션도 같은 목록에 있습니다
+pbridge card wait|stop|tail <id>
+pbridge card launch --resume <id> --name k12 --json
+```
+
+**띄우기.** `--json` 출력에 키 두 개가 더 있습니다: `remote`(컴퓨터 이름)와 `confirmed`. launch 는 20초 안에 반환합니다.
+
+| 결과 | 종료 코드 | A 의 기록 |
+|---|---|---|
+| B 가 띄웠다고 답함 | 0, `confirmed: true` | B 가 확인한 상태 |
+| 보냈지만 답을 받지 못함 | 0, `confirmed: false` | `unknown`. 다시 연결되면 B 에 그 세션이 있는지 묻습니다. 있으면 그 상태, 없으면 `failed` · `error` · `launch_not_received` 이고, 그 뒤 늦게 도착한 요청은 B 가 거절합니다 |
+| 연결하지 못함 | 1 | `failed` · `error` · `remote_unreachable` |
+| 등록하지 않은 이름, 이 컴퓨터에서 걸린 인자 오류 | 2 | 없음 |
+| B 가 인자를 거절함(실행 파일 · 프로필 · 폴더가 없음) | 2 | `failed` · `error` · 거절 메시지 |
+
+`confirmed: false` 를 실패로 보고 다시 띄우면 같은 작업의 세션이 둘이 될 수 있습니다.
+
+**A 의 항목.** 필드 21개는 로컬 세션과 같고, 다른 컴퓨터의 세션에만 `remote` 가 더 있습니다.
+
+| 필드 | 값 |
+|---|---|
+| `cwd` · `transcriptPath` | A 의 경로. 대화 기록 줄의 `cwd` 도 A 의 경로로 바꿔 적습니다 |
+| `host` · `pid` | B 의 값 |
+| `state` | B 가 확인한 값. A 의 pbridged 가 B 와 연결되어 있지 않으면 `unknown`(`status` · `pid` 는 `null`)입니다. 끝난 상태를 이미 받았으면 연결과 상관없이 그대로입니다 |
+| `remote.name` · `remote.cwd` | 등록한 이름, B 에서 작업하는 폴더 |
+| `remote.confirmedAt` · `remote.lastState` | B 가 마지막으로 확인한 시각(ms)과 그때의 state. 확인한 적이 없으면 `null` |
+
+- **폴더.** `--cwd` 는 A 의 경로입니다. B 의 폴더는 `pbridge remote map` 의 짝으로 바꾸고, 맞는 짝이 없으면 같은 경로입니다. B 에 그 폴더가 없으면 종료 코드 2 입니다. 저장소를 B 로 복사하거나 맞추지 않습니다.
+- **between-turns 명령은 A 에서 실행합니다.** 그 명령이 읽는 보드와 전달 표시가 A 의 디스크에 있기 때문입니다. 그래서 `--cwd` 의 폴더가 A 에도 있어야 하고(없으면 종료 코드 2), 작업 폴더는 A 의 `--cwd` 이고, env 는 A 의 pbridged 의 것에 `UK_SESSION_ID` · `UK_EXECUTOR` 를 더한 것입니다. `--env-json` · `--pass-env` 의 값은 B 의 서비스 프로세스에만 들어갑니다.
+- **between-turns 의 결과는 한 번만 씁니다.** A 는 결과를 `<sessionId>.turn.json`(0600)에 적은 뒤 보내고, 같은 차례를 다시 물으면 명령을 다시 실행하지 않고 그 결과를 냅니다. 끊긴 동안 세션은 `idle` 로 기다리고, 그 시간은 `--idle-timeout` 에 넣지 않습니다.
+- **이어 가기.** `--resume` 은 이전 세션이 돌던 컴퓨터에 띄웁니다. 서비스 세션이 그 컴퓨터에만 있기 때문입니다. `--on` 을 함께 주면 같은 이름이어야 하고, 이전 세션이 `unknown` 이면 종료 코드 2 입니다.
+- **중지.** `card stop` 은 B 의 감독 프로세스를 멈추고, 멈춘 기록을 받은 뒤 반환합니다. B 에 연결하지 못하면 종료 코드 1 이고 기록은 바뀌지 않습니다.
+- **로그.** 로그 파일은 B 에만 있고 `card tail` 이 B 에서 읽어 옵니다.
+- **끊김.** 끊긴 동안에도 B 의 세션은 계속 돕니다. 다시 연결되면 A 는 받은 곳 다음부터 대화 기록을 받고 지금 상태를 적습니다. ssh 가 끊긴 것을 바로 알 수 없는 쪽(연결을 받은 쪽)은 끝나지 않은 세션이 있는 동안 15초마다 연결을 확인합니다.
+- **TUI.** 다른 컴퓨터의 세션은 `source: "card"` 행이고 `summary` 가 `on <컴퓨터>` 로 시작합니다. `unknown` 은 `display_state` 도 `unknown` 이고 `Unknown` 으로 표시합니다. `unknown` 인 세션은 숨기지 않습니다(`card archive` 종료 코드 1).
+
+**한계**
+
+1. B 의 사용자가 `pbridge daemon stop` 을 실행하면 자동으로 다시 연결하지 않습니다(8.1절의 `stopped`). A 에서 `pbridge card wait <id>` 나 `pbridge daemon status --on <컴퓨터>` 를 실행하면 연결합니다. 그동안 상태는 `unknown` 입니다.
+2. A 의 pbridged 가 between-turns 명령이 끝나고 결과를 적기 전에 강제 종료되면 그 결과를 잃습니다. 다시 물으면 명령을 한 번 더 실행합니다.
+3. 등록을 해제한 컴퓨터의 끝나지 않은 세션은 다시 등록할 때까지 `unknown` 이고 `card stop` 은 종료 코드 1 입니다.
+4. B 의 세션이 하는 보드 명령(`uk comment` 등)은 B 의 디스크에서 실행됩니다. A 와 B 가 보드 폴더를 공유하지 않으면 A 의 보드에 반영되지 않습니다.
+5. Windows 와 macOS · Linux 사이에는 경로 형식이 달라 `pbridge remote map` 이 있어야 합니다. 이 조합은 실행해 보지 않았습니다.
 
 ## 6. CLI 및 메시징 MCP 도구 인터페이스 초안
 
@@ -284,6 +337,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 - `pbridge install <cc|agy|codex|all> [--project <dir> | --global]`: 비파괴 어댑터/플러그인/MCP 설치기
 - `pbridge logs [--thread <id>] [--tail 20]` — 교차 AI 메시지 흐름 및 전달 상태 감사 로그 조회
 - `pbridge remote add|list|remove|map`, `--on <컴퓨터>`: 다른 컴퓨터의 `pbridged` 를 등록하고 그 컴퓨터에서 명령을 실행합니다(8절)
+- `pbridge card launch|stop|tail|wait|archive|unarchive`, `pbridge cards`: 작업 하나를 detached 세션으로 실행합니다(5.6절). `card launch --on <컴퓨터>` 는 다른 컴퓨터에서 실행합니다(5.7절)
 - `pbridge preferences [show] [--json] | save [--file <path>] [--json]`: 사용자가 기록한 `preferences.md`(`$PBRIDGE_HOME/preferences.md`, 기본 `~/.peer-bridge/preferences.md`)를 읽고 씁니다. 쓰는 AI, AI 마다 맡길 일, 우선순위를 적은 Markdown 이고 peer-bridge 는 내용을 해석하지 않습니다. 읽고 쓰는 쪽은 `skills/peer-bridge/SKILL.md` 의 2절 · 6절을 따르는 AI 입니다. 데몬 없이 돕니다.
   - `show --json` 은 `{ path, exists, content }` 입니다. 파일이 없으면 `exists: false` · `content: null` 이고, 종료 코드는 두 경우 모두 0 입니다.
   - `save` 는 `--file` 이 없으면 stdin 을 끝까지 읽고, stdin 이 터미널이면 거절합니다. 빈 내용도 거절합니다. 파일 전체를 바꿔 쓰고(임시 파일에 쓴 뒤 rename, mode 0600), `PBRIDGE_HOME` 이 없으면 `daemon start` 와 같이 실행 중인 사용자만 쓰는 폴더로 만듭니다. 출력은 `{ saved: true, path, bytes }` 입니다.
@@ -325,7 +379,7 @@ peer-bridge 가 직접 띄우고 세션 파일을 읽는 runtime 은 `cc` · `ag
 
 ## 8. 다른 컴퓨터의 피어 (`pbridge remote`)
 
-등록한 컴퓨터의 피어 목록을 보고, 메시지를 보내고, 답장을 받습니다. 구조는 `02-architecture.md` 의 2.3절에 있습니다. 두 컴퓨터 모두 peer-bridge 가 설치되어 있어야 하고, 등록 명령을 실행하는 컴퓨터에서 상대 컴퓨터로 비밀번호 입력 없이 SSH 로그인이 되어야 합니다.
+등록한 컴퓨터의 피어 목록을 보고, 메시지를 보내고, 답장을 받고, 카드 세션을 띄웁니다(카드 세션은 5.7절). 구조는 `02-architecture.md` 의 2.3절에 있습니다. 두 컴퓨터 모두 peer-bridge 가 설치되어 있어야 하고, 등록 명령을 실행하는 컴퓨터에서 상대 컴퓨터로 비밀번호 입력 없이 SSH 로그인이 되어야 합니다.
 
 ### 8.1 명령
 
@@ -336,6 +390,7 @@ pbridge remote remove <name> [--json]
 pbridge remote map <name> [<local-dir> <remote-dir> | --clear] [--json]
 pbridge peers|spawn|close|task|workflow|logs|daemon status|daemon stop … --on <name>
 pbridge send agy:ui@mini "<message>" [--wait-reply]
+pbridge card launch --on <name> …
 ```
 
 - `<name>` 은 이쪽이 상대를 부르는 이름이고 `--as` 는 상대가 이쪽을 부르는 이름입니다. 둘 다 `^[a-z0-9][a-z0-9-]{0,31}$` 이고, `--as` 의 기본값은 호스트 이름을 이 규칙으로 바꾼 것입니다. 한 번 등록하면 상대 컴퓨터에도 이쪽이 등록됩니다.

@@ -147,8 +147,8 @@ Usage:
   pbridge skills [status|install|uninstall] [--all] [--dry-run] [--json]
   pbridge preferences [show] [--json] | save [--file <path>] [--json]   (save reads stdin without --file)
   pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-model-provider>] [--json]
-  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--json]
-  pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow]
+  pbridge card launch --service agy|codex --name <name> --prompt-file <path> [--cwd <dir>] [--model <m>] [--effort <e>] [--provider <codex-model-provider>] [--profile <codex-profile>] [--resume <sessionId|shortId>] [--env-json <path>] [--between-turns '<JSON argv>'] [--idle-poll <s>] [--idle-timeout <s>] [--between-turns-timeout <s>] [--pass-env <NAME,...>]... [--on <name>] [--json]
+  pbridge card stop <sessionId|shortId> [--json] | tail <sessionId|shortId> [--follow] | wait <sessionId|shortId> [--timeout <s>] [--json]
   pbridge card archive|unarchive <sessionId|shortId> [--json]
   pbridge cards [--all] [--json]
   pbridge tui|agents [--runtime <r>] [--cwd <dir>] [--all] [--broker-only] [--active | --history] [--once] [--json] [--tmux-split | --tmux-popup]
@@ -199,6 +199,11 @@ export async function runCli(argv = process.argv.slice(2)) {
     if (cmd == 'remote') {
       const { runRemoteCommand } = await import('../remote/cli.mjs')
       return await runRemoteCommand({ positionals, flags })
+    }
+
+    // --on 의 뜻이 다르다: RPC 하나를 넘기는 것이 아니라 이 컴퓨터에도 기록이 남는 세션을 띄운다(card/cli.mjs)
+    if (cmd === 'card' || cmd === 'cards') {
+      return await runCardCommand({ cmd, positionals, flags, flagValues, config: getConfig() });
     }
 
     const remote = readRemoteFlag(cmd, positionals[1], flags)
@@ -773,10 +778,6 @@ export async function runCli(argv = process.argv.slice(2)) {
         }
       }
       return 0;
-    }
-
-    if (cmd === 'card' || cmd === 'cards') {
-      return await runCardCommand({ cmd, positionals, flags, config: getConfig() });
     }
 
     if (cmd === 'doctor') {

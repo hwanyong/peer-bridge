@@ -36,7 +36,7 @@ peer-bridge 써서 Codex CLI 에게 src/auth.mjs 리뷰를 맡기고, 지적한 
 
 ## 접근 방식: 공식 도구를 조합한다
 
-peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. 그러나 이 가운데 어느 것도 한 회사의 에이전트가 다른 회사의 에이전트에게 작업을 넘기게 하지는 않습니다. peer-bridge 는 그 한 가지만 더하고 나머지는 공식 도구에 맡깁니다.
+peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니다. 세 회사는 자기 에이전트용 원격 접속 · 모바일 클라이언트 · worktree · 클라우드 실행을 이미 공식으로 제공하고, Cua Driver 는 어느 에이전트에서든 데스크톱 GUI 앱을 조작하게 합니다. 그러나 이 가운데 어느 것도 한 회사의 에이전트가 다른 회사의 에이전트에게 작업을 넘기게 하지는 않습니다. peer-bridge 는 한 컴퓨터 안과 내 컴퓨터들 사이에서 그 한 가지만 더하고 나머지는 공식 도구에 맡깁니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.ko.dark.svg">
@@ -52,6 +52,7 @@ peer-bridge 는 모든 기능을 한곳에 담은 에이전트 앱이 아닙니�
 | 세션마다 git worktree | `claude --worktree`, `claude remote-control --spawn worktree` |
 | 데스크톱 GUI 앱 조작 | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` 또는 CLI), 어느 에이전트에서나 |
 | 한 에이전트가 다른 회사의 에이전트에게 작업을 넘김: 교차 리뷰, `fanout` | **peer-bridge** |
+| 내 컴퓨터들의 AI 세션을 서로 연결: 상대 컴퓨터의 세션에 메시지 보내기, 상대 컴퓨터에서 작업 실행 | **peer-bridge** ([`pbridge remote add`](docs/03-interface-spec.md)), 지금 쓰는 SSH 로그인으로 연결 |
 | 회사 · 프로젝트를 가리지 않고 모든 에이전트 세션을 한 목록으로(LLM 토큰 0) | **`pbridge tui --all`** |
 
 **지금 쓰는 터미널에서 그대로 실행됩니다.** `pbridge` 와 `pbridge tui` 는 기본 셸, tmux, Windows Terminal · PowerShell 에서 실행됩니다. 폰에서 Remote Control 로 조작하는 Claude Code 세션도 내 컴퓨터에서 실행되므로 그 세션 안에서도 쓸 수 있습니다. peer-bridge 가 띄우는 worker 는 헤드리스라 창이 필요 없습니다. 더하는 것은 의존성 0개인 168 kB 패키지(0.11.11, CLI · 터미널 UI · 선택형 MCP 서버)와 데몬 프로세스 1개이고, 이 데몬은 대기 상태에서 메모리를 18 MiB, `pbridge tui` 를 켜면 42 MiB 썼습니다(0.11.1, physical footprint, Mac mini M1).
@@ -246,7 +247,7 @@ npm start            # node src/main.mjs 와 같습니다
 
 | 비교 항목 | **`peer-bridge` (`pbridge`)** | 단일 CLI 내장 팀 *(Claude Agent Teams, Antigravity `/swarm`)* | MCP 기반 CLI 브릿지 *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` 세션 매니저 *(`Claude Squad`, `Agent Deck`)* | 풀스택 데스크톱 / 웹 ADE *(`Paseo`, `Superset`, `Overstory`)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
+| **핵심 아키텍처** | **Zero-Config 로컬 IPC + SQLite WAL UNIX 메시지 버스, 내 컴퓨터들 사이는 SSH** | 단일 벤더 내장 팀원 버스 | 호스트별 MCP 서버 래퍼 | 사람 주도 `tmux` + 워크트리 탭 | 무거운 데몬 + 데스크톱/웹/모바일 GUI |
 | **초기 설정 난이도** | **`npm i -g` + `pbridge skills install` 2줄 (설정 수정 0개)** | 내장 / 환경변수 플래그 | CLI별 `.mcp.json` + 런타임 설정 | 바이너리 + `tmux` 설치 필수 | 앱 설치 + 데몬 + 프로필 구성 |
 | **이기종 벤더 협업** (`cc` ↔ `agy` ↔ `codex`) | **완전 지원(단일 모델 맹점 돌파)** | 불가 (단일 벤더/모델 전용) | 지원 | 사람이 패널 간 수동 복사·붙여넣기 | 지원 |
 | **유휴 컨텍스트 / 스키마 토큰 오버헤드** | **MCP 도구 스키마 없음** (각 CLI 의 스킬 목록에 스킬 이름 · 설명 1개, 스킬 본문은 필요할 때 로드, MCP 선택형) | 낮음 (네이티브) | 높음 (매 턴 MCP 도구 스키마 주입) | 0 토큰 | 낮음~중간 |
@@ -259,7 +260,8 @@ npm start            # node src/main.mjs 와 같습니다
 
 - **`peer-bridge`가 최적일 때**: 터미널 중심으로 작업하면서 Claude · Antigravity · Codex가 실제 코드를 구현·교차 리뷰하고 예상한 산출물 파일이 디스크에 있는지 확인하게 만들고 싶지만, `.mcp.json` 관리나 무거운 데스크톱 앱 설치는 원치 않을 때.
 - **단일 CLI 내장 서브에이전트 / Agent Teams가 적합할 때**: 단일 모델 계열만으로 충분한 짧은 보조 작업을 현재 CLI 안에서 빠르게 처리할 때.
-- **모바일 · 원격 접속, 클라우드 실행, worktree 가 필요할 때는 각 회사의 도구를 씁니다** ([접근 방식](#접근-방식-공식-도구를-조합한다) 참고): Claude Code Remote Control 과 Claude 앱, ChatGPT 앱의 Codex, Antigravity Remote Control 입니다. peer-bridge 는 같은 터미널 세션에서 이 도구들과 함께 동작합니다.
+- **내 컴퓨터들의 AI 세션을 서로 연결할 때는 `peer-bridge` 를 씁니다.** `pbridge remote add mini <ssh-destination>` 로 등록하면 한 컴퓨터의 세션이 다른 컴퓨터의 세션에 메시지를 보내고 답장을 받으며, `pbridge card launch --on mini` 로 그 컴퓨터에서 작업을 실행합니다([인터페이스 명세 5.7절 · 8절](docs/03-interface-spec.md)).
+- **사람이 폰 · 브라우저로 세션을 조작하거나, 클라우드 실행 · worktree 가 필요할 때는 각 회사의 도구를 씁니다** ([접근 방식](#접근-방식-공식-도구를-조합한다) 참고): Claude Code Remote Control 과 Claude 앱, ChatGPT 앱의 Codex, Antigravity Remote Control 입니다. peer-bridge 는 같은 터미널 세션에서 이 도구들과 함께 동작합니다.
 - **풀스택 ADE(예: Paseo)도 연결할 수 있습니다**: 그런 도구는 내장 런타임이 아니며, 공개 JSON-RPC API(`runtime: "custom"`, [인터페이스 명세 §5.5](docs/03-interface-spec.md))로 자기 세션을 등록합니다.
 
 ---
@@ -320,9 +322,15 @@ pbridge preferences [--json]                        # 기록해 둔 preferences.
 pbridge preferences save [--file <path>] [--json]   # --file 이나 stdin 의 Markdown 으로 바꿔 씀(설정 질문 끝에 AI 가 실행)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # 각 CLI 가 지금 일을 받을 수 있는가(인증 · 한도 · 엔드포인트 도달, --settings 파일마다 cc 결과 하나)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # 작업 하나를 detached 세션으로(데몬 없이)
-pbridge card stop <id> | tail <id> [--follow]
+pbridge card launch --on <컴퓨터> …            # pbridge remote add 로 등록한 컴퓨터에서 실행
+pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <초>]
 pbridge card archive <id> | unarchive <id>   # 끝난 카드 세션을 pbridge tui 에서 숨김(지우지 않음) / 다시 보이게 함
 pbridge cards [--all] [--json]   # 카드 세션 목록(uhd-kanban 실행기 계약 v1)
+
+# 다른 내 컴퓨터 (두 컴퓨터 모두 peer-bridge 설치, 비밀번호 입력 없는 SSH 로그인)
+pbridge remote add <이름> <ssh-destination> | list | remove <이름> | map <이름> <이쪽 폴더> <상대 폴더>
+pbridge peers --on <이름>                      # spawn, close, task, workflow, logs 도 같음
+pbridge send agy:ui@<이름> "<메시지>" [--wait-reply]
 
 # 독립 TUI 뷰어 (별칭: pbridge-tui)
 pbridge tui                  # 현재 프로젝트 활성 피어 기준 ([p] 전체/프로젝트, [a] 활성/히스토리)

@@ -1,21 +1,19 @@
-import { spawn } from 'node:child_process'
-import { isProcessGroupAlive, signalProcessGroup } from '../runtime/processes.mjs'
+import { callRpc } from '../client/rpc.mjs'
 import { createHeadlessWorker } from '../runtime/workers.mjs'
-import { resolveSpawnTarget } from '../runtime/spawn-target.mjs'
 import { SESSION_ENV_KEYS } from '../runtime/session-env.mjs'
+import { betweenTurnsFailure, runBetweenTurns } from './between-turns.mjs'
 import { CARD_EXECUTOR, SERVICE_BIN_KEYS, appendTranscript, cardsDir, readState, writeState } from './store.mjs'
 
 // `pbridge card supervise <sessionId>`: `pbridge card launch` 가 카드마다 detached 로 띄우는 감독 프로세스.
 // 서비스(agy · codex)의 턴을 돌리고, 턴이 끝날 때마다 --between-turns 명령으로 다음 턴을 정한다(계약 6절).
+// 다른 컴퓨터가 띄운 세션이면 그 명령은 그 컴퓨터가 실행하고, 이 프로세스는 pbridged 를 거쳐 결과를 받는다(상태 파일의 betweenTurnsHome).
 // launch 가 상태 파일에 적은 값(service · bin · model · effort · provider · profile · betweenTurns …)을 읽고,
 // 프롬프트와 env 값은 stdin 으로 받는다. 둘 다 ps 출력과 상태 파일에 남기지 않기 위해서다.
 
-// between-turns 명령 종료 코드 4 = done · finished (계약 6절)
-const BETWEEN_TURNS_FINISHED = 4
-const KILL_GRACE_MS = 5000
-// 그룹을 떠난 프로세스가 파이프를 잡고 있으면 'close' 가 오지 않으므로, 신호 뒤 이 시간이 지나면 파이프를 닫는다
-const DRAIN_MS = 1000
-const POLL_MS = 100
+// 이 세션을 띄운 컴퓨터와 연결되지 않아 between-turns 명령의 결과를 받지 못했을 때 다시 묻는 간격
+const ASK_RETRY_MS = 5000
+// 연결이 없거나 끊겨서 답을 받지 못한 오류. 이 밖의 오류는 다시 물어도 같다
+const isUnansweredError = ({ code }) => code == 'DAEMON_UNREACHABLE' || code == 'ABORTED' || String(code).startsWith('REMOTE_')
 // 턴 한 번의 시간 제한은 두지 않는다. setTimeout 이 받는 최대값(2^31-1 ms)을 넘기지 않으려고 이 값을 쓴다.
 const NO_TURN_LIMIT_MS = 2_147_483_647
 // 계약 3절 failed 의 rate_limited. 서비스 CLI 가 오류 메시지에 쓰는 낱말로 가른다.
@@ -32,8 +30,6 @@ const readStdin = async () => {
 const log = (text) => {
   for (const line of String(text).split('\n')) process.stdout.write(`${new Date().toISOString()} ${line}\n`)
 }
-
-const firstLine = (text) => String(text || '').trim().split('\n')[0].trim()
 
 // 서비스 CLI 는 알림 줄을 먼저 쓰고 실패 이유를 마지막에 쓸 수 있다(2026-12-11 gemini 0.46.0 에서 YOLO 알림 · 승인 모드 알림 다음 줄이
 // 인증 오류였다. Gemini CLI 지원은 2026-12-14 에 뺐고 agy · codex 도 같은 규칙으로 읽는다). 그래서 턴 실패의 detail 은 마지막 줄이다. between-turns 명령의 detail(stderr 첫 줄)은 계약 6절대로 따로 정한다.
@@ -52,79 +48,6 @@ const applyEnv = (values) => {
     else process.env[key] = value
   }
 }
-
-// between-turns 명령은 자기 프로세스 그룹을 이끈다(macOS · Linux 에서 detached). Windows 는 그 명령과 자손을 taskkill /T /F 로 끝낸다
-const signalGroup = (pid, signal) => {
-  try {
-    signalProcessGroup(pid, signal)
-  } catch {
-    // 이미 끝났거나 끝낼 권한이 없다. terminateGroup 이 isProcessGroupAlive 로 다시 본다
-  }
-}
-
-const terminateGroup = async (pid, signal) => {
-  signalGroup(pid, signal)
-  const deadline = Date.now() + KILL_GRACE_MS
-  while (isProcessGroupAlive(pid) && Date.now() < deadline) await sleep(POLL_MS)
-  if (isProcessGroupAlive(pid)) signalGroup(pid, 'SIGKILL')
-}
-
-// between-turns 명령을 한 번 실행한다(셸 없이, cwd 에서, 이 프로세스의 env 로).
-// 결과: { prompt } (0 · stdout 있음) · { idle: true } (0 · 빈 stdout) · 끝 상태(4 는 done · finished, 그 밖은 failed · error)
-// onStart 는 그 명령을 멈추는 함수를 받는다(stop 신호 처리).
-const runBetweenTurns = (argv, cwd, timeoutSec, onStart) =>
-  new Promise((resolve) => {
-    const target = resolveSpawnTarget(argv[0], argv.slice(1))
-    const child = spawn(target.command, target.args, {
-      cwd,
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform != 'win32',
-      windowsHide: true,
-    })
-    const stdout = []
-    const stderr = []
-    child.stdout.on('data', (chunk) => stdout.push(chunk))
-    child.stderr.on('data', (chunk) => stderr.push(chunk))
-    const failed = (kind, errLine) => ({
-      state: 'failed',
-      exitReason: 'error',
-      detail: `between_turns_${kind}${errLine ? `: ${errLine}` : ''}`,
-    })
-    const run = { termination: null, drainTimer: null }
-    const timer = setTimeout(() => {
-      run.termination = terminateGroup(child.pid, 'SIGTERM').then(() => {
-        run.drainTimer = setTimeout(() => {
-          child.stdout.destroy()
-          child.stderr.destroy()
-        }, DRAIN_MS)
-      })
-    }, timeoutSec * 1000)
-    if (child.pid) {
-      onStart(async (signal) => {
-        if (run.termination) return signalGroup(child.pid, 'SIGKILL')
-        clearTimeout(timer)
-        await terminateGroup(child.pid, signal)
-      })
-    }
-    // 실행 파일이 없으면 'close' 없이 'error' 만 온다
-    child.on('error', (err) => {
-      clearTimeout(timer)
-      resolve(failed(`exit_${err.code || 'spawn'}`, err.message))
-    })
-    child.on('close', async (code, signal) => {
-      clearTimeout(timer)
-      await run.termination
-      clearTimeout(run.drainTimer)
-      const out = Buffer.concat(stdout).toString('utf8')
-      const errLine = firstLine(Buffer.concat(stderr).toString('utf8'))
-      if (run.termination) return resolve(failed(`timeout_${timeoutSec}s`, errLine))
-      if (signal) return resolve(failed(`exit_${signal}`, errLine))
-      if (code == BETWEEN_TURNS_FINISHED) return resolve({ state: 'done', exitReason: 'finished' })
-      if (code != 0) return resolve(failed(`exit_${code}`, errLine))
-      resolve(out.trim() ? { prompt: out } : { idle: true })
-    })
-  })
 
 // 반환값은 이 프로세스의 종료 코드다. stop 신호는 상태를 stopped 로 적고 종료 코드 143 으로 끝낸다.
 export const runCardSupervisor = async ({ config, sessionId }) => {
@@ -191,13 +114,42 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   const unlessStopping = async (value) => (control.stopping ? new Promise(() => {}) : value)
 
   worker.start()
-  const betweenTurns = async () => {
-    const next = await runBetweenTurns(state.betweenTurns, state.cwd, state.betweenTurnsTimeoutSec, (stop) => {
-      control.stopBetweenTurns = stop
+  const runHere = async () => {
+    const next = await runBetweenTurns({
+      argv: state.betweenTurns,
+      cwd: state.cwd,
+      env: process.env,
+      timeoutSec: state.betweenTurnsTimeoutSec,
+      onStart: (stop) => {
+        control.stopBetweenTurns = stop
+      },
     })
     control.stopBetweenTurns = null
-    return unlessStopping(next)
+    return next
   }
+
+  // 이 세션을 띄운 컴퓨터가 between-turns 명령을 실행하고 결과를 보낸다. 답을 받을 때까지 같은 seq 로 다시 묻는다: 그 컴퓨터는 같은 seq 의
+  // 명령을 다시 실행하지 않는다. 답을 받지 못한 시간은 --idle-timeout 에 넣지 않는다(clock.lostMs). 넣으면 연결이 끊긴 세션이 done 으로 끝난다.
+  // 이 프로세스가 끝나면 pbridged 와의 연결도 닫혀, 실행 중인 명령을 그 컴퓨터가 멈춘다
+  const clock = { lostMs: 0, seq: 0, reason: null }
+  const askHome = async () => {
+    clock.seq += 1
+    for (;;) {
+      const askedAt = Date.now()
+      try {
+        return await callRpc('remote.card_between_turns', { sessionId, seq: clock.seq }, { config, timeoutMs: 0 })
+      } catch (err) {
+        if (!isUnansweredError(err)) return betweenTurnsFailure('remote', lastLine(err.message))
+        if (clock.reason != err.message) log(`[pbridge card] waiting for the computer that started this session: ${err.message}`)
+        clock.reason = err.message
+      }
+      setStatus('idle', 'idle')
+      await sleep(ASK_RETRY_MS)
+      clock.lostMs += Date.now() - askedAt
+    }
+  }
+  const hasBetweenTurns = Boolean(state.betweenTurns || state.betweenTurnsHome)
+  const betweenTurns = async () => unlessStopping(await (state.betweenTurnsHome ? askHome() : runHere()))
 
   const turn = async (prompt) => {
     setStatus('working', 'busy')
@@ -212,10 +164,11 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
   // 빈 stdout 이 이어지는 동안 idle 로 idlePollSec 마다 다시 실행하고, idle 이 된 지 idleTimeoutSec 이 지나면 idle_timeout
   const nextTurn = async () => {
     const idleSince = Date.now()
+    clock.lostMs = 0
     let next = await betweenTurns()
     while (next.idle) {
       setStatus('idle', 'idle')
-      if (Date.now() - idleSince >= state.idleTimeoutSec * 1000) return { state: 'done', exitReason: 'idle_timeout' }
+      if (Date.now() - idleSince - clock.lostMs >= state.idleTimeoutSec * 1000) return { state: 'done', exitReason: 'idle_timeout' }
       await sleep(state.idlePollSec * 1000)
       next = await betweenTurns()
     }
@@ -229,7 +182,7 @@ export const runCardSupervisor = async ({ config, sessionId }) => {
       const result = await turn(prompt)
       if (result.is_error) return failedOf(result.error || 'turn failed')
       appendTranscript(state, 'assistant', result.response, 'end_turn')
-      if (!state.betweenTurns) return { state: 'done', exitReason: 'finished' }
+      if (!hasBetweenTurns) return { state: 'done', exitReason: 'finished' }
       const next = await nextTurn()
       if (next.prompt == undefined) return next
       prompt = next.prompt

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { cardsDir, cardsOfServiceSession, isRunningState, setCardsArchived } from '../card/store.mjs'
+import { cardsDir, cardsOfServiceSession, isRunningState, runningPhrase, setCardsArchived } from '../card/store.mjs'
 import { isProcessAlive } from '../config.mjs'
 import { callRpc, isDaemonRunning } from '../client/rpc.mjs'
 import { AGY_CONVERSATION_EXTS, findCodexSessionFiles } from '../runtime/host-discovery.mjs'
@@ -161,7 +161,7 @@ const cardArchiveSteps = (peer, config) => {
   }
   const cards = cardsOfServiceSession(cardsDir(config), peer.card.session_id)
   const running = cards.find((card) => isRunningState(card.state))
-  if (running) throw new Error(`card ${running.shortId} is running; stop it first: pbridge card stop ${running.shortId}`)
+  if (running) throw new Error(`card ${running.shortId} ${runningPhrase(running)}; stop it first: pbridge card stop ${running.shortId}`)
   return [{ kind: 'card-archive', sessionId: peer.card.session_id, shortIds: cards.map((card) => card.shortId) }]
 }
 

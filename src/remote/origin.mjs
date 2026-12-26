@@ -11,7 +11,7 @@ import { visitFolders } from './outbound.mjs'
 const PEER_FIELDS = ['callback_to', 'coordinator', 'spawned_by']
 const SENDING_METHODS = ['message.send', 'task.create']
 // 받은 cwd 를 이 컴퓨터의 폴더로 쓰는 메서드. 없는 폴더면 목록은 이유 없이 비고 실행은 뒤늦게 실패하므로 먼저 거절한다
-const FOLDER_METHODS = ['peer.spawn', 'task.create', 'workflow.run', 'peer.list', 'task.list', 'workflow.list']
+const FOLDER_METHODS = ['peer.spawn', 'task.create', 'workflow.run', 'card.launch', 'peer.list', 'task.list', 'workflow.list']
 const MESSAGE_ID = /^msg_[0-9a-z]{1,64}$/
 
 const baseName = (name) => String(name ?? '').split('@')[0].trim()

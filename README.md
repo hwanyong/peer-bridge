@@ -36,7 +36,7 @@ There is no config file to edit. More prompts and install notes: [Quickstart](#q
 
 ## Approach: Compose the Official Tools
 
-peer-bridge is not an all-in-one agent app. The three vendors already ship remote access, mobile clients, worktrees and cloud runs for their own agents, and Cua Driver lets any agent operate desktop GUI apps. None of them hands a task from one vendor's agent to another vendor's agent. peer-bridge adds that one piece and leaves the rest to the official tools:
+peer-bridge is not an all-in-one agent app. The three vendors already ship remote access, mobile clients, worktrees and cloud runs for their own agents, and Cua Driver lets any agent operate desktop GUI apps. None of them hands a task from one vendor's agent to another vendor's agent. peer-bridge adds that one piece, on one computer or between your own computers, and leaves the rest to the official tools:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hwanyong/peer-bridge/main/docs/assets/06-official-tools-architecture.en.dark.svg">
@@ -52,6 +52,7 @@ peer-bridge is not an all-in-one agent app. The three vendors already ship remot
 | A git worktree per session | `claude --worktree`, `claude remote-control --spawn worktree` |
 | Operate desktop GUI apps | [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) (`cua-driver mcp` or its CLI), from any agent |
 | One agent hands work to another vendor's agent: cross-review, fan-out | **peer-bridge** |
+| Connect AI sessions on your own computers to each other: message a session there, or run a task there | **peer-bridge** ([`pbridge remote add`](docs/03-interface-spec.md)), over your existing SSH login |
 | Every agent session across vendors and projects in one list, with 0 LLM tokens | **`pbridge tui --all`** |
 
 **It runs in the terminal you already use.** `pbridge` and `pbridge tui` work in a plain shell, in tmux, and in Windows Terminal or PowerShell. They also work in a Claude Code session that you drive from your phone through Remote Control, because that session runs on your own machine. The workers that peer-bridge starts are headless and need no window. What it adds is small: a 168 kB package (0.11.11) with zero dependencies (a CLI, a terminal UI and an optional MCP server) and one daemon process that used 18 MiB of memory at idle, or 42 MiB with `pbridge tui` open (0.11.1, physical footprint, Mac mini M1).
@@ -270,7 +271,7 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 | Capability | **`peer-bridge` (`pbridge`)** | Native Single-CLI Teams *(Claude Agent Teams, Antigravity `/swarm`)* | MCP-Based CLI Bridges *(`pal-mcp-server` / `clink`, `multicli`)* | `tmux` Session Switchers *(`Claude Squad`, `Agent Deck`)* | Full-Stack Desktop / Web ADEs *(`Paseo`, `Superset`, `Overstory`)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
+| **Core Architecture** | **Zero-config local IPC + SQLite WAL UNIX message bus; SSH between your own computers** | Built-in intra-vendor teammate bus | Per-host MCP server wrappers | Human-driven `tmux` + worktree tabs | Heavy daemon + Desktop/Web/Mobile GUI |
 | **Setup Friction** | **`npm i -g` + `pbridge skills install` (2 commands, 0 config edits)** | Built-in / env flag | Per-CLI `.mcp.json` + runtime setup | Binary + `tmux` dependency | App install + daemon + profile setup |
 | **Cross-Vendor Collaboration** (`cc` ↔ `agy` ↔ `codex`) | **Yes: breaks single-model blind spots** | No (single vendor / model family only) | Yes | Manual human copy-paste across panes | Yes |
 | **Idle Context / Schema Token Overhead** | **No MCP tool schemas** (one skill name and description in each CLI's skill list; the skill body loads on demand; MCP optional) | Low (native) | High (MCP tool schemas injected every turn) | 0 tokens | Low–Medium |
@@ -283,7 +284,8 @@ Multi-agent coding tools generally fall into four buckets — each with a trade-
 
 - **Choose `peer-bridge` when** you live in the terminal, want heterogeneous models (Claude + Antigravity + Codex) to implement and cross-review real code and check that the expected files exist on disk, and refuse to maintain `.mcp.json` configs, hooks, or heavy desktop apps.
 - **Use native subagents / Agent Teams when** a quick bounded sub-task only needs one model family inside a single CLI.
-- **For mobile and remote access, cloud runs and worktrees, use the vendors' own tools** (see [Approach](#approach-compose-the-official-tools)): Claude Code Remote Control and the Claude app, Codex in the ChatGPT app, Antigravity Remote Control. peer-bridge works alongside them in the same terminal sessions.
+- **To connect AI sessions on your own computers to each other, use `peer-bridge`.** After `pbridge remote add mini <ssh-destination>`, a session on one computer can message a session on the other and get its reply, and `pbridge card launch --on mini` runs a task there ([interface spec §5.7 and §8](docs/03-interface-spec.md)).
+- **To drive a session yourself from a phone or browser, and for cloud runs and worktrees, use the vendors' own tools** (see [Approach](#approach-compose-the-official-tools)): Claude Code Remote Control and the Claude app, Codex in the ChatGPT app, Antigravity Remote Control. peer-bridge works alongside them in the same terminal sessions.
 - **A full-stack ADE (like Paseo) can still join.** Such tools are not built-in runtimes; they register their sessions through the open JSON-RPC API (`runtime: "custom"`, [interface spec §5.5](docs/03-interface-spec.md)).
 
 ---
@@ -347,9 +349,15 @@ pbridge preferences [--json]                        # your recorded preferences:
 pbridge preferences save [--file <path>] [--json]   # replace them with Markdown from --file or stdin (the AI runs this in the setup)
 pbridge doctor [--runtime cc|agy|codex] [--settings <file>]... [--cwd <dir>] [--provider <codex-provider>] [--json]   # can each CLI take work now? (auth, quota, endpoint reachability; one cc result per --settings file)
 pbridge card launch --service agy|codex --name k12 --prompt-file task.md [--model m] [--effort e] [--resume <id>] [--between-turns '<JSON argv>'] --json   # one detached task session, no daemon
-pbridge card stop <id> | tail <id> [--follow]
+pbridge card launch --on <computer> …         # run it on a computer registered with pbridge remote add
+pbridge card stop <id> | tail <id> [--follow] | wait <id> [--timeout <s>]
 pbridge card archive <id> | unarchive <id>   # hide a finished card session from pbridge tui (nothing is deleted) / show it again
 pbridge cards [--all] [--json]   # card sessions (uhd-kanban executor contract v1)
+
+# Your other computers (peer-bridge installed on both, SSH login without a password prompt)
+pbridge remote add <name> <ssh-destination> | list | remove <name> | map <name> <local-dir> <remote-dir>
+pbridge peers --on <name>                     # also spawn, close, task, workflow, logs
+pbridge send agy:ui@<name> "<message>" [--wait-reply]
 
 # Standalone TUI monitor (alias: pbridge-tui)
 pbridge tui                  # Active peers in current project ([p] Project/All, [a] Active/History)

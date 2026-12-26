@@ -141,8 +141,9 @@ const STATE_RANK = {
   needs_input: 0,
   working: 1,
   error: 2,
-  done: 3,
-  stopped: 4,
+  unknown: 3,
+  done: 4,
+  stopped: 5,
 };
 
 export function groupPeersForView(peers = [], { homeDir = os.homedir(), priorityCwd = null } = {}) {
@@ -292,6 +293,12 @@ function formatGlyphAndState(peer, S) {
       return {
         glyph: S.bold(S.red('!')),
         label: S.bold(S.red(padEndVisual('Error', 11))),
+      };
+    // 등록한 컴퓨터에 띄운 카드 세션의 상태를 지금 확인할 수 없다
+    case 'unknown':
+      return {
+        glyph: S.yellow('?'),
+        label: S.yellow(padEndVisual('Unknown', 11)),
       };
     case 'done':
       return {

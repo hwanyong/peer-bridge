@@ -4,6 +4,7 @@ import { hostId } from '../card/store.mjs'
 import { RpcError, makeHandle, parseAddress } from '../protocol.mjs'
 import { normalizeProjectPath } from '../project.mjs'
 import { PACKAGE_VERSION } from '../version.mjs'
+import { RemoteCards } from './cards.mjs'
 import { RemoteComputer } from './computer.mjs'
 import { acceptLink, dialLink } from './link.mjs'
 import { applyOrigin, assertFolders } from './origin.mjs'
@@ -19,7 +20,9 @@ const PAIR_TIMEOUT_MS = 20_000
 const CALL_DEFAULT_TIMEOUT_MS = 60_000
 const UNPAIR_TIMEOUT_MS = 3000
 // 다른 컴퓨터를 거쳐 가는 요청이라 연결로는 받지 않는다. 두 컴퓨터를 직접 등록해야 한다
-const RELAY_METHODS = ['remote.call', 'remote.accept']
+const isRelayMethod = (method) => ['remote.call', 'remote.accept'].includes(method) || isLocalCardMethod(method)
+// 이 컴퓨터의 CLI 와 감독 프로세스만 부르는 원격 카드 세션 요청(cards.mjs). 연결로 오는 것은 card.* 이다
+const isLocalCardMethod = (method) => String(method).startsWith('remote.card_')
 
 const SSH_ARGS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ClearAllForwardings=yes']
 // 비대화형 SSH 의 PATH 에는 Homebrew · ~/.local/bin 이 없을 수 있어 로그인 셸로 실행한다
@@ -54,6 +57,7 @@ export class RemoteHub {
     this.isStopping = false
     // 시작 줄을 마치지 않은 소켓
     this.openings = new Set()
+    this.cards = new RemoteCards({ hub: this, config })
     this.computers = new Map(this.registry.list().map((entry) => [entry.home_id, this._createComputer(entry)]))
   }
 
@@ -66,6 +70,7 @@ export class RemoteHub {
     this.isStopping = true
     for (const socket of this.openings) socket.destroy()
     for (const computer of this.computers.values()) computer.stop({ announce })
+    this.cards.stop()
   }
 
   _createComputer(entry) {
@@ -74,6 +79,8 @@ export class RemoteHub {
       broker: this.broker,
       identity: () => this._identity(),
       onRequest: (method, params, ctx) => this._answer(entry.home_id, method, params, ctx),
+      onLinked: () => this.cards.handleLinked(entry.home_id),
+      onUnlinked: () => this.cards.handleUnlinked(entry.home_id),
     })
   }
 
@@ -87,7 +94,7 @@ export class RemoteHub {
     }
   }
 
-  _computerNamed(name) {
+  computerNamed(name) {
     const entry = this.registry.byName(name)
     if (entry) return this.computers.get(entry.home_id)
     const names = this.registry.list().map((item) => item.name)
@@ -95,6 +102,13 @@ export class RemoteHub {
       'REMOTE_NOT_REGISTERED',
       `No computer is registered as "${name}". ${names.length ? `Registered: ${names.join(', ')}` : 'Register one with "pbridge remote add <name> <ssh-destination>"'}.`,
     )
+  }
+
+  // home_id 로 찾는다. name 은 등록을 푼 컴퓨터를 오류에 적을 이름이다
+  computerOf(homeId, name = homeId) {
+    const computer = this.computers.get(homeId)
+    if (computer) return computer
+    throw new RpcError('REMOTE_NOT_REGISTERED', `The computer this card session belongs to (${name}) is no longer registered. Register it again with "pbridge remote add".`)
   }
 
   // 항목을 저장하고 그 컴퓨터의 연결 상태를 새로 만든다. 앞의 연결은 옛 키로 맺은 것이라 닫는다
@@ -119,6 +133,7 @@ export class RemoteHub {
 
   // 로컬 소켓 또는 등록한 컴퓨터에서 온 remote.* 요청
   handle(method, params, ctx) {
+    if (isLocalCardMethod(method)) return this.cards.handle(method, params, ctx)
     switch (method) {
       case 'remote.add':
         return this.add(params)
@@ -181,14 +196,14 @@ export class RemoteHub {
   }
 
   async remove({ name }) {
-    const computer = this._computerNamed(name)
+    const computer = this.computerNamed(name)
     const isRemovedThere = computer.isConnected && (await computer.requestUnpair(UNPAIR_TIMEOUT_MS))
     this._unregister(computer.entry.home_id)
     return { removed: name, removed_there: isRemovedThere }
   }
 
   map({ name, local, remote, clear }) {
-    const computer = this._computerNamed(name)
+    const computer = this.computerNamed(name)
     const { home_id: homeId, paths } = computer.entry
     if (clear) return { remote: name, paths: this._setPaths(computer, homeId, []) }
     if (!local && !remote) return { remote: name, paths }
@@ -206,8 +221,8 @@ export class RemoteHub {
   // 그 컴퓨터의 pbridged 에서 로컬 RPC 메서드 하나를 실행한다
   async call({ remote, method, params = {}, timeout_ms: timeoutMs = CALL_DEFAULT_TIMEOUT_MS }, ctx) {
     if (typeof method != 'string' || !method) throw new RpcError('INVALID_PARAMS', 'Missing "method"')
-    if (RELAY_METHODS.includes(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
-    const computer = this._computerNamed(remote)
+    if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    const computer = this.computerNamed(remote)
     if (params.from) this.assertNotRelayed(this.broker._resolveSender(params.from, params.cwd || null), { handle: remote })
     const sent = toRemoteParams(params, { broker: this.broker, mapCwd: (cwd) => mapPath(computer.entry.paths, cwd) })
     return computer.call(method, sent, { timeoutMs: Number(timeoutMs), ctx })
@@ -269,10 +284,11 @@ export class RemoteHub {
       setImmediate(() => this._unregister(homeId))
       return { ok: true }
     }
-    if (RELAY_METHODS.includes(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
+    if (isRelayMethod(method)) throw new RpcError('REMOTE_RELAY_UNSUPPORTED', `"${method}" cannot run through another computer.`)
     const entry = this.registry.byHome(homeId)
     if (!entry) throw new RpcError('REMOTE_NOT_REGISTERED', 'This computer is not registered there.')
     assertFolders(method, params, entry.self_name)
+    if (method.startsWith('card.')) return this.cards.answer(homeId, method, params, ctx)
     const labeled = applyOrigin(method, params, entry)
     return this.dispatch(method, labeled.params, { ...ctx, inbound: labeled.inbound })
   }

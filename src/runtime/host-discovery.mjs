@@ -938,7 +938,13 @@ export function scanAntigravityHostPeers(
 }
 
 // 카드 세션(pbridge card launch · claude-peer card)의 표시 상태. idle 은 턴을 끝내고 다음 코멘트를 기다리는 상태라 cc 행의 done 과 같다
-const CARD_DISPLAY_STATE = { working: 'working', idle: 'done' }
+const CARD_DISPLAY_STATE = { working: 'working', idle: 'done', unknown: 'unknown' }
+
+// 도는 카드는 어느 컴퓨터에서 도는지만, 끝난 카드는 끝난 이유까지
+const cardSummary = (card) => {
+  const ended = isRunningState(card.state) ? [] : [card.state, card.exitReason, card.detail]
+  return cleanSummary([card.remote ? `on ${card.remote.name}` : null, ...ended].filter(Boolean).join(' · '), 120) || null
+}
 
 // 행에 붙이는 카드 정보. tui --json 을 읽는 쪽이 카드 세션과 그 끝난 이유를 가를 수 있게 한다.
 // executor 는 그 카드를 띄운 실행기(실행기 상태 계약 v1 의 executor 값)다. TUI 의 [x] 는 pbridge 카드만 숨길 수 있다(tui/host-delete.mjs)
@@ -954,7 +960,8 @@ const cardFields = (card) => ({
 // 서비스 세션 id 가 없는 pbridge 카드는 agy --continue · codex resume --last 가 다른 세션을 열므로 카드 기록을 보여 준다
 const cardOpenCommand = (card) => {
   if (card.executor == 'claude-peer') return isRunningState(card.state) ? `claude-peer attach ${card.sessionId}` : null
-  return card.serviceSessionId ? null : `pbridge card tail ${card.shortId}`
+  // 등록한 컴퓨터에 띄운 세션의 서비스 세션은 그 컴퓨터에만 있다
+  return card.serviceSessionId && !card.remote ? null : `pbridge card tail ${card.shortId}`
 }
 
 // 서비스 세션 행이 없는 카드의 행. 서비스 세션이 아직 없거나, 위 탐색이 그 세션을 행으로 내지 않을 때다
@@ -976,7 +983,7 @@ const cardRow = (card) => ({
   pid: null,
   model: card.model,
   effort: card.effort,
-  summary: isRunningState(card.state) ? null : cleanSummary([card.state, card.exitReason, card.detail].filter(Boolean).join(' · '), 120),
+  summary: cardSummary(card),
   updated_ms: card.endedAt ?? card.startedAt,
   open_command: cardOpenCommand(card),
   source: 'card',
