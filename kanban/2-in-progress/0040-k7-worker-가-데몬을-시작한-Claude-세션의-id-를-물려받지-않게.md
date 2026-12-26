@@ -6,8 +6,10 @@ priority: high
 tags: [model:standard, effort:medium]
 depends_on: []
 created_at: 2026-12-26T05:27:50Z
-updated_at: 2026-12-26T05:27:50Z
-status_history: [2026-12-26T05:27:50Z to-do]
+updated_at: 2026-12-26T05:28:24Z
+status_history: [2026-12-26T05:27:50Z to-do, 2026-12-26T05:28:24Z in-progress]
+session: 88279184-46b5-4f9d-a6cc-ae25c1289e00
+session_started_at: 2026-12-26T05:28:22Z
 ---
 
 ## 목표
@@ -41,3 +43,9 @@ status_history: [2026-12-26T05:27:50Z to-do]
 - 고치기 전에는 가짜 CLI 가 적은 env 에 그 값이 있고, 고친 뒤에는 없다. 두 실행의 명령과 출력을 `[result]` 에 적는다.
 - `peer.spawn` 의 `env` 로 명시한 값은 worker 에 전달된다.
 - `npm test` · `npm run release:check` 가 종료 코드 0 이다.
+
+## Comments
+
+### c1 [assign] from=main to=k7 at=2026-12-26T05:28:24Z
+
+claude --bg 로 시작했다. session=88279184-46b5-4f9d-a6cc-ae25c1289e00 model=sonnet(model:standard) effort=medium
