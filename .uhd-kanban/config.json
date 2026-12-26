@@ -1,0 +1,20 @@
+{
+  "format": 4,
+  "locale": "ko",
+  "columns": [
+    { "dir": "1-to-do", "status": "to-do", "types": ["task", "bug", "decision"] },
+    { "dir": "2-in-progress", "status": "in-progress", "types": ["task", "bug", "decision"] },
+    { "dir": "3-in-review", "status": "in-review", "types": ["task", "bug", "decision"] },
+    { "dir": "4-done", "status": "done", "types": ["task", "bug", "decision", "milestone"] },
+    { "dir": "6-open", "status": "open", "types": ["milestone"] },
+    { "dir": "8-cancelled", "status": "cancelled", "types": ["task", "bug", "decision"] }
+  ],
+  "initial": { "task": "to-do", "bug": "to-do", "decision": "to-do", "milestone": "open" },
+  "ids": { "start": 1 },
+  "order": { "width": 4, "step": 10 },
+  "dependencies": { "gate": ["in-progress", "in-review", "done"], "resolved": ["done"], "abandoned": ["cancelled"] },
+  "comments": { "kinds": ["question", "answer", "decision", "result", "progress", "report", "correction", "assign", "handoff", "pause", "done-evidence", "user-answer", "user-decision"] },
+  "archive": { "columns": ["done"], "after_days": 7, "dir": "archived" },
+  "run": { "status": "in-progress", "finish": { "task": "in-review", "bug": "in-review", "decision": "in-review" } },
+  "monitor": { "interval_seconds": 60 }
+}
