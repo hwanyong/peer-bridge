@@ -573,7 +573,8 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 - **호스트 키.** `--host-key` 에는 상대 컴퓨터에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 로 본 지문을 적습니다. 지금 받은 키의 지문과 다르면 저장하지 않습니다. 저장된 키와 달라졌으면(`HOST_KEY_CHANGED`) `--host-key` 로도 바꾸지 않고, 옛 키를 지우는 명령을 안내합니다.
 - **비밀번호.** `ssh` 가 터미널에서 직접 묻고 `pbridge` 는 읽거나 저장하지 않습니다. 터미널이 없는 앱은 `SSH_ASKPASS` 와 `SSH_ASKPASS_REQUIRE=force` 로 자기 입력 창을 `ssh` 에 줍니다.
 - **로그인 키.** 사용자의 `ssh` 설정(`ssh -G`)에 있는 키 가운데 암호가 없는 것이나 `ssh-agent` 에 있는 것을 씁니다. 없으면 `id_ed25519` 를 암호 없이 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
-- **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
+- **AI 확인이 등록 뒤에 있는 이유.** macOS 의 SSH 세션은 로그인 Keychain 을 읽지 못해(8.5절), SSH 로 실행한 `pbridge doctor` 는 화면에서 로그인한 AI 를 로그인되지 않은 것으로 냅니다. 등록한 뒤에는 AI 를 실제로 띄우는 `pbridged` 에서 실행합니다. 실행할 명령도 등록한 연결로 그 `pbridged` 의 `daemon.status`(`cli_argv`)에서 받습니다. 이 단계가 실패해도 등록은 그대로이고, 로그인된 AI 는 쓸 수 있습니다.
+- **상대가 정한 글자.** 컴퓨터 이름과 상대의 출력에 든 제어 문자는 사람용 출력에서 `\x1b` 같은 글자로 바꿉니다. `--json` 은 JSON 의 이스케이프를 따릅니다. 상대의 판은 semver 모양일 때만 안내하는 명령에 넣습니다.
 - **Windows 상대.** 로그인 키는 자동으로 추가하지 않고 공개 키와 파일 위치를 안내합니다. 그 뒤의 단계는 같은 명령을 셸 없이 실행하지만, Windows 상대로 실행해 확인하지는 않았습니다.
 
 **`--json`.** 단계의 상태가 바뀔 때마다 JSON 한 줄을 냅니다. 마지막 줄은 `type` 이 `end` 입니다.
@@ -599,7 +600,7 @@ pbridge remote setup <name> <ssh-destination> [--as <self-name>] [--step login|p
 | `login` | `HOST_KEY_UNKNOWN` · `LOGIN_REQUIRED` | `HOST_KEY_CHANGED` · `HOST_KEY_MISMATCH`(적은 지문과 다름) · `KEY_LOCKED`(키에 암호가 있음) · `LOGIN_DENIED`(비밀번호나 계정이 틀림) · `PASSWORD_PROMPT_UNAVAILABLE` · `KEY_NEEDS_MANUAL_SETUP`(상대가 비밀번호 로그인을 받지 않거나 Windows) · `KEY_NOT_CREATED` · `KEY_NOT_ADDED` · `KEY_NOT_ACCEPTED` |
 | `pbridge` | `PBRIDGE_MISSING` · `VERSION_MISMATCH`(상대가 낮음) · `DAEMON_OUTDATED` | `NODE_MISSING` · `NODE_TOO_OLD` · `INSTALL_FAILED` · `VERSION_MISMATCH`(이쪽이 낮음). 설치한 뒤에도 맞지 않으면 왼쪽의 코드 |
 | `register` | `NOT_REGISTERED` · `CONNECTION_FAILED`(등록했지만 연결되지 않음) | `REMOTE_NAME_TAKEN` · `REGISTERED_AS_OTHER_NAME` · `SAME_COMPUTER` · `PBRIDGE_NOT_READY` · `LOCAL_DAEMON_OUTDATED`, 8.4절의 코드 |
-| `ai` | - | `AI_LOGIN_REQUIRED` · `AI_NOT_INSTALLED` · `AI_NOT_READY` · `AI_CHECK_FAILED` · `PBRIDGE_NOT_READY` · `REMOTE_NOT_REGISTERED` · `REMOTE_NOT_ALLOWED` |
+| `ai` | - | `AI_LOGIN_REQUIRED` · `AI_NOT_INSTALLED` · `AI_NOT_READY` · `AI_CHECK_FAILED` · `PBRIDGE_NOT_READY` · `REMOTE_NOT_REGISTERED` · `REMOTE_NAME_TAKEN`(적은 주소가 그 이름으로 등록한 컴퓨터가 아님) · `REMOTE_NOT_ALLOWED` |
 | `login` 부터 모두 | - | `ADDRESS_NOT_FOUND` · `SSH_OFF`(연결을 거절함. 원격 로그인을 켜는 위치를 안내) · `UNREACHABLE` · `SSH_NOT_INSTALLED` · `SSH_FAILED`(그 밖. `details.ssh_error` 에 `ssh` 의 stderr) |
 
 `pbridge remote info` 는 `setup` 이 상대 컴퓨터에서 실행하는 내부 명령입니다. 연결 형식 · 판 · `home_id` 를 JSON 한 줄로 내고, `pbridged` 를 띄우거나 파일을 쓰지 않습니다. 이 명령이 없는 판(0.11.11 까지)은 원격 연결을 하지 못하는 판입니다. 상대의 명령은 로그인 셸에서 실행하고, 거기에 `pbridge` 가 없으면 대화형 셸의 `PATH` 를 씁니다. nvm 처럼 `.zshrc` · `.bashrc` 에서 `PATH` 를 정하는 도구로 설치한 `pbridge` 도 찾습니다. `remote add` 와 다시 연결할 때도 같습니다.

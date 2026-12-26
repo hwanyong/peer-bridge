@@ -246,10 +246,12 @@ const setUpPbridge = async (ctx) => {
 
 const callHere = (method, params, timeoutMs) => callRpc(method, params, { config: getConfig(), timeoutMs })
 
+const callThere = (name, method) => callHere('remote.call', { remote: name, method, params: {}, timeout_ms: PING_TIMEOUT_MS }, PING_TIMEOUT_MS + 20_000)
+
 // 상대의 pbridged 까지 요청 하나를 보내고 응답을 받는 데 걸린 시간(ms)
 const measureRoundTrip = async (name) => {
   const startedAt = performance.now()
-  await callHere('remote.call', { remote: name, method: 'daemon.ping', params: {}, timeout_ms: PING_TIMEOUT_MS }, PING_TIMEOUT_MS + 20_000)
+  await callThere(name, 'daemon.ping')
   return Math.round(performance.now() - startedAt)
 }
 
@@ -298,6 +300,8 @@ const setUpRegistration = async (ctx) => {
   }
   ctx.say('Registering the two computers with each other')
   const { remote: added } = await callHere('remote.add', { name, self_name: selfName, destination }, ADD_TIMEOUT_MS)
+  // 상대의 home_id 는 처음 등록할 때 생긴다. 앞에서 읽은 것에는 없을 수 있다
+  ctx.remote = null
   const roundTripMs = await measureRoundTrip(name)
   return done(`Registered as "${name}". It calls this computer "${added.self_name}". A request there and back took ${roundTripMs} ms.`, { changed: true, details: { round_trip_ms: roundTripMs, self_name: added.self_name } })
 }
@@ -319,14 +323,18 @@ const aiState = ({ status, reason, summary }) => {
 }
 
 const checkAi = async (ctx) => {
-  const { name } = ctx
+  const { name, destination } = ctx
   const loginThere = instruction('there', 'Log in on that computer, in its own terminal. Then run this step again.')
-  if (!new RemoteRegistry(getConfig()).byName(name)) return failed('REMOTE_NOT_REGISTERED', `No computer is registered as "${name}".`, [command('here', `${setupLine(ctx)} --step register`)])
+  const entry = new RemoteRegistry(getConfig()).byName(name)
+  if (!entry) return failed('REMOTE_NOT_REGISTERED', `No computer is registered as "${name}".`, [command('here', `${setupLine(ctx)} --step register`)])
   ctx.say('Asking the AI apps on that computer whether they are logged in')
   const remote = await readRemote(ctx)
   if (remote.failure) return describeSshFailure(ctx, remote)
   if (!remote.info) return failed('PBRIDGE_NOT_READY', 'peer-bridge on that computer is not ready.', [command('here', `${setupLine(ctx)} --step pbridge`)])
-  const doctor = await runCommand([process.execPath, PBRIDGE_BIN, 'remote', 'exec', name, '--cwd', remote.info.user_home, '--timeout', String(DOCTOR_TIMEOUT_SEC), '--', ...remote.info.argv, 'doctor', '--json'])
+  if (remote.info.home_id != entry.home_id) return failed('REMOTE_NAME_TAKEN', `"${name}" is registered for another computer, not for ${destination}.`, [command('here', `${setupLine(ctx)} --step register`)])
+  // 실행할 명령은 그것을 실행할 pbridged 에게서, 등록할 때 정한 키로 맺은 연결로 받는다
+  const status = await callThere(name, 'daemon.status')
+  const doctor = await runCommand([process.execPath, PBRIDGE_BIN, 'remote', 'exec', name, '--cwd', status.home_dir, '--timeout', String(DOCTOR_TIMEOUT_SEC), '--', ...status.cli_argv, 'doctor', '--json'])
   const report = parseJsonOutput(doctor.stdout)
   if (!report?.results) {
     // 「pbridge remote exec: [코드] 이유」 는 명령이 상대에서 실행되지 않은 이유다(exec-cli.mjs)

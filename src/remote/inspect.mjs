@@ -20,7 +20,14 @@ export const parseJsonOutput = (text) => {
   return null
 }
 
-const readVersion = ({ code, stdout }) => (code == 0 ? (stdout.match(/^v?(\d+\.\d+\.\d+\S*)\s*$/m)?.[1] ?? null) : null)
+// 상대가 낸 판은 안내하는 명령에 들어가므로 semver 의 문자만 받는다
+const VERSION = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`
+const VERSION_LINE = new RegExp(`^v?(${VERSION})\\s*$`, 'm')
+const VERSION_ONLY = new RegExp(`^${VERSION}$`)
+
+const readVersion = ({ code, stdout }) => (code == 0 ? (stdout.match(VERSION_LINE)?.[1] ?? null) : null)
+
+const isInfo = (info) => Number.isInteger(info?.link_version) && typeof info.version == 'string' && VERSION_ONLY.test(info.version)
 
 const isAtLeast = (version, required) => {
   const [a, b] = [version, required].map((text) => text.split('.').map((part) => Number.parseInt(part, 10)))
@@ -57,7 +64,7 @@ export const inspectRemote = async (destination) => {
     isPbridgeInstalled: pbridge.code == 0 || (shell.isPosix && pbridge.code != NOT_FOUND),
     pbridgeVersion: readVersion(pbridge),
     // 이 명령을 모르는 판이면 null 이다
-    info: infoJson?.link_version ? infoJson : null,
+    info: isInfo(infoJson) ? infoJson : null,
     // 설치한 판과 별개로, 올리기 전에 띄운 pbridged 가 아직 실행 중일 수 있다
     isDaemonOutdated: daemonJson?.running == true && daemonJson.link_version != LINK_VERSION,
   }

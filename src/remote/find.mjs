@@ -12,6 +12,10 @@ export const TURN_ON_SSH = [
   instruction('there', 'Linux: install openssh-server and start its service (ssh or sshd).'),
 ]
 
+// 「 1:45:30.138  이름._ssh._tcp.local. can be reached at 주소.:22 (interface 19)」. 이름은 네트워크의 어느 컴퓨터나 정할 수 있어 주소처럼
+// 꾸밀 수 있다. 이 줄의 이름에는 공백이 \032 로 나오므로 줄 전체의 모양으로 가리고, 주소는 호스트 이름의 문자만 받는다
+const REACHED = /^ *[\d:.]+ +\S+ can be reached at ([A-Za-z0-9][A-Za-z0-9.-]*?)\.?:(\d+) \(interface -?\d+\)(?: Flags: \S+)?\s*$/m
+
 const browse = async () => {
   const result = await runCommand(['dns-sd', '-B', '_ssh._tcp', 'local.'], { timeoutMs: BROWSE_MS })
   const names = [...result.stdout.matchAll(/^\s*\S+\s+Add\s+\d+\s+\d+\s+\S+\s+_ssh\._tcp\.\s+(.+)$/gm)].map(([, name]) => name)
@@ -21,7 +25,7 @@ const browse = async () => {
 // 광고한 이름의 주소와 포트. 응답이 없으면 null 이다
 const resolve = async (name) => {
   const { stdout } = await runCommand(['dns-sd', '-L', name, '_ssh._tcp', 'local.'], { timeoutMs: RESOLVE_MS })
-  const [, host, port] = stdout.match(/can be reached at (\S+?)\.?:(\d+) \(/) ?? []
+  const [, host, port] = stdout.match(REACHED) ?? []
   if (!host) return null
   return { name, host, port: Number(port), destination: port == '22' ? host : `ssh://${host}:${port}` }
 }

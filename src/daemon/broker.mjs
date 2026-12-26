@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url'
 import { getConfig, isProcessAlive } from '../config.mjs';
 import { isSameProjectScope } from '../project.mjs';
 import {
@@ -34,6 +35,8 @@ import { closePane, openPane } from '../runtime/panes.mjs';
 import { WorkflowOrchestrator } from '../orchestrator/workflows.mjs';
 import { PACKAGE_VERSION } from '../version.mjs'
 import { resolveTarget } from './resolver.mjs';
+
+const PBRIDGE_BIN = fileURLToPath(new URL('../../bin/pbridge.mjs', import.meta.url))
 
 // peer.spawn 의 settings: cc 를 띄울 때 `claude --settings` 로 넘기는 설정 파일의 절대 경로.
 // 띄우기 전에 파일이 JSON 객체인지 확인해, 잘못된 경로는 워커 첫 턴이 아니라 spawn 에서 실패하게 한다.
@@ -260,6 +263,8 @@ export class PeerBroker extends EventEmitter {
       protocol_version: PROTOCOL_VERSION,
       version: PACKAGE_VERSION,
       link_version: LINK_VERSION,
+      // PATH 와 무관하게 이 pbridge 의 명령을 실행하는 argv
+      cli_argv: [this.config.nodeBin, PBRIDGE_BIN],
       pid: process.pid,
       started_at: this.startedAt,
       home_dir: this.config.homeDir,
